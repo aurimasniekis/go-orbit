@@ -8,12 +8,17 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"time"
+
+	"github.com/aurimasniekis/go-orbit/internal/audit"
+	"github.com/aurimasniekis/go-orbit/internal/store"
 )
 
 // Dynamic client registration (RFC 7591) for public clients. Anyone may
 // register; a client grants nothing by itself, since every grant needs a
 // signed-in user's consent. Abuse is bounded by a per-address rate limit
-// (in the HTTP handler), a cap on clients nobody has approved yet, and the
+// (in the HTTP handler), a cap on clients nobody has approved yet (the
+// oldest of them is evicted to make room, see OAuthMaxUnusedClients), and the
 // purge job, which deletes those after mcp.oauth.unused_client_ttl.
 
 // RFC 7591 §3.2.2 error codes.
@@ -23,8 +28,10 @@ const (
 )
 
 // OAuthMaxUnusedClients caps dynamically registered clients that hold no
-// grant. Above it registration is refused until the purge job (or an
-// administrator) removes some.
+// grant. At the cap a new registration takes the place of the oldest unused
+// client older than OAuthUnusedEvictAfter; when none is that old,
+// registration is refused (429) until the purge job, an administrator or
+// time makes room.
 const OAuthMaxUnusedClients = 500
 
 // OAuthRegistrationMaxBytes caps a registration request body.
@@ -120,18 +127,57 @@ func (s *Service) RegisterOAuthClient(ctx context.Context, body []byte, ip strin
 	return c, err
 }
 
-// checkUnusedClientCap refuses a new dynamically registered client while
-// OAuthMaxUnusedClients of them hold no grant.
-func checkUnusedClientCap(ctx context.Context, tx *sql.Tx) error {
+// OAuthUnusedEvictAfter is how old an unused dynamic or metadata document
+// client must be before a newer one may take its place when the cap is
+// reached. Younger ones may belong to a connection still being set up.
+const OAuthUnusedEvictAfter = 15 * time.Minute
+
+// unusedClientRoom reports whether another unused client of kind (one with
+// no grant) fits under limit, counting only clients whose client_id matches
+// one of idLikes when given (LIKE patterns, escape \). At the limit the
+// oldest unused client older than OAuthUnusedEvictAfter, with no live
+// authorization request, makes room: with evict it is deleted (audited), and
+// without it only its existence is checked. The count and the delete run in
+// the caller's transaction, so concurrent registrations cannot overshoot.
+func (s *Service) unusedClientRoom(ctx context.Context, q store.Execer, evict bool, kind string, idLikes []string, limit int, now time.Time) (bool, error) {
+	scope := `c.kind = ? AND NOT EXISTS (SELECT 1 FROM oauth_grants g WHERE g.client_ref = c.id)`
+	args := []any{kind}
+	if len(idLikes) > 0 {
+		parts := make([]string, len(idLikes))
+		for i, l := range idLikes {
+			parts[i] = `lower(c.client_id) LIKE ? ESCAPE '\'`
+			args = append(args, l)
+		}
+		scope += " AND (" + strings.Join(parts, " OR ") + ")"
+	}
 	var n int
-	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM oauth_clients c WHERE c.kind = 'dcr'
-		AND NOT EXISTS (SELECT 1 FROM oauth_grants g WHERE g.client_ref = c.id)`).Scan(&n); err != nil {
-		return err
+	if err := q.QueryRowContext(ctx, `SELECT count(*) FROM oauth_clients c WHERE `+scope, args...).Scan(&n); err != nil {
+		return false, err
 	}
-	if n >= OAuthMaxUnusedClients {
-		return ErrOAuthRegistrationFull
+	for n >= limit {
+		var id, clientID string
+		err := q.QueryRowContext(ctx, `SELECT c.id, c.client_id FROM oauth_clients c WHERE `+scope+`
+			AND c.created_at < ? AND NOT EXISTS (SELECT 1 FROM oauth_requests r WHERE r.client_ref = c.id AND r.expires_at > ?)
+			ORDER BY c.created_at, c.id LIMIT 1`, append(slices.Clone(args), ms(now.Add(-OAuthUnusedEvictAfter)), ms(now))...).Scan(&id, &clientID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		if !evict {
+			return true, nil
+		}
+		if _, err := q.ExecContext(ctx, `DELETE FROM oauth_clients WHERE id = ?`, id); err != nil {
+			return false, err
+		}
+		if err := audit.Record(ctx, q, now, audit.Entry{Action: "oauth.client.evict", TargetKind: "oauth_client", TargetID: id,
+			Details: map[string]any{"kind": kind, "client_id": truncate(clientID, 200), "reason": "unused client cap"}}); err != nil {
+			return false, err
+		}
+		n--
 	}
-	return nil
+	return true, nil
 }
 
 func isHostChar(r rune) bool {

@@ -550,7 +550,7 @@ components:
           minItems: 1
           type: array
         scopes:
-          description: "Permissions the client may be granted, within mcp.oauth.scopes; must include items.read. Default: every permission in mcp.oauth.scopes."
+          description: "Permissions the client may be granted, within mcp.oauth.scopes; must include items.read. Omitted or empty: stores a snapshot of mcp.oauth.scopes as it is now, so later additions to that list are not picked up (update the client to add them)."
           items:
             type: string
           maxItems: 16
@@ -2251,7 +2251,7 @@ components:
           description: "Every redirect URI of the app points at this device (localhost): it is a local program."
           type: boolean
         preselected_scopes:
-          description: What you granted this app last time, or every available scope the first time.
+          description: "Every available scope the first time. Later: what you granted this app before, plus requested scopes you have not declined before (a new permission is ticked, one you unticked stays unticked)."
           items:
             type: string
           type: array
@@ -6400,7 +6400,7 @@ paths:
       x-reauth: true
   /oauth/clients/{id}:
     delete:
-      description: Removes the client with every connection, token and pending request it has.
+      description: Removes the client with every connection, token and pending request it has. Needs a recent sign-in.
       operationId: delete-oauth-client
       parameters:
         - in: path
@@ -6422,6 +6422,7 @@ paths:
       tags:
         - OAuth
       x-permission: users.manage
+      x-reauth: true
     get:
       description: Any kind of client, by its ocl_ id. Secrets are never returned.
       operationId: get-oauth-client
@@ -6655,6 +6656,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/OAuthRedirect"
           description: OK
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
         default:
           content:
             application/json:
@@ -6693,6 +6698,10 @@ paths:
               schema:
                 $ref: "#/components/schemas/OAuthRedirect"
           description: OK
+          headers:
+            Set-Cookie:
+              schema:
+                type: string
         default:
           content:
             application/json:

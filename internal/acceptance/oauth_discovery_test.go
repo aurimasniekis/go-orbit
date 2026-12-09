@@ -160,8 +160,9 @@ func TestOAuthDiscoveryHeadAndTrailingSlash(t *testing.T) {
 	}
 	for _, v := range []string{"/.well-known/openid-configuration", "/.well-known/openid-configuration/"} {
 		for _, m := range []string{"GET", "HEAD"} {
-			if resp, _ := doReq(t, e, m, v, nil); resp.StatusCode != 404 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
-				t.Errorf("%s %s: %d %s", m, v, resp.StatusCode, resp.Header.Get("Content-Type"))
+			resp, b := doReq(t, e, m, v, nil)
+			if resp.StatusCode != 404 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") || (m == "HEAD") != (len(b) == 0) {
+				t.Errorf("%s %s: %d %s (%d bytes)", m, v, resp.StatusCode, resp.Header.Get("Content-Type"), len(b))
 			}
 		}
 	}

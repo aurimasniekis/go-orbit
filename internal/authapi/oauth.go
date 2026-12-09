@@ -45,7 +45,7 @@ type OAuthConsent struct {
 	// DroppedScopes are requested scopes apps can never get here.
 	DroppedScopes []string `json:"dropped_scopes" doc:"Requested but not available to apps on this server; they will not be granted."`
 	// PreselectedScopes are the scopes to tick initially.
-	PreselectedScopes []auth.Permission `json:"preselected_scopes" doc:"What you granted this app last time, or every available scope the first time."`
+	PreselectedScopes []auth.Permission `json:"preselected_scopes" doc:"Every available scope the first time. Later: what you granted this app before, plus requested scopes you have not declined before (a new permission is ticked, one you unticked stays unticked)."`
 	ExpiresAt         time.Time         `json:"expires_at"`
 }
 
@@ -99,7 +99,11 @@ func (h *Handlers) registerOAuth(a *api.API) {
 			Scopes []auth.Permission `json:"scopes" minItems:"1" maxItems:"16" doc:"The permissions you grant, a subset of the request's available scopes; items.read is required."`
 		}
 	}
-	type redirectOut struct{ Body OAuthRedirect }
+	// A decision ends the request: the browser binding cookie goes with it.
+	type redirectOut struct {
+		SetCookie []http.Cookie `header:"Set-Cookie"`
+		Body      OAuthRedirect
+	}
 	api.Register(a, api.Op{ID: "approve-oauth-request", Method: http.MethodPost, Path: "/oauth/requests/{id}/approve", Summary: "Connect the app",
 		Description: "Grants the chosen permissions and returns where to send the browser, with a single-use authorization code. " +
 			"Needs a recent sign-in. Each approval creates a new connection; the chosen permissions are pre-selected next time.",
@@ -119,7 +123,7 @@ func (h *Handlers) registerOAuth(a *api.API) {
 			if d.State != "" {
 				v.Set("state", d.State)
 			}
-			return &redirectOut{Body: OAuthRedirect{RedirectTo: withQuery(d.RedirectURI, v)}}, nil
+			return &redirectOut{SetCookie: []http.Cookie{h.clearBrowserCookie(in.ID)}, Body: OAuthRedirect{RedirectTo: withQuery(d.RedirectURI, v)}}, nil
 		})
 	api.Register(a, api.Op{ID: "deny-oauth-request", Method: http.MethodPost, Path: "/oauth/requests/{id}/deny", Summary: "Refuse the app",
 		Description: "The app is told access_denied.", Tags: tags, Permission: auth.PermTokensManage},
@@ -138,7 +142,7 @@ func (h *Handlers) registerOAuth(a *api.API) {
 			if d.State != "" {
 				v.Set("state", d.State)
 			}
-			return &redirectOut{Body: OAuthRedirect{RedirectTo: withQuery(d.RedirectURI, v)}}, nil
+			return &redirectOut{SetCookie: []http.Cookie{h.clearBrowserCookie(in.ID)}, Body: OAuthRedirect{RedirectTo: withQuery(d.RedirectURI, v)}}, nil
 		})
 
 	type grantsIn struct {
@@ -214,7 +218,7 @@ func (h *Handlers) registerOAuth(a *api.API) {
 			Name         string            `json:"client_name" minLength:"1" maxLength:"100" doc:"Shown to users on the consent page."`
 			ClientURI    string            `json:"client_uri,omitempty" maxLength:"2048" doc:"The app's home page; shown as a host, never fetched."`
 			RedirectURIs []string          `json:"redirect_uris" minItems:"1" maxItems:"10" doc:"Matched exactly. https, or http on localhost, 127.0.0.1 or [::1] (any port); hosts must pass mcp.oauth.redirect_hosts."`
-			Scopes       []auth.Permission `json:"scopes,omitempty" maxItems:"16" doc:"Permissions the client may be granted, within mcp.oauth.scopes; must include items.read. Default: every permission in mcp.oauth.scopes."`
+			Scopes       []auth.Permission `json:"scopes,omitempty" maxItems:"16" doc:"Permissions the client may be granted, within mcp.oauth.scopes; must include items.read. Omitted or empty: stores a snapshot of mcp.oauth.scopes as it is now, so later additions to that list are not picked up (update the client to add them)."`
 			AuthMethod   string            `json:"token_endpoint_auth_method,omitempty" enum:"none,client_secret_basic,client_secret_post" doc:"none (default) makes a public client; client_secret_basic or client_secret_post a confidential one, whose secret Orbit generates. Cannot be changed later."`
 		}
 	}
@@ -287,8 +291,8 @@ func (h *Handlers) registerOAuth(a *api.API) {
 			return &createdOut{ETag: api.ETag(c.Revision), Body: OAuthClientCreated{OAuthClient: *c, Secret: secret}}, nil
 		})
 	api.Register(a, api.Op{ID: "delete-oauth-client", Method: http.MethodDelete, Path: "/oauth/clients/{id}", Summary: "Delete an OAuth client",
-		Description: "Removes the client with every connection, token and pending request it has.",
-		Tags:        tags, Permission: auth.PermUsersManage, Status: http.StatusNoContent},
+		Description: "Removes the client with every connection, token and pending request it has. Needs a recent sign-in.",
+		Tags:        tags, Permission: auth.PermUsersManage, Reauth: true, Status: http.StatusNoContent},
 		func(ctx context.Context, in *idIn) (*struct{}, error) {
 			return nil, h.Auth.DeleteOAuthClient(ctx, in.ID)
 		})

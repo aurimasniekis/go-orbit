@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
-import { Bell, Box, CalendarDays, KeyRound, Settings, ShieldCheck, Tags, Trash2, UserRound, Users, Webhook, Zap } from 'lucide-react'
+import { AppWindow, Bell, Box, CalendarDays, KeyRound, Plug, Settings, ShieldCheck, Tags, Trash2, UserRound, Users, Webhook, Zap } from 'lucide-react'
 import type { Permission, SessionInfo } from '@/lib/session'
 import { can } from '@/lib/session'
 
@@ -61,6 +61,8 @@ export const settingsNav: NavSection = {
     { id: 'calendar', to: '/settings/calendar', label: 'Calendar', paletteLabel: 'Calendar settings', icon: CalendarDays, perm: 'settings.read', keywords: ['caldav', 'google', 'icloud', 'fastmail', 'nextcloud', 'events', 'sync'], description: 'Put items on your calendar' },
     { id: 'labels', to: '/settings/labels', label: 'Labels & fields', icon: Tags, perm: 'items.read', keywords: ['labels', 'fields', 'custom fields', 'keys', 'values', 'enum', 'choices', 'colours'], description: 'Custom fields on items' },
     { id: 'tokens', to: '/settings/tokens', label: 'API tokens', icon: KeyRound, perm: 'tokens.manage', keywords: ['terraform', 'mcp', 'bearer'], description: 'Access for scripts and assistants' },
+    { id: 'apps', to: '/settings/apps', label: 'Connected apps', icon: Plug, perm: 'tokens.manage', keywords: ['oauth', 'chatgpt', 'connectors', 'authorize', 'revoke', 'assistants'], description: 'Apps you signed in to Orbit' },
+    { id: 'oauth-clients', to: '/settings/oauth-clients', label: 'OAuth clients', icon: AppWindow, perm: 'users.manage', keywords: ['oauth', 'chatgpt', 'client id', 'secret', 'registration'], description: 'Which apps may ask to connect' },
     { id: 'users', to: '/settings/users', label: 'Users', icon: Users, perm: 'users.manage', keywords: ['members', 'household', 'admin'], description: 'Who can sign in' },
   ],
 }

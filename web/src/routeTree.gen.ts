@@ -26,9 +26,11 @@ import { Route as AppTrashRouteImport } from './routes/_app/trash'
 import { Route as AppUpcomingRouteImport } from './routes/_app/upcoming'
 import { Route as AppWebhooksRouteImport } from './routes/_app/webhooks'
 import { Route as AppSettingsIndexRouteImport } from './routes/_app/settings.index'
+import { Route as AppSettingsAppsRouteImport } from './routes/_app/settings.apps'
 import { Route as AppSettingsCalendarRouteImport } from './routes/_app/settings.calendar'
 import { Route as AppSettingsLabelsRouteImport } from './routes/_app/settings.labels'
 import { Route as AppSettingsNotificationsRouteImport } from './routes/_app/settings.notifications'
+import { Route as AppSettingsOauthClientsRouteImport } from './routes/_app/settings.oauth-clients'
 import { Route as AppSettingsProfileRouteImport } from './routes/_app/settings.profile'
 import { Route as AppSettingsSecurityRouteImport } from './routes/_app/settings.security'
 import { Route as AppSettingsTokensRouteImport } from './routes/_app/settings.tokens'
@@ -120,6 +122,11 @@ const AppSettingsIndexRoute = AppSettingsIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AppSettingsRoute,
 } as any)
+const AppSettingsAppsRoute = AppSettingsAppsRouteImport.update({
+  id: '/apps',
+  path: '/apps',
+  getParentRoute: () => AppSettingsRoute,
+} as any)
 const AppSettingsCalendarRoute = AppSettingsCalendarRouteImport.update({
   id: '/calendar',
   path: '/calendar',
@@ -136,6 +143,11 @@ const AppSettingsNotificationsRoute =
     path: '/notifications',
     getParentRoute: () => AppSettingsRoute,
   } as any)
+const AppSettingsOauthClientsRoute = AppSettingsOauthClientsRouteImport.update({
+  id: '/oauth-clients',
+  path: '/oauth-clients',
+  getParentRoute: () => AppSettingsRoute,
+} as any)
 const AppSettingsProfileRoute = AppSettingsProfileRouteImport.update({
   id: '/profile',
   path: '/profile',
@@ -183,9 +195,11 @@ export interface FileRoutesByFullPath {
   '/trash': typeof AppTrashRoute
   '/upcoming': typeof AppUpcomingRoute
   '/webhooks': typeof AppWebhooksRoute
+  '/settings/apps': typeof AppSettingsAppsRoute
   '/settings/calendar': typeof AppSettingsCalendarRoute
   '/settings/labels': typeof AppSettingsLabelsRoute
   '/settings/notifications': typeof AppSettingsNotificationsRoute
+  '/settings/oauth-clients': typeof AppSettingsOauthClientsRoute
   '/settings/profile': typeof AppSettingsProfileRoute
   '/settings/security': typeof AppSettingsSecurityRoute
   '/settings/tokens': typeof AppSettingsTokensRoute
@@ -209,9 +223,11 @@ export interface FileRoutesByTo {
   '/upcoming': typeof AppUpcomingRoute
   '/webhooks': typeof AppWebhooksRoute
   '/': typeof AppIndexRoute
+  '/settings/apps': typeof AppSettingsAppsRoute
   '/settings/calendar': typeof AppSettingsCalendarRoute
   '/settings/labels': typeof AppSettingsLabelsRoute
   '/settings/notifications': typeof AppSettingsNotificationsRoute
+  '/settings/oauth-clients': typeof AppSettingsOauthClientsRoute
   '/settings/profile': typeof AppSettingsProfileRoute
   '/settings/security': typeof AppSettingsSecurityRoute
   '/settings/tokens': typeof AppSettingsTokensRoute
@@ -238,9 +254,11 @@ export interface FileRoutesById {
   '/_app/upcoming': typeof AppUpcomingRoute
   '/_app/webhooks': typeof AppWebhooksRoute
   '/_app/': typeof AppIndexRoute
+  '/_app/settings/apps': typeof AppSettingsAppsRoute
   '/_app/settings/calendar': typeof AppSettingsCalendarRoute
   '/_app/settings/labels': typeof AppSettingsLabelsRoute
   '/_app/settings/notifications': typeof AppSettingsNotificationsRoute
+  '/_app/settings/oauth-clients': typeof AppSettingsOauthClientsRoute
   '/_app/settings/profile': typeof AppSettingsProfileRoute
   '/_app/settings/security': typeof AppSettingsSecurityRoute
   '/_app/settings/tokens': typeof AppSettingsTokensRoute
@@ -267,9 +285,11 @@ export interface FileRouteTypes {
     | '/trash'
     | '/upcoming'
     | '/webhooks'
+    | '/settings/apps'
     | '/settings/calendar'
     | '/settings/labels'
     | '/settings/notifications'
+    | '/settings/oauth-clients'
     | '/settings/profile'
     | '/settings/security'
     | '/settings/tokens'
@@ -293,9 +313,11 @@ export interface FileRouteTypes {
     | '/upcoming'
     | '/webhooks'
     | '/'
+    | '/settings/apps'
     | '/settings/calendar'
     | '/settings/labels'
     | '/settings/notifications'
+    | '/settings/oauth-clients'
     | '/settings/profile'
     | '/settings/security'
     | '/settings/tokens'
@@ -321,9 +343,11 @@ export interface FileRouteTypes {
     | '/_app/upcoming'
     | '/_app/webhooks'
     | '/_app/'
+    | '/_app/settings/apps'
     | '/_app/settings/calendar'
     | '/_app/settings/labels'
     | '/_app/settings/notifications'
+    | '/_app/settings/oauth-clients'
     | '/_app/settings/profile'
     | '/_app/settings/security'
     | '/_app/settings/tokens'
@@ -460,6 +484,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSettingsIndexRouteImport
       parentRoute: typeof AppSettingsRoute
     }
+    '/_app/settings/apps': {
+      id: '/_app/settings/apps'
+      path: '/apps'
+      fullPath: '/settings/apps'
+      preLoaderRoute: typeof AppSettingsAppsRouteImport
+      parentRoute: typeof AppSettingsRoute
+    }
     '/_app/settings/calendar': {
       id: '/_app/settings/calendar'
       path: '/calendar'
@@ -479,6 +510,13 @@ declare module '@tanstack/react-router' {
       path: '/notifications'
       fullPath: '/settings/notifications'
       preLoaderRoute: typeof AppSettingsNotificationsRouteImport
+      parentRoute: typeof AppSettingsRoute
+    }
+    '/_app/settings/oauth-clients': {
+      id: '/_app/settings/oauth-clients'
+      path: '/oauth-clients'
+      fullPath: '/settings/oauth-clients'
+      preLoaderRoute: typeof AppSettingsOauthClientsRouteImport
       parentRoute: typeof AppSettingsRoute
     }
     '/_app/settings/profile': {
@@ -527,9 +565,11 @@ declare module '@tanstack/react-router' {
 }
 
 interface AppSettingsRouteChildren {
+  AppSettingsAppsRoute: typeof AppSettingsAppsRoute
   AppSettingsCalendarRoute: typeof AppSettingsCalendarRoute
   AppSettingsLabelsRoute: typeof AppSettingsLabelsRoute
   AppSettingsNotificationsRoute: typeof AppSettingsNotificationsRoute
+  AppSettingsOauthClientsRoute: typeof AppSettingsOauthClientsRoute
   AppSettingsProfileRoute: typeof AppSettingsProfileRoute
   AppSettingsSecurityRoute: typeof AppSettingsSecurityRoute
   AppSettingsTokensRoute: typeof AppSettingsTokensRoute
@@ -538,9 +578,11 @@ interface AppSettingsRouteChildren {
 }
 
 const AppSettingsRouteChildren: AppSettingsRouteChildren = {
+  AppSettingsAppsRoute: AppSettingsAppsRoute,
   AppSettingsCalendarRoute: AppSettingsCalendarRoute,
   AppSettingsLabelsRoute: AppSettingsLabelsRoute,
   AppSettingsNotificationsRoute: AppSettingsNotificationsRoute,
+  AppSettingsOauthClientsRoute: AppSettingsOauthClientsRoute,
   AppSettingsProfileRoute: AppSettingsProfileRoute,
   AppSettingsSecurityRoute: AppSettingsSecurityRoute,
   AppSettingsTokensRoute: AppSettingsTokensRoute,

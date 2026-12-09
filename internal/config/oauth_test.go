@@ -50,6 +50,8 @@ func TestOAuthValidation(t *testing.T) {
 		{"enabled query", func(c *Config) { c.MCP.OAuth.Enabled = true; c.HTTP.PublicURL = "https://orbit.example.com?x=1" }, "no path, query or fragment"},
 		{"enabled empty query", func(c *Config) { c.MCP.OAuth.Enabled = true; c.HTTP.PublicURL = "https://orbit.example.com?" }, "no path, query or fragment"},
 		{"enabled fragment", func(c *Config) { c.MCP.OAuth.Enabled = true; c.HTTP.PublicURL = "https://orbit.example.com#x" }, "no path, query or fragment"},
+		{"enabled encoded slash path", func(c *Config) { c.MCP.OAuth.Enabled = true; c.HTTP.PublicURL = "https://orbit.example.com/%2F" }, "no path, query or fragment"},
+		{"enabled encoded path", func(c *Config) { c.MCP.OAuth.Enabled = true; c.HTTP.PublicURL = "https://orbit.example.com/%2Forbit" }, "no path, query or fragment"},
 		{"enabled trailing slash ok", func(c *Config) { c.MCP.OAuth.Enabled = true; c.HTTP.PublicURL = "https://orbit.example.com/" }, ""},
 		{"disabled path is fine", func(c *Config) { c.HTTP.PublicURL = "https://orbit.example.com/orbit" }, ""},
 		{"enabled https without host", func(c *Config) { c.MCP.OAuth.Enabled = true; c.HTTP.PublicURL = "https://" }, "mcp.oauth.enabled: needs an https"},

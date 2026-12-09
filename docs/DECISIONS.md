@@ -97,7 +97,7 @@ the audience check to each caller of the token lookup.
 
 ### Static OAuth clients are managed by administrators
 **Decision.** An administrator (`users.manage`) creates, reads, changes, rotates and deletes static OAuth clients
-through `/api/v1/oauth/clients` or `orbit admin oauth-client`; create, change and rotate need a recent sign-in. A
+through `/api/v1/oauth/clients` or `orbit admin oauth-client`; create, change, rotate and delete need a recent sign-in. A
 static client has a name, exact redirect URIs (the same rules as every client, including `mcp.oauth.redirect_hosts`),
 its own scopes (a subset of `mcp.oauth.scopes` that includes `items.read`; narrowing them applies to existing
 connections at their next call) and is public or confidential, fixed at creation. Orbit generates a confidential
@@ -109,6 +109,26 @@ dynamic registration; a secret chosen by a person or kept in Terraform configura
 easily than one Orbit generates and shows once.
 **Rejected.** Accepting a client secret from the caller; exposing client management to MCP, where a secret would enter
 an assistant's context; changing a client between public and confidential in place.
+
+### OAuth hardening details
+**Decision.** (1) Only the MCP endpoint sends `WWW-Authenticate`; an OAuth access token on another API route is
+anonymous there and gets the plain `401` error body without the header, and `error="invalid_token"` is sent only for a
+refused Bearer token, not for other schemes. (2) The MCP endpoint is recognised by its exact path and an empty or equal
+`RawPath`, because the router matches on `RawPath`. (3) Tool `securitySchemes` are declared in `_meta` only: go-sdk
+v1.8.0's `Tool` has no field for a top-level one and Orbit does not rewrite its responses; revisit when the SDK adds it.
+(4) A token response, a refresh's accepted `scope` and the connected-apps list show the connection's permissions
+narrowed by the allowlist, the client's scopes and the role. (5) A consent remembers what the user granted and what
+they left unticked (`oauth_consents.declined`), so a later request pre-selects remembered scopes plus newly
+requested ones that were never declined. (6) Failed client authentications are counted per (client, address) at 10 a
+minute, apart from the per-address request limit; successes cost nothing. (7) The caps on unconnected dynamic and
+metadata document clients evict the oldest one older than 15 minutes instead of refusing, count and insert in one
+transaction, and metadata document clients are also capped per host (5). A metadata refresh that changes redirect URIs
+drops undecided requests, as changing a static client does, and both write the same `oauth.client.update` audit
+detail. (8) The binding cookie of a request is cleared when it is decided.
+**Why.** Each closes a way for an app or a stranger to widen what a token reaches, to starve legitimate clients of
+the registry, or to loop a client against a consent page.
+**Rejected.** A `WWW-Authenticate` header on every 401 (it advertises MCP's OAuth to unrelated routes); storing
+declines in the browser; one global failure limiter (one address could lock a client out for everyone).
 
 ### Idempotency keys on creates
 **Decision.** `create-item` and `capture-item` accept an `Idempotency-Key`. The same key from the same principal

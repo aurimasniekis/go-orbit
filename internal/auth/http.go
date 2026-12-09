@@ -117,7 +117,9 @@ func (s *Service) authenticateOAuthBearer(ctx context.Context, r *http.Request, 
 	if err != nil {
 		return nil, ctx, err
 	}
-	if r.URL.Path == MCPPath {
+	// chi routes on RawPath when one is set, so a path that only decodes to
+	// MCPPath (/api/v1/mc%70) must not count as the MCP endpoint.
+	if r.URL.Path == MCPPath && (r.URL.RawPath == "" || r.URL.RawPath == MCPPath) {
 		return p, context.WithValue(ctx, oauthDispatchKey{}, p.TokenID), nil
 	}
 	if grant, _ := ctx.Value(oauthDispatchKey{}).(string); grant != "" && grant == p.TokenID {
