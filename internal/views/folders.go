@@ -56,6 +56,7 @@ type Folder struct {
 	Depth       int         `json:"depth" doc:"1 for a top-level folder, up to 4."`
 	ViewCount   int         `json:"view_count" doc:"Views directly in this folder that you can see."`
 	Path        []FolderRef `json:"path,omitempty" doc:"The folders above this one, top level first (get-view-folder only)."`
+	Subtree     *Subtree    `json:"subtree,omitempty" doc:"What is inside this folder, at any depth (get-view-folder only; owners only)."`
 	Revision    int64       `json:"revision"`
 	CreatedAt   time.Time   `json:"created_at"`
 	UpdatedAt   time.Time   `json:"updated_at"`
@@ -250,6 +251,11 @@ func (s *Service) GetFolder(ctx context.Context, id string) (*Folder, error) {
 		return nil, err
 	}
 	f.ViewCount = counts[f.ID]
+	if uid, all := domain.Viewer(ctx); !all && f.OwnerID == uid {
+		if f.Subtree, err = subtreeOf(ctx, s.DB.R, f.ID, uid); err != nil {
+			return nil, err
+		}
+	}
 	return f, nil
 }
 
@@ -448,7 +454,9 @@ func (s *Service) UpdateFolder(ctx context.Context, id string, rev int64, in Fol
 				return err
 			}
 		}
-		if in.Position != nil {
+		// A move to another parent goes last there; a position that merely
+		// repeats the current one (a full PUT sends it back) must not undo that.
+		if in.Position != nil && (parent == oldParent || *in.Position != cur.Position) {
 			pos = *in.Position
 		}
 		// Recipients who gain or lose access are told too.

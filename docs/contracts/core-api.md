@@ -157,6 +157,43 @@ built-in, unknown, invisible or repeated ids are 422; returns `{ items }` as lis
 and `validate-filter`: `POST /filters/validate` `{ "filter" }` → `{ "ok": true }` or
 `{ "ok": false, "message", "position" }`.
 
+### View folders
+
+```json
+{ "id": "vfd_01…", "owner_id": "usr_01…", "parent_id": null,   // null at the top level
+  "name": "Travel", "icon": "plane", "description": "", "position": 0,
+  "shared_with": [], "depth": 1, "view_count": 3,              // views directly inside that the caller sees
+  "path": [], "subtree": { "folders": 2, "own_views": 5, "other_views": 1, "shared_out_views": 2 },
+  "revision": 1, "created_at": "…", "updated_at": "…" }
+```
+
+Folders organise the views in the sidebar: a tree up to 4 levels deep (a top-level folder has `depth` 1), at most 200
+folders per user, names 1–80 characters (not unique). A view's `folder_id` is the caller's own placement (null at the top
+level and for built-in views, which cannot be filed). `path` (the folders above, top level first) and `subtree` (counts at
+any depth: `folders`, the caller's `own_views`, `other_views` shared with the caller and filed there, and
+`shared_out_views`, the own views shared with others) come with `get-view-folder` only; `subtree` only for the owner.
+Access is owner-only for now: another user's folder is 404. Operations (`items.read`; the rest `items.write`):
+`list-view-folders` (→ `{ items }` flat, in tree order), `get-view-folder`, `create-view-folder` (last among its
+siblings, 201), `update-view-folder` (PUT, `If-Match` required), `delete-view-folder` (`If-Match`, 204, MCP
+destructive) and `arrange-views`. Update replaces name, icon, description and `shared_with`; an omitted `parent_id` or
+`position` keeps the place, `parent_id: ""` moves to the top level, and a move puts the folder last in its new parent
+unless it sends a `position` that differs from the current one (a full PUT that sends the current position back does not
+undo the move; the same holds for `update-view` and `folder_id`). Errors: 422 `folder_cycle` (into itself or below),
+`folder_too_deep`, `too_many_folders`, `folder_not_yours`; 404 for a folder or parent that does not exist or is
+not visible. Deleting never deletes views: the subfolders and views (including views shared with the owner that they
+filed there) move to the parent, after what is there, each with a revision bump, change row and event;
+the audit row `view_folder.delete` counts them.
+
+`arrange-views` (`PUT /views/arrange`) takes `{ "folder_id": "" | "vfd_…", "folders": [ids], "views": [ids or slugs] }`
+(at most 200 of each, at least one in all) and makes them the children of that folder in this order, with positions 1..n
+per kind, moving any that were elsewhere, in one transaction with one `view.arrange` audit row. The caller's other
+siblings in the target (their own folders and views, and views shared with them that they see there) follow the listed
+ones at n+1.. in the order the lists show them (position, then name, then id); only rows whose position changes are
+written. Built-in, unknown or repeated ids are 422, and the target must be one of the caller's own folders. Own views
+and folders move for everyone; views shared with the caller are filed and positioned for the caller only. It returns
+`{ views, folders }` as the two list operations. `list-views` takes `folder` (a folder id, or `root`) to list the views
+directly in one folder. `order-views` keeps working: positions only matter among siblings.
+
 ### Filter language
 
 <!-- #region filter-language -->
