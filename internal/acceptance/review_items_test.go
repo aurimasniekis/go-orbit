@@ -41,12 +41,17 @@ func TestRelevanceSortScales(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := url.Values{"q": {"b"}, "limit": {"50"}}
+	// One second per page in a normal build (a page costs ~20ms there); the
+	// race detector slows the pure-Go SQLite engine far more than that, so the
+	// budget scales. A relevance sort that scored in Go or per row would still
+	// blow either budget.
+	pageBudget := time.Second * raceSlowdown
 	var seen []string
 	for page := range 3 {
 		start := time.Now()
 		p := listItems(t, e.Admin, q)
-		if took := time.Since(start); took > time.Second {
-			t.Fatalf("page %d took %s", page, took)
+		if took := time.Since(start); took > pageBudget {
+			t.Fatalf("page %d took %s (budget %s)", page, took, pageBudget)
 		}
 		if len(p.Items) != 50 || p.NextCursor == "" {
 			t.Fatalf("page %d: %d items, cursor %q", page, len(p.Items), p.NextCursor)
