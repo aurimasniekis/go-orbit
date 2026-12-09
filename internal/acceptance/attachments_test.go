@@ -195,8 +195,15 @@ func TestBrowserUploadServingAndThumbnails(t *testing.T) {
 	if after := blobCount(t, e); after != before-2 { // file and thumbnail
 		t.Fatalf("blobs %d -> %d", before, after)
 	}
-	// Deleting the item deletes the rest.
+	// Deleting the item for good deletes the rest; the trash keeps them.
 	e.Admin.MustDo(http.MethodDelete, "/items/"+it.ID, nil, 204, nil)
+	if err := e.App.RunJob(context.Background(), "attachments.purge"); err != nil {
+		t.Fatal(err)
+	}
+	if n := blobCount(t, e); n == 0 {
+		t.Fatal("trashing the item deleted its files")
+	}
+	e.Admin.MustDo(http.MethodDelete, "/trash/"+it.ID, nil, 204, nil)
 	if err := e.App.RunJob(context.Background(), "attachments.purge"); err != nil {
 		t.Fatal(err)
 	}

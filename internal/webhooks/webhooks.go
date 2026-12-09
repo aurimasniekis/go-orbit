@@ -370,7 +370,7 @@ type Delivery struct {
 	PersonHandle   string     `json:"person_handle" doc:"The persona's handle (same as handle)."`
 	DisplayName    string     `json:"display_name" doc:"The persona's display name."`
 	ItemID         string     `json:"item_id"`
-	ItemTitle      *string    `json:"item_title" nullable:"true" doc:"The item's current title; null when the item was deleted."`
+	ItemTitle      *string    `json:"item_title" nullable:"true" doc:"The item's current title; null when the item was deleted or is in the trash."`
 	EventID        string     `json:"event_id" doc:"Envelope id; identical for redeliveries."`
 	EventType      string     `json:"event_type"`
 	Status         string     `json:"status" enum:"pending,sending,delivered,dead" doc:"pending waits for its next attempt; dead gave up (redeliver to retry)."`
@@ -412,7 +412,7 @@ type DeliveryAttempt struct {
 	Error     string    `json:"error,omitempty"`
 }
 
-const dcols = `d.id, d.person_id, p.handle, p.display_name, d.item_id, i.title, d.event_id, d.event_type, d.status, d.attempts, d.max_attempts, d.next_attempt_at,
+const dcols = `d.id, d.person_id, p.handle, p.display_name, d.item_id, CASE WHEN i.trashed_at IS NULL THEN i.title END, d.event_id, d.event_type, d.status, d.attempts, d.max_attempts, d.next_attempt_at,
 	d.last_attempt_at, d.delivered_at, d.response_status, d.latency_ms, d.error, d.redelivery_of, d.created_at, d.updated_at, d.revision`
 
 func scanDelivery(sc store.Scanner, extra ...any) (Delivery, error) {
@@ -545,6 +545,13 @@ func (s *Service) Redeliver(ctx context.Context, id string) (*DeliveryDetail, er
 		if !enabled {
 			return domain.Conflict("the persona is disabled; enable it before redelivering")
 		}
+		var trashed int
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM items WHERE id = ? AND trashed_at IS NOT NULL`, itemID).Scan(&trashed); err != nil {
+			return err
+		}
+		if trashed > 0 {
+			return domain.Conflict("the item is in the trash; restore it before redelivering")
+		}
 		newID = ids.NewAt(ids.Delivery, now)
 		if err := s.insertDelivery(ctx, tx, now, newID, personID, itemID, eventID, body, id); err != nil {
 			return err
@@ -574,7 +581,11 @@ func (s *Service) subject(ctx context.Context, now time.Time, itemID, handle str
 	if itemID == "" {
 		return sampleItem(ctx, now, handle), nil
 	}
-	return s.Items.Get(ctx, itemID)
+	it, err := s.Items.Get(ctx, itemID)
+	if err == nil && it.TrashedAt != nil {
+		return nil, items.ErrTrashed()
+	}
+	return it, err
 }
 
 // Test sends a sample (or the given visible item) to a persona now, enabled

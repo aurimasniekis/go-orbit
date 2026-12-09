@@ -218,3 +218,7 @@ links:
   previews: true
   # Link preview fetches allowed per user per minute (cached previews do not count).
   per_minute: 20
+
+trash:
+  # How long a deleted item stays in its owner's trash before it is deleted for good, with its attachments. At least 1h.
+  retention: 720h

@@ -104,6 +104,7 @@ export function pendingItem(req: Pick<QueuedRequest, 'body' | 'key'>, createdAt:
     reminders: [],
     calendar: null,
     links: [],
+    trashed_at: null,
     created_at: iso,
     updated_at: iso,
     revision: 0,

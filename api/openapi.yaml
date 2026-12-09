@@ -698,7 +698,7 @@ components:
         item_id:
           type: string
         item_title:
-          description: The item's current title; null when the item was deleted.
+          description: The item's current title; null when the item was deleted or is in the trash.
           type:
             - string
             - "null"
@@ -826,7 +826,7 @@ components:
         item_id:
           type: string
         item_title:
-          description: The item's current title; null when the item was deleted.
+          description: The item's current title; null when the item was deleted or is in the trash.
           type:
             - string
             - "null"
@@ -1018,6 +1018,16 @@ components:
         - outcome
         - expressions
         - already_handled
+      type: object
+    EmptyOutBody:
+      additionalProperties: false
+      properties:
+        deleted:
+          description: How many items were deleted for good.
+          format: int64
+          type: integer
+      required:
+        - deleted
       type: object
     Error:
       additionalProperties: false
@@ -1353,6 +1363,10 @@ components:
           type:
             - object
             - "null"
+        purge_at:
+          description: When a trashed item is deleted for good (trash.retention after trashed_at).
+          format: date-time
+          type: string
         reminders:
           description: The item's reminders, oldest first.
           items:
@@ -1396,6 +1410,15 @@ components:
           type: array
         title:
           type: string
+        trashed_at:
+          description: When the item was moved to the trash; null otherwise. Only the owner sees a trashed item (get-item, list-trash); restore-item puts it back.
+          format: date-time
+          type:
+            - string
+            - "null"
+        trashed_by:
+          description: User who moved the item to the trash.
+          type: string
         triaged_at:
           description: Null while the item waits in the Inbox.
           format: date-time
@@ -1434,6 +1457,7 @@ components:
         - reminders
         - calendar
         - links
+        - trashed_at
         - created_at
         - updated_at
         - revision
@@ -5380,7 +5404,7 @@ paths:
       x-permission: items.read
   /items/{id}:
     delete:
-      description: Permanently deletes the item and its attachments. Prefer completing (status done) or archiving (status archived).
+      description: Moves the item to its owner's trash. It disappears from lists, search, views, counts, reminders and calendars, and people it was shared with lose access; restore-item brings it back as it was. Items in the trash are deleted for good, with their attachments, after trash.retention (30 days by default), or at once with delete-forever or empty-trash. An item already in the trash is 409 item_trashed. Prefer completing (status done) or archiving (status archived).
       operationId: delete-item
       parameters:
         - description: Item id (itm_…).
@@ -5406,7 +5430,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/Error"
           description: Error
-      summary: Delete an item
+      summary: Delete an item (move it to the trash)
       tags:
         - Items
       x-mcp-class: destructive
@@ -5740,6 +5764,48 @@ paths:
         - Items
       x-mcp-class: write
       x-mcp-tool: reopen_item
+      x-permission: items.write
+  /items/{id}/restore:
+    post:
+      description: Puts one of your trashed items back exactly as it was. Reminders whose time passed while it was in the trash are marked fired without a notification. An item that is not in the trash is 409 item_not_trashed.
+      operationId: restore-item
+      parameters:
+        - description: Item id (itm_…).
+          in: path
+          name: id
+          required: true
+          schema:
+            description: Item id (itm_…).
+            maxLength: 64
+            type: string
+        - description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
+          in: header
+          name: If-Match
+          schema:
+            description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Item"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: Restore an item from the trash
+      tags:
+        - Trash
+      x-mcp-class: write
+      x-mcp-tool: restore_item
       x-permission: items.write
   /items/{id}/snooze:
     post:
@@ -7836,6 +7902,105 @@ paths:
       tags:
         - API tokens
       x-permission: tokens.manage
+  /trash:
+    delete:
+      description: Permanently deletes every item in your trash, with their attachments. It cannot be undone.
+      operationId: empty-trash
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EmptyOutBody"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: Empty your trash
+      tags:
+        - Trash
+      x-mcp-class: destructive
+      x-mcp-tool: empty_trash
+      x-permission: items.write
+    get:
+      description: Your deleted items, most recently deleted first, with trashed_at and purge_at (when the item is deleted for good). Items in the trash appear nowhere else except get-item.
+      operationId: list-trash
+      parameters:
+        - description: Opaque cursor from a previous page's next_cursor.
+          explode: false
+          in: query
+          name: cursor
+          schema:
+            description: Opaque cursor from a previous page's next_cursor.
+            maxLength: 512
+            type: string
+        - description: Maximum items to return.
+          explode: false
+          in: query
+          name: limit
+          schema:
+            default: 50
+            description: Maximum items to return.
+            format: int64
+            maximum: 500
+            minimum: 1
+            type: integer
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PageItem"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: List the items in your trash
+      tags:
+        - Trash
+      x-mcp-class: read
+      x-mcp-tool: list_trash
+      x-permission: items.read
+  /trash/{id}:
+    delete:
+      description: "Permanently deletes one of your trashed items and its attachments. It cannot be undone. An item that is not in the trash is 409 item_not_trashed: delete it (delete-item) first."
+      operationId: delete-forever
+      parameters:
+        - description: Item id (itm_…).
+          in: path
+          name: id
+          required: true
+          schema:
+            description: Item id (itm_…).
+            maxLength: 64
+            type: string
+        - description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
+          in: header
+          name: If-Match
+          schema:
+            description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: Delete a trashed item for good
+      tags:
+        - Trash
+      x-mcp-class: destructive
+      x-mcp-tool: delete_forever
+      x-permission: items.write
   /users:
     get:
       operationId: list-users

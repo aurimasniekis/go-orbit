@@ -364,7 +364,8 @@ func (s *Service) List(ctx context.Context, status, cursor string, limit int) ([
 	if err != nil {
 		return nil, "", err
 	}
-	where, args := "user_id = ?", []any{uid}
+	// Notifications about an item in the trash are hidden with it.
+	where, args := "user_id = ? AND (item_id IS NULL OR item_id NOT IN (SELECT id FROM items WHERE trashed_at IS NOT NULL))", []any{uid}
 	if status != "" {
 		where += " AND status = ?"
 		args = append(args, status)

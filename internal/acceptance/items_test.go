@@ -130,6 +130,10 @@ func TestItemLifecycle(t *testing.T) {
 		t.Fatalf("stale delete: %d", r.Status)
 	}
 	c.MustDo(http.MethodDelete, "/items/"+it.ID, nil, 204, nil, "If-Match", fmt.Sprintf(`"r%d"`, up.Revision))
+	if r := c.Do(http.MethodGet, "/items/"+it.ID, nil); r.Status != 200 || !strings.Contains(string(r.Body), `"trashed_at":"`) {
+		t.Fatalf("trashed item: %d %s", r.Status, r.Body)
+	}
+	c.MustDo(http.MethodDelete, "/trash/"+it.ID, nil, 204, nil)
 	if r := c.Do(http.MethodGet, "/items/"+it.ID, nil); r.Status != 404 {
 		t.Fatalf("deleted item: %d", r.Status)
 	}

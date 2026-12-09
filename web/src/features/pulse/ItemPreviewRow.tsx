@@ -34,6 +34,7 @@ export function previewItem(p: ItemPreview, now: Date): Item {
     reminders: [],
     calendar: null,
     links: [],
+    trashed_at: null,
     completed_at: null,
     created_at: at,
     updated_at: at,
