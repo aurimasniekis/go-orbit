@@ -3,6 +3,7 @@ import { useMatches, useNavigate } from '@tanstack/react-router'
 import { ComposerSheet } from '@/features/composer/ComposerSheet'
 import { openComposer } from '@/features/composer/composer-store'
 import { SMART_VIEWS } from '@/features/views/smart-views'
+import { FolderDialogsHost } from '@/features/views/FolderDialogsHost'
 import { ViewEditorHost } from '@/features/views/editor/ViewEditorHost'
 import { installKeyboardVars } from '@/lib/keyboard'
 import { useLayoutMode } from '@/lib/platform'
@@ -55,6 +56,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <CommandPalette />
       <ComposerSheet />
       <ViewEditorHost />
+      <FolderDialogsHost />
       <ShortcutsHelp />
     </div>
   )

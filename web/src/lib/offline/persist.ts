@@ -11,7 +11,7 @@ import { DB_NAME, kvDelete, kvGet, kvSet } from './idb'
 const KEY = 'query-cache'
 const VERSION = 1
 export const MAX_AGE_MS = 7 * 24 * 3600_000
-const PERSISTED = new Set(['items', 'views', 'label-keys', 'session'])
+const PERSISTED = new Set(['items', 'views', 'view-folders', 'label-keys', 'session'])
 export const THUMBS_CACHE = 'orbit-thumbs'
 
 interface Persisted {

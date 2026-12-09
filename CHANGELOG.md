@@ -42,7 +42,28 @@ generated from Conventional Commits by the release workflow.
 
 ### Views
 
-- View folders: file views into folders, and an arrange-views operation, over the API and as MCP tools.
+- **View folders.** File views into nested folders (up to four levels, 200 per person) with icons and a
+  description, in the sidebar, on the phone Views tab and on a folder page (`/folders/<id>`). Move things with
+  **Move to…**, reorder siblings by dragging, and file a view from the Edit view drawer. Over the API and as MCP
+  tools: `list_view_folders`, `get_view_folder`, `create_view_folder`, `update_view_folder`,
+  `delete_view_folder`, `arrange_views`, plus `folder_id` on views and the `orbit://view-folders` resource.
+- **Share a folder.** A folder's `shared_with` shares every view and folder in it, read-only, now and later;
+  moving a view or folder in or out shares or unshares it. A share, unshare or move records one change for the
+  folder only, so the web app refetches the folders, views and All items when it sees a `view_folder` change.
+- **All items.** A folder page has an All items tab, and `find_items` takes `folder`: the items matching any view
+  in the folder or below, each once, with each filter read as the viewer (`me()` is the viewer).
+- **Delete with views.** Deleting a folder moves its contents up by default. `delete_views=true` (the dialog's
+  "Also delete the N views inside") deletes the folder, its subfolders and your views in them; views shared with
+  you are only moved.
+- `order_views` skips views inside a folder shared with you without an error; `arrange_views` refuses them with 422.
+- Not yet: dragging a row into another folder (use Move to…), editor roles on shared folders, and the Terraform
+  provider's folder resource.
+
+### Upgrade notes
+
+- Production databases upgrading from v0.1.0 apply the new migrations in order and need nothing else.
+- **Development databases** created from the `work` branch before 2026-12-09 hold an earlier, since replaced folders
+  migration under its old stamp and must be recreated (`orbit demo` data directories can simply be deleted).
 
 ### Fixes
 
