@@ -30,14 +30,16 @@ func (h *Views) registerFolders(a *api.API) {
 	}
 	api.Register(a, api.Op{ID: "list-view-folders", Method: http.MethodGet, Path: "/view-folders", Summary: "List view folders",
 		Description: "Your folders of views, flat, in tree order (each folder followed by its subfolders). Every folder has parent_id, depth " +
-			"(1 at the top level, at most 4) and view_count (views directly inside). Folders are personal: they organise your own list of " +
-			"views, and a folder shared_with other users shares every view inside it. Views carry folder_id; list_views folder=… lists one folder's views.",
+			"(1 at the top level) and view_count (views directly inside you can see). A folder shared_with other users shares every view and folder " +
+			"inside it with them, read-only. Folders shared with you are included: the top one of each share has share_root true and sits where you " +
+			"placed it (the top level until you do); below it you see the owner's folders as they arranged them. Views carry folder_id; " +
+			"list_views folder=… lists one folder's views; find_items folder=… lists the items of every view in a folder.",
 		Tags: tags, Permission: auth.PermItemsRead, MCP: api.MCPRead},
 		func(ctx context.Context, _ *struct{}) (*itemsBody[views.Folder], error) {
 			return wrap(h.Svc.ListFolders(ctx))
 		})
 	api.Register(a, api.Op{ID: "get-view-folder", Method: http.MethodGet, Path: "/view-folders/{id}", Summary: "Get a view folder",
-		Description: "Returns one folder with its path (the folders above it, top level first) and, for its owner, subtree counts of what is " +
+		Description: "Returns one folder with its path (the folders above it in your tree, top level first) and, for its owner, subtree counts of what is " +
 			"inside it at any depth (folders, own_views, other_views, shared_out_views).",
 		Tags: tags, Permission: auth.PermItemsRead, MCP: api.MCPRead},
 		func(ctx context.Context, in *folderPath) (*folderOut, error) {
@@ -46,7 +48,8 @@ func (h *Views) registerFolders(a *api.API) {
 	type createIn struct{ Body views.FolderInput }
 	api.Register(a, api.Op{ID: "create-view-folder", Method: http.MethodPost, Path: "/view-folders", Summary: "Create a view folder",
 		Description: "Creates a folder for your views, last among its siblings. parent_id nests it in another of your folders (at most 4 levels, " +
-			"200 folders); omit it for the top level. shared_with lists user ids who then see the folder and every view inside it.",
+			"200 folders; 422 folder_not_yours inside a folder shared with you); omit it for the top level. shared_with lists user ids who then see " +
+			"the folder and every view and folder inside it (read-only). A folder created inside a shared folder is shared with its people too.",
 		Tags: tags, Permission: auth.PermItemsWrite, Status: http.StatusCreated, MCP: api.MCPWrite},
 		func(ctx context.Context, in *createIn) (*folderOut, error) {
 			return folderResult(h.Svc.CreateFolder(ctx, in.Body))
@@ -59,7 +62,9 @@ func (h *Views) registerFolders(a *api.API) {
 	api.Register(a, api.Op{ID: "update-view-folder", Method: http.MethodPut, Path: "/view-folders/{id}", Summary: "Replace a view folder",
 		Description: "Replaces name, icon, description and shared_with. An omitted parent_id or position keeps the folder where it is; parent_id \"\" " +
 			"moves it to the top level and another folder id moves it last into that folder (422 folder_cycle into itself or below, " +
-			"folder_too_deep past 4 levels). Only the owner changes a folder. Send the revision as If-Match, quoted or not, or * to overwrite.",
+			"folder_too_deep past 4 levels). Moving a folder into a shared folder shares it, and everything inside it, with that folder's people; " +
+			"moving it out stops that. Only the owner changes a folder (409 otherwise); on a shared folder with share_root you may change only " +
+			"parent_id (one of your own folders) and position, for you only. Send the revision as If-Match, quoted or not, or * to overwrite.",
 		Tags: tags, Permission: auth.PermItemsWrite, MCP: api.MCPWrite},
 		func(ctx context.Context, in *updateIn) (*folderOut, error) {
 			rev, err := in.Revision(true)
@@ -71,18 +76,26 @@ func (h *Views) registerFolders(a *api.API) {
 	type deleteIn struct {
 		ID string `path:"id" maxLength:"64" doc:"View folder id."`
 		api.IfMatch
+		DeleteViews bool `query:"delete_views" doc:"Also delete the folders inside it and your views in any of them (at most 200 views). Views shared with you and shared folders you placed inside are only moved to the parent."`
 	}
+	type deleteOut struct{ Body *views.FolderDeleted }
 	api.Register(a, api.Op{ID: "delete-view-folder", Method: http.MethodDelete, Path: "/view-folders/{id}", Summary: "Delete a view folder",
-		Description: "Deletes a folder. It never deletes views: its subfolders and views move to the folder's parent, after what is already there. " +
-			"If the folder was shared, the people it was shared with lose it.",
-		Tags: tags, Permission: auth.PermItemsWrite, Status: http.StatusNoContent, MCP: api.MCPDestructive},
-		func(ctx context.Context, in *deleteIn) (*struct{}, error) {
+		Description: "Deletes a folder. By default it never deletes views: its subfolders and views move to the folder's parent, after what is " +
+			"already there. With delete_views=true it permanently deletes the folder, its subfolders and your views inside them (422 folder_too_large " +
+			"above 200 views); views shared with you and shared folders you placed there are only moved to the parent. If the folder was shared, " +
+			"the people it was shared with lose it and any deleted views. Only the owner deletes a folder (409 otherwise). Returns the ids deleted " +
+			"and moved.",
+		Tags: tags, Permission: auth.PermItemsWrite, MCP: api.MCPDestructive},
+		func(ctx context.Context, in *deleteIn) (*deleteOut, error) {
 			rev, err := in.Revision(false)
 			if err != nil {
 				return nil, err
 			}
-			_, err = h.Svc.DeleteFolder(ctx, in.ID, rev)
-			return nil, err
+			out, err := h.Svc.DeleteFolder(ctx, in.ID, rev, in.DeleteViews)
+			if err != nil {
+				return nil, err
+			}
+			return &deleteOut{Body: out}, nil
 		})
 	type arrangeIn struct {
 		Body struct {
@@ -95,8 +108,11 @@ func (h *Views) registerFolders(a *api.API) {
 	api.Register(a, api.Op{ID: "arrange-views", Method: http.MethodPut, Path: "/views/arrange", Summary: "Arrange folders and views",
 		Description: "Makes the listed folders and views the children of one folder (folder_id; omit it for the top level) in this order, " +
 			"positions 1..n for each kind, moving any that were elsewhere. This is how to move things between folders and reorder them in " +
-			"one call: it is atomic. Siblings you do not list follow the listed ones (listed first, then unlisted siblings by position and name), so no two share a position. Your own views and folders move for everyone; views " +
-			"shared with you are filed for you only. Built-in views cannot be listed. 422 folder_cycle / folder_too_deep as update_view_folder. " +
+			"one call: it is atomic. Siblings you do not list follow the listed ones (listed first, then unlisted siblings by position and name), so no two share a position. " +
+			"Your own views and folders move for everyone, and moving them into a shared folder shares them with that folder's people (moving them " +
+			"out stops that); views shared with you and shared folders with share_root are filed for you only. folder_id must be your own folder " +
+			"or the top level, and what is inside a folder shared with you cannot be moved (422 folder_not_yours). Built-in views cannot be listed. " +
+			"422 folder_cycle / folder_too_deep as update_view_folder. " +
 			"Returns every view and folder, as list_views and list_view_folders.",
 		Tags: tags, Permission: auth.PermItemsWrite, MCP: api.MCPWrite},
 		func(ctx context.Context, in *arrangeIn) (*arrangeOut, error) {

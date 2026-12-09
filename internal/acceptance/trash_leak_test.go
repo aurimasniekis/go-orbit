@@ -32,12 +32,13 @@ type leakFixture struct {
 	attID      string
 	reminderID string
 	viewID     string
+	folderID   string
 	deliveryID string
 }
 
 // path fills {item}, {attachment}, {reminder}, {view} and {delivery}.
 func (f *leakFixture) path(p string) string {
-	return strings.NewReplacer("{item}", f.itemID, "{attachment}", f.attID, "{reminder}", f.reminderID, "{view}", f.viewID,
+	return strings.NewReplacer("{item}", f.itemID, "{attachment}", f.attID, "{reminder}", f.reminderID, "{view}", f.viewID, "{folder}", f.folderID,
 		"{delivery}", f.deliveryID).Replace(p)
 }
 
@@ -103,6 +104,7 @@ var leakProbes = map[string][]leakProbe{
 		{as: "owner", path: "/items?filter=" + url.QueryEscape(`"leaktag" in tags`)},
 		{as: "owner", path: "/items?view=today"},
 		{as: "owner", path: "/items?view={view}"},
+		{as: "owner", path: "/items?folder={folder}"},
 		{as: "owner", path: "/items?near=54.6872,25.2797,500"},
 		{as: "owner", path: "/items?sort=labels.leakkey:asc"},
 	},
@@ -322,6 +324,12 @@ func newLeakFixture(t *testing.T) *leakFixture {
 	}
 	f.owner.MustDo(http.MethodPost, "/views", map[string]any{"name": "Leaky", "slug": "leaky", "filter": `"leaktag" in tags`}, 201, &v)
 	f.viewID = v.ID
+	var fo struct {
+		ID string `json:"id"`
+	}
+	f.owner.MustDo(http.MethodPost, "/view-folders", map[string]any{"name": "Leaky folder"}, 201, &fo)
+	f.folderID = fo.ID
+	f.owner.MustDo(http.MethodPost, "/views", map[string]any{"name": "Leaky in folder", "filter": `"leaktag" in tags`, "folder_id": f.folderID}, 201, nil)
 	var deliveries struct {
 		Items []struct {
 			ID string `json:"id"`
@@ -487,7 +495,7 @@ func mcpReads(t *testing.T, cs *sdk.ClientSession, f *leakFixture) bool {
 	t.Helper()
 	ctx := context.Background()
 	seen := false
-	for _, args := range []map[string]any{{}, {"q": "zebracorn"}, {"view": "leaky"}, {"filter": `"leaktag" in tags`}} {
+	for _, args := range []map[string]any{{}, {"q": "zebracorn"}, {"view": "leaky"}, {"filter": `"leaktag" in tags`}, {"folder": f.folderID}} {
 		res, err := cs.CallTool(ctx, &sdk.CallToolParams{Name: "find_items", Arguments: args})
 		if err != nil || res.IsError {
 			t.Fatalf("find_items %v: %v %s", args, err, toolText(res))
