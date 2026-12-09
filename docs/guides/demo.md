@@ -9,7 +9,8 @@ orbit demo --listen 127.0.0.1:8091 --data-dir /tmp/orbit-demo
 ```
 
 Sign in as **demo** / **orbit-demo-password**. These credentials are for the demo only; never use the demo
-command for real data.
+command for real data. OAuth for MCP apps is switched on in the demo when it listens on a loopback address
+(the default), so the Connect page can be tried.
 
 ![The Today view of the demo: eight items with overdue, place, urgency and project chips, beside the sidebar with smart views, custom views and automations](../../site/public/screenshots/today.png "Today on the demo data")
 
