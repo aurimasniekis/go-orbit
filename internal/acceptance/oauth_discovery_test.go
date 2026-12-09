@@ -39,6 +39,26 @@ func getMeta(t *testing.T, e *apptest.Env, method, path string) (*http.Response,
 	return resp, m
 }
 
+// doReq sends a request with extra headers and returns the status, headers and body.
+func doReq(t *testing.T, e *apptest.Env, method, path string, hdr map[string]string) (*http.Response, []byte) {
+	t.Helper()
+	req, _ := http.NewRequest(method, e.Server.URL+path, nil)
+	for k, v := range hdr {
+		if strings.EqualFold(k, "Host") {
+			req.Host = v
+			continue
+		}
+		req.Header.Set(k, v)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp, b
+}
+
 func strs(v any) []string {
 	var out []string
 	for _, x := range v.([]any) {
@@ -113,5 +133,81 @@ func TestOAuthDiscoveryDisabled(t *testing.T) {
 		if resp.StatusCode != 404 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
 			t.Errorf("%s: %d %s", p, resp.StatusCode, resp.Header.Get("Content-Type"))
 		}
+	}
+}
+
+var discoveryPaths = []string{"/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/api/v1/mcp", "/.well-known/oauth-authorization-server"}
+
+// HEAD and trailing-slash variants answer like GET: same status and headers, JSON, no SPA fallthrough.
+func TestOAuthDiscoveryHeadAndTrailingSlash(t *testing.T) {
+	e := apptest.Start(t, oauthOn(nil))
+	for _, p := range discoveryPaths {
+		for _, v := range []string{p, p + "/"} {
+			get, gb := doReq(t, e, "GET", v, nil)
+			head, hb := doReq(t, e, "HEAD", v, nil)
+			if get.StatusCode != 200 || head.StatusCode != 200 || len(hb) != 0 || len(gb) == 0 {
+				t.Fatalf("%s: GET %d (%d bytes), HEAD %d (%d bytes)", v, get.StatusCode, len(gb), head.StatusCode, len(hb))
+			}
+			for _, resp := range []*http.Response{get, head} {
+				if !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") || resp.Header.Get("Cache-Control") != "public, max-age=300" {
+					t.Errorf("%s %s: %v", resp.Request.Method, v, resp.Header)
+				}
+			}
+			if pre, _ := doReq(t, e, "OPTIONS", v, nil); pre.StatusCode != 204 {
+				t.Errorf("OPTIONS %s: %d", v, pre.StatusCode)
+			}
+		}
+	}
+	for _, v := range []string{"/.well-known/openid-configuration", "/.well-known/openid-configuration/"} {
+		for _, m := range []string{"GET", "HEAD"} {
+			if resp, _ := doReq(t, e, m, v, nil); resp.StatusCode != 404 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
+				t.Errorf("%s %s: %d %s", m, v, resp.StatusCode, resp.Header.Get("Content-Type"))
+			}
+		}
+	}
+}
+
+func TestOAuthDiscoveryDisabledHeadAndTrailingSlash(t *testing.T) {
+	e := apptest.Start(t)
+	for _, p := range append(discoveryPaths, "/.well-known/openid-configuration") {
+		for _, v := range []string{p, p + "/"} {
+			for _, m := range []string{"GET", "HEAD"} {
+				resp, b := doReq(t, e, m, v, nil)
+				if resp.StatusCode != 404 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") || (m == "HEAD" && len(b) != 0) {
+					t.Errorf("%s %s: %d %s", m, v, resp.StatusCode, resp.Header.Get("Content-Type"))
+				}
+			}
+		}
+	}
+}
+
+// The documents come from http.public_url: Host and X-Forwarded-* are ignored.
+func TestOAuthDiscoveryIgnoresSpoofedHeaders(t *testing.T) {
+	e := apptest.Start(t, oauthOn(nil))
+	pub := e.Server.URL
+	spoof := map[string]string{"Host": "evil.example", "X-Forwarded-Host": "evil.example", "X-Forwarded-Proto": "http",
+		"X-Forwarded-Port": "1", "X-Forwarded-Prefix": "/evil", "Forwarded": "host=evil.example;proto=http", "X-Original-URL": "https://evil.example/"}
+	for _, p := range discoveryPaths {
+		resp, b := doReq(t, e, "GET", p, spoof)
+		if resp.StatusCode != 200 {
+			t.Fatalf("%s: %d", p, resp.StatusCode)
+		}
+		if strings.Contains(string(b), "evil") || !strings.Contains(string(b), pub) {
+			t.Errorf("%s: %s", p, b)
+		}
+	}
+}
+
+func TestOAuthDiscoveryCacheControl(t *testing.T) {
+	e := apptest.Start(t, oauthOn(nil))
+	for _, p := range discoveryPaths {
+		if resp, _ := doReq(t, e, "GET", p, nil); resp.Header.Get("Cache-Control") != "public, max-age=300" {
+			t.Errorf("%s: Cache-Control %q", p, resp.Header.Get("Cache-Control"))
+		}
+	}
+	// A 404 (OAuth off) must not be cached as a document.
+	off := apptest.Start(t)
+	if resp, _ := doReq(t, off, "GET", discoveryPaths[0], nil); strings.Contains(resp.Header.Get("Cache-Control"), "max-age=300") {
+		t.Errorf("404 Cache-Control %q", resp.Header.Get("Cache-Control"))
 	}
 }
