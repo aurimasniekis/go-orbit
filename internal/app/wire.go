@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -161,7 +162,8 @@ func (a *App) wire(o Options) error {
 		return err
 	}
 	rec := &events.Recorder{Enabled: c.Events.Pulse.Enabled, Source: c.Events.Pulse.Source, IncludeBody: c.Events.Pulse.IncludeBody}
-	s := &Services{AuthAPI: &authapi.Handlers{Auth: a.Auth, Now: a.Clock.Now}, Events: rec, Loc: loc,
+	s := &Services{AuthAPI: &authapi.Handlers{Auth: a.Auth, Now: a.Clock.Now, Log: a.Log,
+		OAuth: authapi.OAuthConfig{Enabled: c.MCP.Enabled && c.MCP.OAuth.Enabled, Issuer: strings.TrimRight(c.HTTP.PublicURL, "/")}}, Events: rec, Loc: loc,
 		Deps: domain.Deps{DB: a.DB, Clock: a.Clock, Events: rec, Changes: changes.NewHub(), Loc: loc}}
 	a.Svc = s
 	if err := checkFeatureOrder(features); err != nil {

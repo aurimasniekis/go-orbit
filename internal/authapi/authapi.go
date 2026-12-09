@@ -4,6 +4,7 @@ package authapi
 
 import (
 	"context"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -17,6 +18,13 @@ import (
 type Handlers struct {
 	Auth *auth.Service
 	Now  func() time.Time
+	// OAuth configures the OAuth authorization server endpoints and the
+	// consent operations.
+	OAuth OAuthConfig
+	// Log records internal errors of the OAuth endpoints.
+	Log *slog.Logger
+
+	oauthLim oauthLimits
 }
 
 // SessionUser is the signed-in user.
@@ -310,6 +318,7 @@ func (h *Handlers) Register(a *api.API) {
 	h.registerTokens(a)
 	h.registerUsers(a)
 	h.registerAudit(a)
+	h.registerOAuth(a)
 }
 
 // PermissionInfo documents one permission.

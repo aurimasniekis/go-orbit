@@ -27,6 +27,8 @@ type oauthEnv struct {
 	admin *User
 }
 
+const testBrowser = "browser-nonce-0123456789"
+
 func newOAuthEnv(t *testing.T) *oauthEnv {
 	t.Helper()
 	s, clk, sys, u := newTestService(t)
@@ -38,7 +40,7 @@ func newOAuthEnv(t *testing.T) *oauthEnv {
 
 // session is a freshly signed-in browser session of u.
 func (e *oauthEnv) session(u *User) context.Context {
-	return WithPrincipal(context.Background(), &Principal{Kind: KindUser, UserID: u.ID, Username: u.Username, Role: u.Role,
+	return WithPrincipal(WithOAuthBrowser(context.Background(), testBrowser), &Principal{Kind: KindUser, UserID: u.ID, Username: u.Username, Role: u.Role,
 		Perms: permSet(RolePermissions(u.Role)), AuthMethod: "password", SessionID: "ses_test", AuthAt: e.clk.Now()})
 }
 
@@ -79,7 +81,7 @@ func (e *oauthEnv) request(c *OAuthClient, scope, challenge string) string {
 		e.t.Fatal(err)
 	}
 	id, err := e.s.CreateOAuthRequest(context.Background(), OAuthRequestInput{ClientID: c.ClientID, RedirectURI: c.RedirectURIs[0],
-		State: "st-1", CodeChallenge: challenge, RequestedScopes: req, Scopes: offered})
+		State: "st-1", CodeChallenge: challenge, RequestedScopes: req, Scopes: offered, Browser: testBrowser})
 	if err != nil {
 		e.t.Fatal(err)
 	}
@@ -677,11 +679,37 @@ func TestOAuthConsent(t *testing.T) {
 	}
 }
 
+// A request can be viewed and decided only from the browser that started it.
+func TestOAuthBrowserBinding(t *testing.T) {
+	e := newOAuthEnv(t)
+	c := e.client()
+	_, challenge := pkce()
+	id := e.request(c, "items.read", challenge)
+	for name, ctx := range map[string]context.Context{
+		"no cookie":    WithOAuthBrowser(e.session(e.admin), ""),
+		"wrong cookie": WithOAuthBrowser(e.session(e.admin), "another-browser-nonce-0123456789"),
+	} {
+		if _, err := e.s.GetOAuthRequest(ctx, id); !errors.Is(err, ErrOAuthRequestGone) {
+			t.Errorf("%s view: %v", name, err)
+		}
+		if _, err := e.s.ApproveOAuthRequest(ctx, id, []Permission{PermItemsRead}); !errors.Is(err, ErrOAuthRequestGone) {
+			t.Errorf("%s approve: %v", name, err)
+		}
+		if _, err := e.s.DenyOAuthRequest(ctx, id); !errors.Is(err, ErrOAuthRequestGone) {
+			t.Errorf("%s deny: %v", name, err)
+		}
+	}
+	// The failed attempts did not bind or consume the request.
+	if _, err := e.s.GetOAuthRequest(e.session(e.admin), id); err != nil {
+		t.Fatalf("right browser: %v", err)
+	}
+}
+
 func TestOAuthCreateRequest(t *testing.T) {
 	e := newOAuthEnv(t)
 	c := e.client(testRedirect, "http://127.0.0.1:8123/cb")
 	_, challenge := pkce()
-	ok := OAuthRequestInput{ClientID: c.ClientID, RedirectURI: testRedirect, CodeChallenge: challenge, Scopes: []Permission{PermItemsRead}}
+	ok := OAuthRequestInput{ClientID: c.ClientID, RedirectURI: testRedirect, CodeChallenge: challenge, Scopes: []Permission{PermItemsRead}, Browser: testBrowser}
 	for name, tc := range map[string]struct {
 		mod  func(*OAuthRequestInput)
 		want string
@@ -698,6 +726,7 @@ func TestOAuthCreateRequest(t *testing.T) {
 		"long state":          {func(in *OAuthRequestInput) { in.State = strings.Repeat("s", 1025) }, OAuthInvalidRequest},
 		"other resource":      {func(in *OAuthRequestInput) { in.Resource = "https://orbit.example.com/api/v1/mcp/" }, OAuthInvalidTarget},
 		"no scopes":           {func(in *OAuthRequestInput) { in.Scopes = nil }, OAuthInvalidScope},
+		"no browser":          {func(in *OAuthRequestInput) { in.Browser = "" }, OAuthInvalidRequest},
 		"scope off list":      {func(in *OAuthRequestInput) { in.Scopes = []Permission{PermItemsRead, PermAuditRead} }, OAuthInvalidScope},
 	} {
 		in := ok
@@ -731,7 +760,9 @@ func TestParseOAuthScope(t *testing.T) {
 		{"openid offline_access", []string{"items.read", "items.write"}, []Permission{PermItemsRead, PermItemsWrite}, ""},
 		{"items.read  items.read", []string{"items.read"}, []Permission{PermItemsRead}, ""},
 		{"settings.read users.manage items.read", []string{"settings.read", "users.manage", "items.read"}, []Permission{PermItemsRead, PermSettingsRead}, ""},
-		{"automations.manage items.write", []string{"automations.manage", "items.write"}, []Permission{PermItemsWrite}, ""},
+		{"automations.manage items.write", []string{"automations.manage", "items.write"}, []Permission{PermItemsRead, PermItemsWrite}, ""},
+		{"items.write", []string{"items.write"}, []Permission{PermItemsRead, PermItemsWrite}, ""},
+		{"settings.read", []string{"settings.read"}, []Permission{PermItemsRead, PermSettingsRead}, ""},
 		{"bogus", nil, nil, OAuthInvalidScope},
 		{"users.manage root", nil, nil, OAuthInvalidScope},
 		{"email", nil, nil, OAuthInvalidScope},

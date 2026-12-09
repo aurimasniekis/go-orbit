@@ -147,6 +147,19 @@ components:
         - item_id
         - message
       type: object
+    ApproveInBody:
+      additionalProperties: false
+      properties:
+        scopes:
+          description: The permissions you grant, a subset of the request's available scopes; items.read is required.
+          items:
+            type: string
+          maxItems: 16
+          minItems: 1
+          type: array
+      required:
+        - scopes
+      type: object
     Attachment:
       additionalProperties: false
       properties:
@@ -369,6 +382,16 @@ components:
           type: string
       required:
         - text
+      type: object
+    ClientsOutBody:
+      additionalProperties: false
+      properties:
+        items:
+          items:
+            $ref: "#/components/schemas/OAuthClient"
+          type: array
+      required:
+        - items
       type: object
     CodeInBody:
       additionalProperties: false
@@ -1000,6 +1023,16 @@ components:
         value: {}
       required:
         - value
+      type: object
+    GrantsOutBody:
+      additionalProperties: false
+      properties:
+        items:
+          items:
+            $ref: "#/components/schemas/OAuthGrant"
+          type: array
+      required:
+        - items
       type: object
     IntegrationsStatus:
       additionalProperties: false
@@ -1838,6 +1871,224 @@ components:
         - status
         - attempts
         - created_at
+      type: object
+    OAuthClient:
+      additionalProperties: false
+      properties:
+        client_id:
+          type: string
+        client_name:
+          type: string
+        client_uri:
+          type: string
+        created_at:
+          format: date-time
+          type: string
+        created_by:
+          type: string
+        grant_types:
+          items:
+            type: string
+          type: array
+        id:
+          type: string
+        kind:
+          enum:
+            - dcr
+            - cimd
+            - static
+          type: string
+        last_used_at:
+          format: date-time
+          type: string
+        redirect_uris:
+          items:
+            type: string
+          type: array
+        revision:
+          format: int64
+          type: integer
+        secret_rotated_at:
+          format: date-time
+          type: string
+        token_endpoint_auth_method:
+          enum:
+            - none
+            - client_secret_basic
+            - client_secret_post
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+      required:
+        - id
+        - client_id
+        - kind
+        - client_name
+        - redirect_uris
+        - grant_types
+        - token_endpoint_auth_method
+        - created_at
+        - updated_at
+        - revision
+      type: object
+    OAuthConsent:
+      additionalProperties: false
+      properties:
+        account:
+          $ref: "#/components/schemas/SessionUser"
+          description: The Orbit account the app will act for.
+        client:
+          $ref: "#/components/schemas/OAuthConsentClient"
+        dropped_scopes:
+          description: Requested but not available to apps on this server; they will not be granted.
+          items:
+            type: string
+          type: array
+        expires_at:
+          format: date-time
+          type: string
+        loopback_only:
+          description: "Every redirect URI of the app points at this device (localhost): it is a local program."
+          type: boolean
+        preselected_scopes:
+          description: What you granted this app last time, or every available scope the first time.
+          items:
+            type: string
+          type: array
+        redirect_host:
+          description: Where your browser goes after you decide.
+          type: string
+        redirect_uri:
+          type: string
+        requested_scopes:
+          description: Everything the app asked for.
+          items:
+            type: string
+          type: array
+        resource:
+          type: string
+        scopes:
+          description: The requested permissions that apps may be granted (mcp.oauth.scopes); the user picks among them.
+          items:
+            $ref: "#/components/schemas/OAuthScopeInfo"
+          type: array
+      required:
+        - client
+        - account
+        - redirect_uri
+        - redirect_host
+        - loopback_only
+        - resource
+        - requested_scopes
+        - scopes
+        - dropped_scopes
+        - preselected_scopes
+        - expires_at
+      type: object
+    OAuthConsentClient:
+      additionalProperties: false
+      properties:
+        client_id:
+          type: string
+        client_id_host:
+          description: For a metadata document client, the host serving its document (who the app really is).
+          type: string
+        client_name:
+          description: Chosen by the app itself; show it as plain text.
+          type: string
+        client_uri_host:
+          description: Host of the app's home page as it declared it; never fetched.
+          type: string
+        kind:
+          description: "dcr: registered itself (unverified); cimd: identified by its metadata document URL; static: added by an administrator."
+          enum:
+            - dcr
+            - cimd
+            - static
+          type: string
+        verified:
+          description: True for clients an administrator added; dynamically registered apps are unverified.
+          type: boolean
+      required:
+        - client_id
+        - client_name
+        - kind
+        - verified
+      type: object
+    OAuthGrant:
+      additionalProperties: false
+      properties:
+        client_id:
+          type: string
+        client_kind:
+          enum:
+            - dcr
+            - cimd
+            - static
+          type: string
+        client_name:
+          type: string
+        client_ref:
+          description: The client's ocl_ id.
+          type: string
+        created_at:
+          format: date-time
+          type: string
+        expires_at:
+          format: date-time
+          type: string
+        id:
+          type: string
+        last_used_at:
+          format: date-time
+          type: string
+        resource:
+          type: string
+        scopes:
+          items:
+            type: string
+          type: array
+        user_id:
+          type: string
+      required:
+        - id
+        - user_id
+        - client_ref
+        - client_id
+        - client_name
+        - client_kind
+        - scopes
+        - resource
+        - created_at
+      type: object
+    OAuthRedirect:
+      additionalProperties: false
+      properties:
+        redirect_to:
+          description: Navigate the browser here (the app's registered redirect URI with code or error, state and iss).
+          type: string
+      required:
+        - redirect_to
+      type: object
+    OAuthScopeInfo:
+      additionalProperties: false
+      properties:
+        available:
+          description: False when your account does not hold this permission; it cannot be granted.
+          type: boolean
+        description:
+          type: string
+        name:
+          type: string
+        required:
+          description: Must stay selected to connect (items.read).
+          type: boolean
+      required:
+        - name
+        - description
+        - available
+        - required
       type: object
     OIDCLink:
       additionalProperties: false
@@ -5703,6 +5954,218 @@ paths:
       x-mcp-class: write
       x-mcp-tool: act_on_notification
       x-permission: items.write
+  /oauth/clients:
+    get:
+      description: Every registered OAuth client (dynamic, metadata document and static), newest first. Secrets are never returned.
+      operationId: list-oauth-clients
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ClientsOutBody"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: List OAuth clients
+      tags:
+        - OAuth
+      x-permission: users.manage
+  /oauth/clients/{id}:
+    delete:
+      description: Removes the client with every connection, token and pending request it has.
+      operationId: delete-oauth-client
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            maxLength: 64
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: Delete an OAuth client
+      tags:
+        - OAuth
+      x-permission: users.manage
+  /oauth/grants:
+    get:
+      description: Your active OAuth connections (grants), newest first.
+      operationId: list-oauth-grants
+      parameters:
+        - description: List every user's connected apps (needs users.manage).
+          explode: false
+          in: query
+          name: all
+          schema:
+            description: List every user's connected apps (needs users.manage).
+            type: boolean
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GrantsOutBody"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: List connected apps
+      tags:
+        - OAuth
+      x-permission: tokens.manage
+  /oauth/grants/{id}:
+    delete:
+      description: Revokes the grant and its tokens at once; the app's next call fails and it must be connected again. Administrators (users.manage) may disconnect any user's app.
+      operationId: revoke-oauth-grant
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            maxLength: 64
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: Disconnect an app
+      tags:
+        - OAuth
+      x-permission: tokens.manage
+  /oauth/requests/{id}:
+    get:
+      description: For the consent page. The first view binds the request to the signed-in user; nobody else can see or decide it. Expired or decided requests answer 410 oauth_request_gone. Browser sessions only.
+      operationId: get-oauth-request
+      parameters:
+        - description: The request id from the consent page URL (/connect?request=…).
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The request id from the consent page URL (/connect?request=…).
+            maxLength: 128
+            minLength: 1
+            type: string
+        - description: Set by /oauth/authorize; ties the request to the browser that started it.
+          in: cookie
+          name: orbit_oauth_req
+          schema:
+            description: Set by /oauth/authorize; ties the request to the browser that started it.
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthConsent"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: Show an app's connection request
+      tags:
+        - OAuth
+      x-permission: tokens.manage
+  /oauth/requests/{id}/approve:
+    post:
+      description: Grants the chosen permissions and returns where to send the browser, with a single-use authorization code. Needs a recent sign-in. Each approval creates a new connection; the chosen permissions are pre-selected next time.
+      operationId: approve-oauth-request
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            maxLength: 128
+            minLength: 1
+            type: string
+        - in: cookie
+          name: orbit_oauth_req
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApproveInBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthRedirect"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: Connect the app
+      tags:
+        - OAuth
+      x-permission: tokens.manage
+      x-reauth: true
+  /oauth/requests/{id}/deny:
+    post:
+      description: The app is told access_denied.
+      operationId: deny-oauth-request
+      parameters:
+        - description: The request id from the consent page URL (/connect?request=…).
+          in: path
+          name: id
+          required: true
+          schema:
+            description: The request id from the consent page URL (/connect?request=…).
+            maxLength: 128
+            minLength: 1
+            type: string
+        - description: Set by /oauth/authorize; ties the request to the browser that started it.
+          in: cookie
+          name: orbit_oauth_req
+          schema:
+            description: Set by /oauth/authorize; ties the request to the browser that started it.
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthRedirect"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: Refuse the app
+      tags:
+        - OAuth
+      x-permission: tokens.manage
   /people:
     get:
       description: "Everyone you can @mention: each user's person and the webhook personas, humans first. Mention a handle in an item (@handle in the text or the mentions field) to share the item with that user and notify them, or to send it to a persona. A webhook persona is a non-human handle (e.g. @home-bot): when an item newly mentions it, and the item matches its when filter, Orbit POSTs the full item as signed JSON to its URL (see docs/guides/webhooks.md). "

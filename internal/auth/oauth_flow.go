@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"crypto/subtle"
 	"database/sql"
 	"encoding/json"
 	"errors"
@@ -24,6 +25,9 @@ type OAuthRequestInput struct {
 	// RequestedScopes and Scopes come from ParseOAuthScope.
 	RequestedScopes []string
 	Scopes          []Permission
+	// Browser is the random nonce handed to the browser that started the
+	// request (a cookie); only its hash is stored.
+	Browser string
 }
 
 // CreateOAuthRequest stores an authorization request awaiting consent and
@@ -55,6 +59,9 @@ func (s *Service) CreateOAuthRequest(ctx context.Context, in OAuthRequestInput) 
 	if len(in.Scopes) == 0 {
 		return "", oauthErr(OAuthInvalidScope, "no permission to grant")
 	}
+	if len(in.Browser) < 16 {
+		return "", oauthErr(OAuthInvalidRequest, "the request is not bound to a browser")
+	}
 	for _, p := range in.Scopes {
 		if !slices.Contains(allow, p) {
 			return "", oauthErr(OAuthInvalidScope, string(p)+" cannot be granted to an app")
@@ -63,9 +70,9 @@ func (s *Service) CreateOAuthRequest(ctx context.Context, in OAuthRequestInput) 
 	id := randomToken(32)
 	now := s.now()
 	_, err = s.db.W.ExecContext(ctx, `INSERT INTO oauth_requests (id_hash, client_ref, redirect_uri, state, code_challenge, resource,
-		requested_scopes, scopes, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		requested_scopes, scopes, created_at, expires_at, browser_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		sha256Hex(id), c.ID, in.RedirectURI, in.State, in.CodeChallenge, res, jsonList(in.RequestedScopes), jsonList(in.Scopes),
-		ms(now), ms(now.Add(OAuthRequestTTL)))
+		ms(now), ms(now.Add(OAuthRequestTTL)), sha256Hex(in.Browser))
 	if err != nil {
 		return "", err
 	}
@@ -92,6 +99,7 @@ type OAuthRequest struct {
 
 type oauthRequestRow struct {
 	clientRef, redirectURI, state, challenge, resource, requested, scopes string
+	browserHash                                                           string
 	userID                                                                sql.NullString
 	expires                                                               int64
 	decided                                                               sql.NullInt64
@@ -100,12 +108,25 @@ type oauthRequestRow struct {
 func (s *Service) loadOAuthRequest(ctx context.Context, q store.Execer, idHash string) (*oauthRequestRow, error) {
 	var r oauthRequestRow
 	err := q.QueryRowContext(ctx, `SELECT client_ref, redirect_uri, state, code_challenge, resource, requested_scopes, scopes, user_id,
-		expires_at, decided_at FROM oauth_requests WHERE id_hash = ?`, idHash).Scan(&r.clientRef, &r.redirectURI, &r.state, &r.challenge,
-		&r.resource, &r.requested, &r.scopes, &r.userID, &r.expires, &r.decided)
+		expires_at, decided_at, browser_hash FROM oauth_requests WHERE id_hash = ?`, idHash).Scan(&r.clientRef, &r.redirectURI, &r.state, &r.challenge,
+		&r.resource, &r.requested, &r.scopes, &r.userID, &r.expires, &r.decided, &r.browserHash)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
 	return &r, err
+}
+
+// NewOAuthBrowserNonce returns a random nonce for the cookie that binds an
+// authorization request to its browser.
+func NewOAuthBrowserNonce() (string, error) { return randomToken(32), nil }
+
+type oauthBrowserKey struct{}
+
+// WithOAuthBrowser carries the nonce from the browser's request cookie to
+// the consent operations: a request can be viewed and decided only from the
+// browser that started it.
+func WithOAuthBrowser(ctx context.Context, nonce string) context.Context {
+	return context.WithValue(ctx, oauthBrowserKey{}, nonce)
 }
 
 // consentPrincipal returns the signed-in browser user who may decide a
@@ -124,6 +145,11 @@ func (s *Service) bindOAuthRequest(ctx context.Context, tx *sql.Tx, idHash, user
 	r, err := s.loadOAuthRequest(ctx, tx, idHash)
 	if err != nil {
 		return nil, err
+	}
+	nonce, _ := ctx.Value(oauthBrowserKey{}).(string)
+	if r.browserHash == "" || nonce == "" || subtle.ConstantTimeCompare([]byte(sha256Hex(nonce)), []byte(r.browserHash)) != 1 {
+		// Same answer as an expired request: nothing about it is revealed.
+		return nil, ErrOAuthRequestGone
 	}
 	if r.userID.Valid && r.userID.String != userID {
 		return nil, ErrNotFound
@@ -184,6 +210,9 @@ func (s *Service) GetOAuthRequest(ctx context.Context, id string) (*OAuthRequest
 	out.Preselected = available
 	if remembered.Valid {
 		out.Preselected = intersect(available, permsFromJSON(remembered.String))
+		if slices.Contains(available, PermItemsRead) && !slices.Contains(out.Preselected, PermItemsRead) {
+			out.Preselected = append(out.Preselected, PermItemsRead) // required
+		}
 	}
 	return out, nil
 }

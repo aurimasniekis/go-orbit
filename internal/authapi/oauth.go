@@ -1,0 +1,260 @@
+package authapi
+
+import (
+	"context"
+	"net/http"
+	"net/url"
+	"slices"
+	"time"
+
+	"github.com/aurimasniekis/go-orbit/internal/api"
+	"github.com/aurimasniekis/go-orbit/internal/auth"
+)
+
+// OAuthConsentClient describes the app asking for access.
+type OAuthConsentClient struct {
+	ClientID string `json:"client_id"`
+	Name     string `json:"client_name" doc:"Chosen by the app itself; show it as plain text."`
+	Kind     string `json:"kind" enum:"dcr,cimd,static" doc:"dcr: registered itself (unverified); cimd: identified by its metadata document URL; static: added by an administrator."`
+	// Host is the host of the client's metadata document (cimd) or empty.
+	Host          string `json:"client_id_host,omitempty" doc:"For a metadata document client, the host serving its document (who the app really is)."`
+	ClientURIHost string `json:"client_uri_host,omitempty" doc:"Host of the app's home page as it declared it; never fetched."`
+	Verified      bool   `json:"verified" doc:"True for clients an administrator added; dynamically registered apps are unverified."`
+}
+
+// OAuthScopeInfo is one permission on the consent page.
+type OAuthScopeInfo struct {
+	Name        auth.Permission `json:"name"`
+	Description string          `json:"description"`
+	Available   bool            `json:"available" doc:"False when your account does not hold this permission; it cannot be granted."`
+	Required    bool            `json:"required" doc:"Must stay selected to connect (items.read)."`
+}
+
+// OAuthConsent is what the consent page shows for an authorization request.
+type OAuthConsent struct {
+	Client       OAuthConsentClient `json:"client"`
+	Account      SessionUser        `json:"account" doc:"The Orbit account the app will act for."`
+	RedirectURI  string             `json:"redirect_uri"`
+	RedirectHost string             `json:"redirect_host" doc:"Where your browser goes after you decide."`
+	LoopbackOnly bool               `json:"loopback_only" doc:"Every redirect URI of the app points at this device (localhost): it is a local program."`
+	Resource     string             `json:"resource"`
+	// RequestedScopes is everything the app asked for.
+	RequestedScopes []string `json:"requested_scopes" doc:"Everything the app asked for."`
+	// Scopes are the requested permissions that may be granted to apps.
+	Scopes []OAuthScopeInfo `json:"scopes" doc:"The requested permissions that apps may be granted (mcp.oauth.scopes); the user picks among them."`
+	// DroppedScopes are requested scopes apps can never get here.
+	DroppedScopes []string `json:"dropped_scopes" doc:"Requested but not available to apps on this server; they will not be granted."`
+	// PreselectedScopes are the scopes to tick initially.
+	PreselectedScopes []auth.Permission `json:"preselected_scopes" doc:"What you granted this app last time, or every available scope the first time."`
+	ExpiresAt         time.Time         `json:"expires_at"`
+}
+
+// OAuthRedirect tells the browser where to go after a decision. It is built
+// from the redirect URI registered for the app, never from request input.
+type OAuthRedirect struct {
+	RedirectTo string `json:"redirect_to" doc:"Navigate the browser here (the app's registered redirect URI with code or error, state and iss)."`
+}
+
+func (h *Handlers) oauthOn() error {
+	if !h.OAuth.Enabled {
+		return api.Errorf(http.StatusNotFound, "oauth_disabled", "OAuth for MCP clients is not enabled on this server (mcp.oauth.enabled)")
+	}
+	return nil
+}
+
+func (h *Handlers) registerOAuth(a *api.API) {
+	tags := []string{"OAuth"}
+	type reqIn struct {
+		ID      string `path:"id" minLength:"1" maxLength:"128" doc:"The request id from the consent page URL (/connect?request=…)."`
+		Browser string `cookie:"orbit_oauth_req" doc:"Set by /oauth/authorize; ties the request to the browser that started it."`
+	}
+	type consentOut struct{ Body OAuthConsent }
+	api.Register(a, api.Op{ID: "get-oauth-request", Method: http.MethodGet, Path: "/oauth/requests/{id}", Summary: "Show an app's connection request",
+		Description: "For the consent page. The first view binds the request to the signed-in user; nobody else can see or decide it. " +
+			"Expired or decided requests answer 410 oauth_request_gone. Browser sessions only.",
+		Tags: tags, Permission: auth.PermTokensManage},
+		func(ctx context.Context, in *reqIn) (*consentOut, error) {
+			if err := h.oauthOn(); err != nil {
+				return nil, err
+			}
+			req, err := h.Auth.GetOAuthRequest(auth.WithOAuthBrowser(ctx, in.Browser), in.ID)
+			if err != nil {
+				return nil, err
+			}
+			out := &consentOut{Body: h.consent(ctx, req)}
+			return out, nil
+		})
+
+	type approveIn struct {
+		ID      string `path:"id" minLength:"1" maxLength:"128"`
+		Browser string `cookie:"orbit_oauth_req"`
+		Body    struct {
+			Scopes []auth.Permission `json:"scopes" minItems:"1" maxItems:"16" doc:"The permissions you grant, a subset of the request's available scopes; items.read is required."`
+		}
+	}
+	type redirectOut struct{ Body OAuthRedirect }
+	api.Register(a, api.Op{ID: "approve-oauth-request", Method: http.MethodPost, Path: "/oauth/requests/{id}/approve", Summary: "Connect the app",
+		Description: "Grants the chosen permissions and returns where to send the browser, with a single-use authorization code. " +
+			"Needs a recent sign-in. Each approval creates a new connection; the chosen permissions are pre-selected next time.",
+		Tags: tags, Permission: auth.PermTokensManage, Reauth: true, MaxBodyBytes: 4096},
+		func(ctx context.Context, in *approveIn) (*redirectOut, error) {
+			if err := h.oauthOn(); err != nil {
+				return nil, err
+			}
+			if err := h.consentLimit(ctx); err != nil {
+				return nil, err
+			}
+			d, err := h.Auth.ApproveOAuthRequest(auth.WithOAuthBrowser(ctx, in.Browser), in.ID, in.Body.Scopes)
+			if err != nil {
+				return nil, err
+			}
+			v := url.Values{"code": {d.Code}, "iss": {h.OAuth.Issuer}}
+			if d.State != "" {
+				v.Set("state", d.State)
+			}
+			return &redirectOut{Body: OAuthRedirect{RedirectTo: withQuery(d.RedirectURI, v)}}, nil
+		})
+	api.Register(a, api.Op{ID: "deny-oauth-request", Method: http.MethodPost, Path: "/oauth/requests/{id}/deny", Summary: "Refuse the app",
+		Description: "The app is told access_denied.", Tags: tags, Permission: auth.PermTokensManage},
+		func(ctx context.Context, in *reqIn) (*redirectOut, error) {
+			if err := h.oauthOn(); err != nil {
+				return nil, err
+			}
+			if err := h.consentLimit(ctx); err != nil {
+				return nil, err
+			}
+			d, err := h.Auth.DenyOAuthRequest(auth.WithOAuthBrowser(ctx, in.Browser), in.ID)
+			if err != nil {
+				return nil, err
+			}
+			v := url.Values{"error": {"access_denied"}, "error_description": {"the user refused the connection"}, "iss": {h.OAuth.Issuer}}
+			if d.State != "" {
+				v.Set("state", d.State)
+			}
+			return &redirectOut{Body: OAuthRedirect{RedirectTo: withQuery(d.RedirectURI, v)}}, nil
+		})
+
+	type grantsIn struct {
+		All bool `query:"all" doc:"List every user's connected apps (needs users.manage)."`
+	}
+	type grantsOut struct {
+		Body struct {
+			Items []auth.OAuthGrant `json:"items"`
+		}
+	}
+	api.Register(a, api.Op{ID: "list-oauth-grants", Method: http.MethodGet, Path: "/oauth/grants", Summary: "List connected apps",
+		Description: "Your active OAuth connections (grants), newest first.", Tags: tags, Permission: auth.PermTokensManage},
+		func(ctx context.Context, in *grantsIn) (*grantsOut, error) {
+			p := auth.FromContext(ctx)
+			owner := p.UserID
+			if in.All {
+				if !p.Can(auth.PermUsersManage) {
+					return nil, api.Forbidden("listing every user's connected apps needs users.manage")
+				}
+				owner = ""
+			}
+			items, err := h.Auth.ListOAuthGrants(ctx, owner)
+			if err != nil {
+				return nil, err
+			}
+			out := &grantsOut{}
+			out.Body.Items = items
+			return out, nil
+		})
+	type idIn struct {
+		ID string `path:"id" maxLength:"64"`
+	}
+	api.Register(a, api.Op{ID: "revoke-oauth-grant", Method: http.MethodDelete, Path: "/oauth/grants/{id}", Summary: "Disconnect an app",
+		Description: "Revokes the grant and its tokens at once; the app's next call fails and it must be connected again. " +
+			"Administrators (users.manage) may disconnect any user's app.",
+		Tags: tags, Permission: auth.PermTokensManage, Status: http.StatusNoContent},
+		func(ctx context.Context, in *idIn) (*struct{}, error) {
+			p := auth.FromContext(ctx)
+			owner := p.UserID
+			if p.Can(auth.PermUsersManage) {
+				owner = ""
+			}
+			return nil, h.Auth.RevokeOAuthGrant(ctx, in.ID, owner)
+		})
+
+	type clientsOut struct {
+		Body struct {
+			Items []auth.OAuthClient `json:"items"`
+		}
+	}
+	api.Register(a, api.Op{ID: "list-oauth-clients", Method: http.MethodGet, Path: "/oauth/clients", Summary: "List OAuth clients",
+		Description: "Every registered OAuth client (dynamic, metadata document and static), newest first. Secrets are never returned.",
+		Tags:        tags, Permission: auth.PermUsersManage},
+		func(ctx context.Context, _ *empty) (*clientsOut, error) {
+			items, err := h.Auth.ListOAuthClients(ctx)
+			if err != nil {
+				return nil, err
+			}
+			out := &clientsOut{}
+			out.Body.Items = items
+			return out, nil
+		})
+	api.Register(a, api.Op{ID: "delete-oauth-client", Method: http.MethodDelete, Path: "/oauth/clients/{id}", Summary: "Delete an OAuth client",
+		Description: "Removes the client with every connection, token and pending request it has.",
+		Tags:        tags, Permission: auth.PermUsersManage, Status: http.StatusNoContent},
+		func(ctx context.Context, in *idIn) (*struct{}, error) {
+			return nil, h.Auth.DeleteOAuthClient(ctx, in.ID)
+		})
+}
+
+// consentLimit rate-limits consent decisions per user.
+func (h *Handlers) consentLimit(ctx context.Context) error {
+	if ok, wait := h.limits().consent.Allow("u:" + auth.FromContext(ctx).UserID); !ok {
+		return api.TooMany("too many connection decisions; wait a minute").WithDetails(map[string]any{"retry_after_seconds": int(wait.Seconds()) + 1})
+	}
+	return nil
+}
+
+// consent turns a stored request into the consent page's view.
+func (h *Handlers) consent(ctx context.Context, req *auth.OAuthRequest) OAuthConsent {
+	c := req.Client
+	out := OAuthConsent{
+		Client: OAuthConsentClient{ClientID: c.ClientID, Name: c.Name, Kind: c.Kind, Verified: c.Kind == auth.OAuthKindStatic,
+			ClientURIHost: hostOf(c.ClientURI)},
+		RedirectURI: req.RedirectURI, RedirectHost: hostOf(req.RedirectURI), Resource: req.Resource,
+		RequestedScopes: req.RequestedScopes, Scopes: []OAuthScopeInfo{}, DroppedScopes: []string{},
+		PreselectedScopes: req.Preselected, ExpiresAt: req.ExpiresAt, LoopbackOnly: len(c.RedirectURIs) > 0,
+	}
+	if out.RequestedScopes == nil {
+		out.RequestedScopes = []string{}
+	}
+	if out.PreselectedScopes == nil {
+		out.PreselectedScopes = []auth.Permission{}
+	}
+	if c.Kind == auth.OAuthKindCIMD {
+		out.Client.Host = hostOf(c.ClientID)
+	}
+	for _, r := range c.RedirectURIs {
+		if u, err := url.Parse(r); err != nil || !auth.IsLoopbackHost(u.Hostname()) {
+			out.LoopbackOnly = false
+		}
+	}
+	for _, p := range req.Scopes {
+		out.Scopes = append(out.Scopes, OAuthScopeInfo{Name: p, Description: auth.PermissionDescriptions[p],
+			Available: !slices.Contains(req.Unavailable, p), Required: p == auth.PermItemsRead})
+	}
+	for _, r := range req.RequestedScopes {
+		if !slices.Contains(req.Scopes, auth.Permission(r)) {
+			out.DroppedScopes = append(out.DroppedScopes, r)
+		}
+	}
+	p := auth.FromContext(ctx)
+	out.Account = SessionUser{ID: p.UserID, Username: p.Username, Role: p.Role}
+	if u, err := h.Auth.GetUser(ctx, p.UserID); err == nil {
+		out.Account = SessionUser{ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Role: u.Role, TOTPEnabled: u.TOTPEnabled, PasswordSet: u.PasswordSet}
+	}
+	return out
+}
+
+func hostOf(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return u.Hostname()
+}

@@ -150,8 +150,8 @@ var ErrOAuthRequestGone = errors.New("this connection request has expired or was
 // ParseOAuthScope reads an authorization request's space-separated scope.
 // requested lists every permission the client asked for (deduplicated, in
 // order; openid and offline_access are ignored); offered is the part on the
-// allowlist, which the consent page shows. No scope offers items.read and
-// items.write. An unknown scope, or a request of which nothing can be
+// allowlist, which the consent page shows; items.read is always offered
+// with it, as connecting needs it. No scope offers items.read and items.write. An unknown scope, or a request of which nothing can be
 // offered, is invalid_scope.
 func (s *Service) ParseOAuthScope(scope string) (requested []string, offered []Permission, err error) {
 	allow := s.OAuthScopes()
@@ -179,6 +179,11 @@ func (s *Service) ParseOAuthScope(scope string) (requested []string, offered []P
 	}
 	if len(offered) == 0 {
 		return nil, nil, oauthErr(OAuthInvalidScope, "none of the requested permissions can be granted to an app")
+	}
+	// items.read is required to connect (a request for items.write or
+	// settings.read alone is the usual step-up), so it is always offered.
+	if !slices.Contains(offered, PermItemsRead) && slices.Contains(allow, PermItemsRead) {
+		offered = append(offered, PermItemsRead)
 	}
 	slices.Sort(offered)
 	return requested, offered, nil
@@ -232,6 +237,9 @@ func hostAllowed(host string, allow []string) bool {
 	}
 	return false
 }
+
+// IsLoopbackHost reports whether host is localhost or a loopback address.
+func IsLoopbackHost(host string) bool { return isLoopbackHost(host) }
 
 // RedirectURIMatches reports whether given equals one of the registered URIs
 // exactly, or (RFC 8252 §7.3) differs from a registered loopback http URI

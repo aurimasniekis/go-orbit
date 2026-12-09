@@ -248,6 +248,8 @@ func FromError(err error) *Error {
 		return Errorf(http.StatusForbidden, "password_login_disabled", err.Error())
 	case errors.Is(err, auth.ErrReauthRequired):
 		return Errorf(http.StatusForbidden, "reauth_required", err.Error())
+	case errors.Is(err, auth.ErrOAuthRequestGone):
+		return Errorf(http.StatusGone, "oauth_request_gone", err.Error())
 	case errors.Is(err, auth.ErrLastAdmin), errors.Is(err, auth.ErrTOTPRequired), errors.Is(err, auth.ErrTOTPAlreadyEnabled),
 		errors.Is(err, auth.ErrOIDCLinkTaken):
 		return Conflict(err.Error())
