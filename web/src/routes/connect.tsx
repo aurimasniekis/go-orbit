@@ -108,12 +108,12 @@ function Consent({ consent: c, id }: { consent: OAuthConsent; id: string }) {
   const [gone, setGone] = React.useState(false)
   const base = `/oauth/requests/${encodeURIComponent(id)}`
   const who = c.client.client_name || 'An app'
-  const clientHost = c.client.client_id_host || c.client.client_uri_host
+  const clientHost = c.client.client_id_host
 
   if (gone) return <Gone title="This request has expired" message="The connection request ran out of time, was already decided, or was started in a different browser. Start again from the app." />
 
   const go = (to: string) => {
-    const target = redirectTarget(to)
+    const target = redirectTarget(to, c.redirect_uri)
     if (!target) {
       setBusy(undefined)
       setError('Orbit got an address it could not send you to. Start again from the app.')
@@ -156,8 +156,13 @@ function Consent({ consent: c, id }: { consent: OAuthConsent; id: string }) {
         )}
 
         <section aria-label="Who is asking" className="flex flex-col gap-2">
+          <p className="min-w-0 text-meta text-muted">The app calls itself</p>
+          <p className="min-w-0 rounded-md border border-subtle bg-canvas px-2.5 py-1.5 font-mono text-[14px] leading-5 break-words text-primary">
+            <span aria-hidden="true">“</span>
+            {who}
+            <span aria-hidden="true">”</span>
+          </p>
           <div className="flex flex-wrap items-center gap-2">
-            <span className="min-w-0 text-[15px] font-medium break-words text-primary">{who}</span>
             {c.client.verified ? (
               <Badge tone="accent">
                 <ShieldCheck aria-hidden="true" /> Added by an administrator
@@ -170,7 +175,7 @@ function Consent({ consent: c, id }: { consent: OAuthConsent; id: string }) {
           </div>
           {clientHost && (
             <p className="text-meta break-all text-muted">
-              {c.client.client_id_host ? 'Identified by' : 'Says it is from'} <span className="font-mono text-secondary">{clientHost}</span>
+              Identified by <span className="font-mono text-secondary">{clientHost}</span>
             </p>
           )}
           {!c.client.verified && <p className="text-meta text-muted">Anyone can register an app under any name. Connect it only if you started this from that app.</p>}

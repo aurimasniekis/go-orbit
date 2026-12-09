@@ -79,18 +79,19 @@ test('approve with a chosen subset of scopes, then the app can redeem the code',
   expect((await tok.json()).scope.split(' ').sort()).toEqual(['items.read', 'items.write'])
 })
 
-test('a later connection pre-selects what was granted before, plus what is newly requested', async ({ page, baseURL }) => {
+test('a later connection pre-selects what was granted before and keeps unticked scopes unticked', async ({ page, baseURL }) => {
   const app = await registerApp(baseURL!, 'Returning App')
   const cb = await captureCallback(page)
   await signIn(page)
   await page.goto(authorizeURL(app, 'items.read items.write'))
+  await box(page, 'items.write').click()
   await page.getByRole('button', { name: 'Approve' }).click()
   await expect.poll(() => cb.url()?.searchParams.get('code')).toBeTruthy()
 
-  // Asks for one more permission this time: it is ticked, and the earlier grant stays ticked.
+  // The same app asks again for everything: what was granted stays ticked, what was left out stays unticked.
   await page.goto(authorizeURL(app, 'items.read items.write settings.read'))
-  await expect(box(page, 'items.write')).toBeChecked()
-  await expect(box(page, 'settings.read')).toBeChecked()
+  await expect(box(page, 'items.read')).toBeChecked()
+  await expect(box(page, 'items.write')).not.toBeChecked()
 })
 
 test('deny sends the app access_denied', async ({ page, baseURL }) => {
