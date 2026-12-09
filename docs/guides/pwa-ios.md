@@ -33,6 +33,13 @@ The installed app keeps its own storage, so you may have to sign in again there.
 Settings → Notifications in Orbit shows these steps on an iPhone until the app is installed. On Android and desktop
 Chrome or Edge the same screen offers an **Install** button instead.
 
+### If the installed app looks the wrong height
+
+On iOS 26 and later the installed app should fill the screen from launch, with the top bar under the status bar. If the
+bottom bar floats above an empty band or a blur band covers the top, remove the icon, add it again from Safari, and
+open Orbit with `?debug=viewport` (for example `https://orbit.example.com/?debug=viewport`). A readout at the
+bottom of the screen shows the viewport heights and safe-area insets; send a screenshot of it when reporting the problem.
+
 ## 2. Enable push
 
 Web push needs iOS 16.4 or later, and iOS delivers it to the **installed app only**, never to a Safari tab.

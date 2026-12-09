@@ -182,11 +182,13 @@
     /* No rubber-band bounce or pull-to-refresh of the whole app in the PWA. */
     overscroll-behavior: none;
   }
-  /* iOS 26+ standalone: a fixed, opaque, full-width box at the top edge lets
-     WebKit tint the status bar with the canvas colour instead of drawing its
-     scroll-edge blur. Zero height wherever there is no inset. No
-     backdrop-filter and no pointer-events dependence: WebKit's hit test ignores
-     both. Above the compact title bar (z-30), below the tab bar and overlays. */
+  /* Only serves legacy installs: an icon added to the Home Screen while the page
+     used black-translucent keeps that status-bar style until it is re-added, and
+     there iOS 26+ draws its scroll-edge blur over the top inset. A fixed, opaque,
+     full-width box lets WebKit tint it with the canvas colour instead. With the
+     default style the inset is 0 and this box has no height. No backdrop-filter
+     and no pointer-events dependence. Above the compact title bar (z-30), below
+     the tab bar and overlays. */
   #status-fill {
     position: fixed;
     inset: 0 0 auto 0;
@@ -196,17 +198,36 @@
     pointer-events: none;
   }
   /* The installed iOS app can launch with a viewport one status bar short
-     (bottom bar floating above an empty band) while 100dvh matches that short
-     viewport. A root of 100vh is taller, which makes iOS grow the app to the
-     full screen. data-standalone is set from navigator.standalone (lib/standalone.ts)
-     because iOS 26 can report display-mode: standalone as false. */
+     (bottom bar floating above an empty band; WebKit 317153) while 100dvh
+     matches that short viewport. A root of 100vh is taller and makes iOS grow
+     the app to the full screen, but under status-bar-style=default 100vh is too
+     tall by a status bar (WebKit 316008). The min() takes 100vh when it is the
+     right size (legacy black-translucent icons, inset included in dvh+inset) and
+     dvh + inset when 100vh overshoots. data-standalone is set from
+     navigator.standalone (lib/standalone.ts) because iOS 26 can report
+     display-mode: standalone as false. */
   @media (display-mode: standalone) {
     html {
-      min-height: 100vh;
+      min-height: min(100vh, calc(100dvh + env(safe-area-inset-top)));
     }
   }
   html[data-standalone] {
-    min-height: 100vh;
+    min-height: min(100vh, calc(100dvh + env(safe-area-inset-top)));
+  }
+  #viewport-debug {
+    position: fixed;
+    left: 0.5rem;
+    right: 0.5rem;
+    bottom: calc(env(safe-area-inset-bottom) + 4.5rem);
+    z-index: 100;
+    margin: 0;
+    padding: 0.5rem;
+    border-radius: 0.5rem;
+    background-color: rgb(0 0 0 / 0.85);
+    color: #fff;
+    font: 11px/1.4 ui-monospace, monospace;
+    white-space: pre-wrap;
+    pointer-events: none;
   }
   body {
     min-height: 100dvh;
