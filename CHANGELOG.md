@@ -21,6 +21,18 @@ generated from Conventional Commits by the release workflow.
   percent-encoded paths and dot segments are refused.
 - A new migration adds `oauth_consents.declined`.
 
+### Trash
+
+- Deleting an item moves it to its owner's trash instead of deleting it. A trashed item is hidden from every list,
+  search, view, count, feed and MCP tool, its reminders and notifications stop, its calendar event is removed, and
+  people it was shared with lose access until it is restored.
+- New operations (and MCP tools): `list-trash`, `restore-item`, `delete-forever` and `empty-trash`. Only the
+  owner sees and acts on their trash. Restoring puts the item back as it was; reminders whose time passed in the
+  trash do not fire late.
+- Items are deleted for good, with their attachments, `trash.retention` (default 30 days) after they were trashed.
+- New events `item.trashed` and `item.restored`; `item.deleted` now means deleted for good. Items carry
+  `trashed_at`, `trashed_by` and `purge_at`.
+
 ### Views
 
 - View folders: file views into folders, and an arrange-views operation, over the API and as MCP tools.

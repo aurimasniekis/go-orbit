@@ -106,5 +106,6 @@ tokens in memory only. Connecting the same Google account again reconnects it ra
   updates the event's alarm.
 
 If you remove an item's times, its calendar link shows an error and the event stays where it was. Add a time back to
-update it again. To remove an event, use "Remove from calendar" (`unpromote-item`) or delete the item. Disconnecting
-an account leaves its events in the calendar.
+update it again. To remove an event, use "Remove from calendar" (`unpromote-item`) or delete the item. Deleting moves
+the item to the trash and removes its event; restoring the item puts the event back on the same calendar, unless
+the account was disconnected meanwhile. Disconnecting an account leaves its events in the calendar.

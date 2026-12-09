@@ -3,6 +3,7 @@ package calendar
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -128,7 +129,7 @@ func (s *Service) Promote(ctx context.Context, itemID string, rev int64, in Prom
 // offer "Add to calendar"; the tap itself runs Promote as the user.
 func (s *Service) CanPromote(ctx context.Context, userID, itemID string) bool {
 	var n int
-	err := s.DB.R.QueryRowContext(ctx, `SELECT count(*) FROM items i WHERE i.id = ? AND (i.due_at IS NOT NULL OR i.start_at IS NOT NULL)
+	err := s.DB.R.QueryRowContext(ctx, `SELECT count(*) FROM items i WHERE i.id = ? AND i.trashed_at IS NULL AND (i.due_at IS NOT NULL OR i.start_at IS NOT NULL)
 		AND NOT EXISTS (SELECT 1 FROM calendar_links l WHERE l.item_id = i.id)
 		AND coalesce((SELECT a.status = 'active' AND a.default_calendar_id <> '' FROM calendar_accounts a WHERE a.user_id = ?
 			ORDER BY a.created_at, a.id LIMIT 1), 0)`,
@@ -238,6 +239,83 @@ func (s *Service) ItemDeleted(ctx context.Context, tx *sql.Tx, now time.Time, it
 		return err
 	}
 	return queueDelete(ctx, tx, now, itemID)
+}
+
+// trashMemo is what a trashed item keeps about its calendar event so that
+// restoring the item puts the event back.
+type trashMemo struct {
+	AccountID    string `json:"account_id"`
+	CalendarID   string `json:"calendar_id"`
+	CalendarName string `json:"calendar_name"`
+	CreatedBy    string `json:"created_by"`
+}
+
+// ItemTrashed queues the removal of a trashed item's event (a trashed item
+// is on no calendar) and returns the memo ItemRestored needs to put it back.
+func (s *Service) ItemTrashed(ctx context.Context, tx *sql.Tx, now time.Time, itemID string) (string, error) {
+	var m trashMemo
+	var state string
+	err := tx.QueryRowContext(ctx, `SELECT account_id, calendar_id, calendar_name, created_by, state FROM calendar_links WHERE item_id = ?`, itemID).
+		Scan(&m.AccountID, &m.CalendarID, &m.CalendarName, &m.CreatedBy, &state)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	if err := queueDelete(ctx, tx, now, itemID); err != nil {
+		return "", err
+	}
+	if state == StateDeleting {
+		return "", nil // it was being taken off its calendar already
+	}
+	b, err := json.Marshal(m)
+	return string(b), err
+}
+
+// parseTrashMemo reads ItemTrashed's memo; false when there is none.
+func parseTrashMemo(memo string) (trashMemo, bool) {
+	var m trashMemo
+	ok := memo != "" && json.Unmarshal([]byte(memo), &m) == nil && m.AccountID != ""
+	return m, ok
+}
+
+// ItemRestored puts a restored item's event back on the calendar it was on
+// when it was trashed, unless that account is gone.
+func (s *Service) ItemRestored(ctx context.Context, tx *sql.Tx, now time.Time, sv items.Saved, memo string) error {
+	m, ok := parseTrashMemo(memo)
+	if !ok {
+		return nil
+	}
+	var n int
+	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM calendar_accounts WHERE id = ?`, m.AccountID).Scan(&n); err != nil || n == 0 {
+		return err
+	}
+	it, err := sv.Load()
+	if err != nil {
+		return err
+	}
+	ev, err := BuildEvent(it, s.o.Build)
+	if errors.Is(err, ErrNoTime) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	cur, err := loadLink(ctx, tx, sv.ItemID)
+	switch {
+	case err != nil:
+		return err
+	case cur == nil:
+		_, err = tx.ExecContext(ctx, `INSERT INTO calendar_links(item_id, account_id, calendar_id, calendar_name, state, event_hash,
+			next_attempt_at, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?)`,
+			sv.ItemID, m.AccountID, m.CalendarID, m.CalendarName, ev.Hash(), domain.MS(now), m.CreatedBy, domain.MS(now), domain.MS(now))
+		return err
+	case cur.accountID == m.AccountID && cur.calendarID == m.CalendarID:
+		// The removal has not run yet: write the event again instead.
+		return enqueue(ctx, tx, now, sv.ItemID, ev.Hash())
+	}
+	return nil
 }
 
 // Links returns the calendar state of items (absent when not promoted).

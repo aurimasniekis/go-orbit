@@ -27,6 +27,7 @@ func wireCore(a *App, s *Services) error {
 	}
 	d := s.Deps
 	s.Items = items.New(d)
+	s.Items.TrashRetention = a.Cfg.Trash.Retention
 	s.Labels = labels.New(d)
 	s.Views = views.New(d)
 	s.Attachments = attachments.New(d, blob.Local{Dir: a.Cfg.Storage.Path}, a.Cfg.Storage.MaxUploadBytes, a.fetchPolicy, a.Log)
@@ -49,6 +50,11 @@ func wireCore(a *App, s *Services) error {
 	// Crash orphans: blob files without an attachment row, older than a day.
 	a.RegisterJob(Job{Name: "attachments.sweep", Interval: 24 * time.Hour, RunAtStart: true, Run: func(ctx context.Context) error {
 		_, err := s.Attachments.SweepOrphans(ctx, false)
+		return err
+	}})
+	// Items longer than trash.retention in the trash are deleted for good.
+	a.RegisterJob(Job{Name: "items.trash.purge", Interval: time.Hour, RunAtStart: true, Run: func(ctx context.Context) error {
+		_, err := s.Items.PurgeTrash(systemCtx(ctx))
 		return err
 	}})
 	a.RegisterJob(Job{Name: "items.idempotency.prune", Interval: time.Hour, RunAtStart: true, Run: s.Items.PruneIdempotency})
