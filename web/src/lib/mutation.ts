@@ -23,6 +23,7 @@ export function useOrbitMutation<V = void, D = unknown>(o: Opts<V, D>) {
   const qc = useQueryClient()
   const m: { reset?: () => void } = {}
   const mutation = useMutation<D, Error, V>({
+    gcTime: o.forget ? 0 : undefined,
     mutationFn: (v) => (o.reauth ? withReauth(() => o.mutationFn(v)) : o.mutationFn(v)),
     onSuccess: async (data, vars) => {
       await Promise.all((o.invalidate ?? []).map((k) => qc.invalidateQueries({ queryKey: k })))

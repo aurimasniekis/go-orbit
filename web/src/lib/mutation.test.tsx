@@ -27,13 +27,13 @@ describe('useOrbitMutation forget', () => {
     expect(out).toEqual({ client_secret: 'orbit-secret-value' })
     expect(handed).toHaveBeenCalledWith({ client_secret: 'orbit-secret-value' }, undefined)
     await waitFor(() => expect(hook.result.current.data).toBeUndefined())
-    expect(JSON.stringify(qc.getMutationCache().getAll().map((m) => m.state.data))).not.toContain('orbit-secret-value')
+    await waitFor(() => expect(qc.getMutationCache().getAll()).toHaveLength(0))
   })
   it('keeps the result by default', async () => {
     const { hook } = setup(false)
     await act(async () => {
       await hook.result.current.mutateAsync()
     })
-    expect(hook.result.current.data).toEqual({ client_secret: 'orbit-secret-value' })
+    await waitFor(() => expect(hook.result.current.data).toEqual({ client_secret: 'orbit-secret-value' }))
   })
 })
