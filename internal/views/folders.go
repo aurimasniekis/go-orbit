@@ -164,11 +164,8 @@ func (s *Service) ListFolders(ctx context.Context) ([]Folder, error) {
 // they placed them in.
 func (s *Service) folderViewCounts(ctx context.Context) (map[string]int, error) {
 	vis, args := visible(ctx)
-	uid, all := domain.Viewer(ctx)
-	place, pargs := placementSQL, []any{uid}
-	if all {
-		place, pargs = "v.folder_id", nil
-	}
+	uid, _ := domain.Viewer(ctx)
+	place, pargs := placement(ctx)
 	type row struct {
 		id string
 		n  int
@@ -608,11 +605,8 @@ func (s *Service) moveViewsUp(ctx context.Context, tx *sql.Tx, now time.Time, cu
 		return nil
 	}
 	// After the last view the owner sees in the parent.
-	var next int
-	if err := tx.QueryRowContext(ctx, `SELECT coalesce(max(coalesce(p.position, v.position)) + 1, 0) FROM views v
-		LEFT JOIN view_prefs p ON p.view_id = v.id AND p.user_id = ?
-		WHERE NOT v.system AND (v.owner_id = ? OR EXISTS (SELECT 1 FROM json_each(v.shared_with) WHERE value = ?)) AND `+placementSQL+` IS ?`,
-		owner, owner, owner, owner, domain.NullString(parent)).Scan(&next); err != nil {
+	next, err := nextViewPosition(ctx, tx, owner, parent)
+	if err != nil {
 		return err
 	}
 	for i, m := range list {
