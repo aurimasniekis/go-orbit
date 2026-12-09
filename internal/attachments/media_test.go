@@ -97,3 +97,18 @@ func TestTIFFNeverReachesThumbnails(t *testing.T) {
 		})
 	}
 }
+
+// panicReader stands in for a decoder that panics on hostile input.
+type panicReader struct{}
+
+func (panicReader) Read([]byte) (int, error)       { panic("boom") }
+func (panicReader) Seek(int64, int) (int64, error) { return 0, nil }
+
+// TestMakeThumbRecoversFromPanics: a panic while decoding comes back as an
+// error (logged and skipped by Upload), not a crash of the caller.
+func TestMakeThumbRecoversFromPanics(t *testing.T) {
+	info, err := makeThumb(panicReader{})
+	if err == nil || info != nil || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("got %+v, %v", info, err)
+	}
+}
