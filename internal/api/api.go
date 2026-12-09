@@ -375,7 +375,7 @@ func ParseETag(v string) (rev int64, anyRev bool, err error) {
 
 var errMalformedETag = errors.New(`malformed entity tag: expected r<revision> or "r<revision>" (for example r3), or *`)
 
-var errZeroRevision = errors.New(`invalid revision r0: revisions start at r1 (use * to skip the check)`)
+var errZeroRevision = errors.New(`invalid revision: a zero revision is not allowed, revisions start at r1 (use * to skip the check)`)
 
 // IfMatch is embedded in update and delete inputs.
 type IfMatch struct {

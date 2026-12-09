@@ -94,7 +94,7 @@ func (a *App) mountOAuthDiscovery(r chi.Router) {
 			}
 			h := w.Header()
 			h.Set("Access-Control-Allow-Origin", "*")
-			h.Set("Access-Control-Allow-Methods", "GET, OPTIONS")
+			h.Set("Access-Control-Allow-Methods", "GET, HEAD, OPTIONS")
 			h.Set("Access-Control-Allow-Headers", "Content-Type, Authorization, MCP-Protocol-Version")
 			if r.Method == http.MethodOptions {
 				h.Set("Access-Control-Max-Age", "600")
@@ -107,12 +107,20 @@ func (a *App) mountOAuthDiscovery(r chi.Router) {
 	}
 	prm := serve(d.protectedResource)
 	as := serve(d.authorizationServer)
-	for _, p := range []string{oauthPRMPath, oauthPRMMCPPath} {
-		r.Get(p, prm)
-		r.Options(p, prm)
+	// Each path answers GET, HEAD and OPTIONS, with and without a trailing
+	// slash, so no variant falls through to the SPA's index page.
+	mount := func(p string, h http.HandlerFunc, preflight bool) {
+		for _, p := range []string{p, p + "/"} {
+			r.Get(p, h)
+			r.Head(p, h)
+			if preflight {
+				r.Options(p, h)
+			}
+		}
 	}
-	r.Get(oauthASMetaPath, as)
-	r.Options(oauthASMetaPath, as)
+	mount(oauthPRMPath, prm, true)
+	mount(oauthPRMMCPPath, prm, true)
+	mount(oauthASMetaPath, as, true)
 	// Orbit is not an OpenID provider: answer 404 here instead of the SPA.
-	r.Get(oauthOIDCMetaPath, serve(nil))
+	mount(oauthOIDCMetaPath, serve(nil), false)
 }
