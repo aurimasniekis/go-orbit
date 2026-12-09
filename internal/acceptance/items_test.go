@@ -97,6 +97,12 @@ func TestItemLifecycle(t *testing.T) {
 	if r := c.Do(http.MethodPatch, "/items/"+it.ID, map[string]any{"title": "stale"}, "If-Match", `"r1"`); r.Status != 412 || r.Code != "revision_mismatch" {
 		t.Fatalf("stale patch: %d %s", r.Status, r.Body)
 	}
+	// r0 is not "any": it is rejected, in either form, rather than skipping the check.
+	for _, v := range []string{"r0", `"r0"`} {
+		if r := c.Do(http.MethodPatch, "/items/"+it.ID, map[string]any{"title": "zero"}, "If-Match", v); r.Status != 400 && r.Status != 422 {
+			t.Fatalf("If-Match %s: %d %s", v, r.Status, r.Body)
+		}
+	}
 	up = item{} // decoding into a used struct would merge maps
 	c.MustDo(http.MethodPatch, "/items/"+it.ID, map[string]any{"unset_labels": []string{"project"}, "remove_tags": []string{"plumbing"}}, 200, &up,
 		"If-Match", "*")

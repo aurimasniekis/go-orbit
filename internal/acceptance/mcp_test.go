@@ -182,6 +182,12 @@ func TestMCPIfMatchAcceptsUnquotedRevision(t *testing.T) {
 		}
 		rev = out.Revision
 	}
+	for _, zero := range []string{"r0", `"r0"`} {
+		res, _ := cs.CallTool(ctx, &sdk.CallToolParams{Name: "update_view", Arguments: map[string]any{"id": v.ID, "if_match": zero, "body": map[string]any{"name": "zero"}}})
+		if !res.IsError || !strings.Contains(toolText(res), "revisions start at r1") {
+			t.Fatalf("if_match %s: %s", zero, toolText(res))
+		}
+	}
 	res, _ := cs.CallTool(ctx, &sdk.CallToolParams{Name: "update_view", Arguments: map[string]any{"id": v.ID, "if_match": "nonsense", "body": map[string]any{"name": "x"}}})
 	if !res.IsError || !strings.Contains(toolText(res), `for example r3`) {
 		t.Fatalf("garbage if_match: %s", toolText(res))
