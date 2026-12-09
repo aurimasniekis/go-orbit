@@ -363,15 +363,9 @@ func (s *Service) ResolveOAuthClient(ctx context.Context, clientID string) (*OAu
 	if err := checkMetadataURL(clientID); err != nil {
 		return nil, err
 	}
-	var fetched, until sql.NullInt64
-	err := s.db.R.QueryRowContext(ctx, `SELECT fetched_at, cache_until FROM oauth_clients WHERE client_id = ? AND kind = 'cimd'`, clientID).Scan(&fetched, &until)
-	found := err == nil
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-	case err != nil:
-		return nil, err
-	case until.Valid && s.now().UnixMilli() < until.Int64:
-		return s.OAuthClientByClientID(ctx, clientID)
+	c, found, fetched, err := s.cachedMetadataClient(ctx, clientID)
+	if err != nil || c != nil {
+		return c, err
 	}
 	// One fetch per document at a time; concurrent requests share it.
 	s.cimdMu.Lock()
@@ -396,8 +390,33 @@ func (s *Service) ResolveOAuthClient(ctx context.Context, clientID string) (*OAu
 		s.cimdMu.Unlock()
 		close(call.done)
 	}()
+	// A fetch that finished between the first read and taking the lead has
+	// stored the document: look again before fetching a second time.
+	c, found, fetched, err = s.cachedMetadataClient(ctx, clientID)
+	if err != nil || c != nil {
+		call.c, call.err = c, err
+		return c, err
+	}
 	call.c, call.err = s.refreshMetadataClient(context.WithoutCancel(ctx), clientID, found, fetched)
 	return call.c, call.err
+}
+
+// cachedMetadataClient returns the stored client of a metadata document
+// when its copy is still fresh. Otherwise it returns nil and whether a
+// (stale) copy exists and when it was fetched.
+func (s *Service) cachedMetadataClient(ctx context.Context, clientID string) (c *OAuthClient, found bool, fetched sql.NullInt64, err error) {
+	var until sql.NullInt64
+	err = s.db.R.QueryRowContext(ctx, `SELECT fetched_at, cache_until FROM oauth_clients WHERE client_id = ? AND kind = 'cimd'`, clientID).Scan(&fetched, &until)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil, false, sql.NullInt64{}, nil
+	case err != nil:
+		return nil, false, sql.NullInt64{}, err
+	case until.Valid && s.now().UnixMilli() < until.Int64:
+		c, err = s.OAuthClientByClientID(ctx, clientID)
+		return c, true, fetched, err
+	}
+	return nil, true, fetched, nil
 }
 
 // refreshMetadataClient fetches and stores a metadata document. found
