@@ -58,6 +58,11 @@ export function deleteItem(id: string, ifMatch?: string): Promise<void> {
   return api<void>(`/items/${encodeURIComponent(id)}`, { method: 'DELETE', ifMatch })
 }
 
+/** untrashItem takes an item out of the trash (restore-item). Allowed for its owner and for whoever deleted it. */
+export function untrashItem(id: string, ifMatch?: string): Promise<Item> {
+  return api<Item>(`/items/${encodeURIComponent(id)}/restore`, { method: 'POST', ifMatch })
+}
+
 export function listLabelKeys(signal?: AbortSignal): Promise<LabelKey[]> {
   return api<{ items: LabelKey[] }>('/label-keys', { signal }).then((r) => r.items)
 }

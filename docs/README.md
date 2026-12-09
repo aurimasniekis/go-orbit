@@ -38,6 +38,7 @@ Integrations:
 | [pulse.md](guides/pulse.md) | Connecting to Pulse: client grants, configuration, status, rules. |
 | [webhooks.md](guides/webhooks.md) | Webhook personas: what is sent, retries, verifying the signature. |
 | [calendar.md](guides/calendar.md) | CalDAV and Google Calendar accounts, and what a promoted event looks like. |
+| [trash.md](guides/trash.md) | Deleting, undoing, the Trash screen, restoring, deleting for good, retention, who sees a trashed item. |
 | [terraform.md](guides/terraform.md) | The Terraform provider, with the household example. |
 
 ## Reference

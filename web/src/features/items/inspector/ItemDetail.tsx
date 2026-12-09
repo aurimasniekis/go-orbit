@@ -16,6 +16,7 @@ import {
   Sun,
   Trash2,
   TriangleExclamationPoint,
+  Undo2,
   Users,
   X,
 } from 'lucide-react'
@@ -28,6 +29,7 @@ import { Switch } from '@/components/ui/switch'
 import { announce } from '@/lib/announce'
 import type { Item, ItemStatus } from '@/lib/api/types'
 import { cn } from '@/lib/utils'
+import { trashTiming } from '@/features/trash/timing'
 import { removeItemFromLists } from '../cache'
 import { ItemChips } from '../components/ItemChips'
 import { itemLink } from '../components/ItemMenu'
@@ -105,16 +107,20 @@ function Header({ editor, onClose, variant }: { editor: ItemEditor; onClose: () 
               >
                 <Link2 strokeWidth={1.75} /> Copy link
               </DropdownMenuItem>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem
-                destructive
-                onSelect={() => {
-                  void editor.flush().finally(() => actions.remove(item))
-                  onClose()
-                }}
-              >
-                <Trash2 strokeWidth={1.75} /> Delete
-              </DropdownMenuItem>
+              {!item.trashed_at && (
+                <>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    destructive
+                    onSelect={() => {
+                      void editor.flush().finally(() => actions.remove(item))
+                      onClose()
+                    }}
+                  >
+                    <Trash2 strokeWidth={1.75} /> Delete
+                  </DropdownMenuItem>
+                </>
+              )}
             </DropdownMenuContent>
           </DropdownMenu>
         )}
@@ -211,6 +217,10 @@ function Body({ item, editor }: { item: Item; editor: ItemEditor }) {
         </div>
       )}
 
+      {item.trashed_at && <TrashedBanner item={item} now={now} />}
+
+      {/* A trashed item is read-only until it is restored. */}
+      <div inert={!!item.trashed_at}>
       {item.triaged_at === null && (
         <div className="mx-5 mt-4 flex items-center gap-2 rounded-md border border-mcp/25 bg-mcp-soft py-1.5 pr-1.5 pl-3 text-[13px] text-mcp-fg">
           <Inbox className="size-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
@@ -312,6 +322,34 @@ function Body({ item, editor }: { item: Item; editor: ItemEditor }) {
       <CalendarSection item={item} />
 
       <SourceSection item={item} now={now} />
+      </div>
+    </div>
+  )
+}
+
+/** TrashedBanner: the item is in the trash; Restore puts it back as it was. */
+function TrashedBanner({ item, now }: { item: Item; now: Date }) {
+  const actions = useItemActions()
+  const [busy, setBusy] = React.useState(false)
+  return (
+    <div className="mx-5 mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-md border border-urgent/25 bg-urgent-soft py-2 pr-2 pl-3 text-[13px] text-primary">
+      <p className="flex min-w-0 flex-1 basis-40 items-start gap-2 leading-5">
+        <Trash2 className="mt-0.5 size-4 shrink-0 text-urgent-fg" strokeWidth={1.75} aria-hidden="true" />
+        <span>
+          This item is in the trash.
+          <span className="block text-meta font-normal text-muted">{trashTiming(item, now)}</span>
+        </span>
+      </p>
+      <Button
+        size="md"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true)
+          void actions.restore(item).finally(() => setBusy(false))
+        }}
+      >
+        <Undo2 aria-hidden="true" /> Restore
+      </Button>
     </div>
   )
 }

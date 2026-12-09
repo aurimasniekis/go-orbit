@@ -26,12 +26,19 @@ generated from Conventional Commits by the release workflow.
 - Deleting an item moves it to its owner's trash instead of deleting it. A trashed item is hidden from every list,
   search, view, count, feed and MCP tool, its reminders and notifications stop, its calendar event is removed, and
   people it was shared with lose access until it is restored.
-- New operations (and MCP tools): `list-trash`, `restore-item`, `delete-forever` and `empty-trash`. Only the
-  owner sees and acts on their trash. Restoring puts the item back as it was; reminders whose time passed in the
-  trash do not fire late.
+- New operations (and MCP tools): `list-trash`, `restore-item`, `delete-forever` and `empty-trash`. The owner
+  sees and acts on their trash; whoever deleted a household item also sees it and can restore it, so Undo works for
+  everyone, but only the owner deletes it for good. Restoring puts the item back as it was; reminders whose time
+  passed in the trash do not fire late.
+- The web UI has a Trash screen (sidebar, and More on a phone) with Restore, Delete forever and Empty trash, a
+  **Moved to trash** toast with Undo after a delete, and a banner with Restore on a trashed item. Deleting no longer
+  waits for the Undo window; the item is in the trash at once and Undo restores it.
+- Pending webhook deliveries for a trashed item are marked dead when the worker claims them, like notifications.
 - Items are deleted for good, with their attachments, `trash.retention` (default 30 days) after they were trashed.
-- New events `item.trashed` and `item.restored`; `item.deleted` now means deleted for good. Items carry
-  `trashed_at`, `trashed_by` and `purge_at`.
+- New events `item.trashed` and `item.restored`. Items carry `trashed_at`, `trashed_by` and `purge_at`.
+- **Behaviour change:** `item.deleted` used to be emitted when an item was deleted. It now means the item was deleted
+  for good (delete-forever, empty-trash or the purge). Deleting an item emits `item.trashed` instead, so a webhook,
+  Pulse rule or script that reacts to `item.deleted` must also listen for `item.trashed` to see deletions as before.
 
 ### Views
 

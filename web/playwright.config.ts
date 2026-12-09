@@ -26,5 +26,7 @@ export default defineConfig({
     { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
     // iPhone 14 viewport, touch and user agent, rendered with Chromium.
     { name: 'phone', use: { ...devices['iPhone 14'], browserName: 'chromium', defaultBrowserType: 'chromium' } },
+    // The narrowest supported screen (iPhone SE class): the Trash flows run here too.
+    { name: 'phone-320', testMatch: /trash\.spec\.ts/, use: { ...devices['iPhone 14'], viewport: { width: 320, height: 640 }, browserName: 'chromium', defaultBrowserType: 'chromium' } },
   ],
 })

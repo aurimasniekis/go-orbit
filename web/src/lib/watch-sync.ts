@@ -3,6 +3,7 @@ import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { calendarAccountsKey } from '@/features/items/inspector/calendar-api'
 import { notifyKeys } from '@/features/notifications/api'
 import { peopleKeys } from '@/features/people/api'
+import { trashKeys } from '@/features/trash/keys'
 import { deliveryKeys } from '@/features/webhooks/api'
 import { qk } from './api/queries'
 import { sessionQuery } from './session'
@@ -27,6 +28,7 @@ export function applyChanges(qc: QueryClient, changes: ChangeEvent[]) {
   if (kinds.has('item') || kinds.has('attachment') || kinds.has('reminder')) {
     void qc.invalidateQueries({ queryKey: qk.itemLists })
     void qc.invalidateQueries({ queryKey: qk.views })
+    void qc.invalidateQueries({ queryKey: trashKeys.all })
     // Facets (tag and label value counts) follow items; refetch when next used.
     void qc.invalidateQueries({ queryKey: ['tags'], refetchType: 'none' })
     void qc.invalidateQueries({ queryKey: qk.labelKeys, refetchType: 'none' })

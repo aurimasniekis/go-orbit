@@ -167,8 +167,6 @@ is also readable here. The full index is [docs/README.md](docs/README.md).
 - No recurring items and no sub-items (use Markdown task lists in the notes).
 - OAuth for MCP apps (ChatGPT) is tested with a fake OAuth client only; a connection from ChatGPT itself has not been
   verified yet. The Terraform provider does not manage OAuth clients.
-- The web UI has no Trash page yet. Deleted items go to the trash; restore or delete them for good through the API
-  or MCP (`list-trash`, `restore-item`, `delete-forever`, `empty-trash`).
 - Folders: dragging a view or folder into another folder is not supported (use Move to…). A folder shared with you
   is read-only: no editor roles, and you cannot hide it. A folder's All items is a plain list without grouping or a
   count, and combines at most 50 views.
