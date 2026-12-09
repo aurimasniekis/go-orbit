@@ -21,6 +21,7 @@ export function CreateClientDialog({ open, onOpenChange, scopes, onCreated }: { 
     mutationFn: createClient,
     reauth: true,
     silentErrors: true,
+    forget: true,
     invalidate: [qk.oauthClients],
     success: 'Client created.',
     onSuccess: onCreated,

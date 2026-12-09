@@ -62,11 +62,12 @@ export function hostOf(raw: string | undefined): string {
 /**
  * unusedClients are the apps that registered themselves (or were found by a
  * metadata document) and that nobody has connected: what "Delete unused"
- * removes. Static clients are never included.
+ * removes. Static clients are never included, nor are clients with an open
+ * consent request: server eviction spares them too.
  */
 export function unusedClients(clients: OAuthClient[], grants: Pick<OAuthGrant, 'client_ref'>[]): OAuthClient[] {
   const used = new Set(grants.map((g) => g.client_ref))
-  return clients.filter((c) => c.kind !== 'static' && !used.has(c.id))
+  return clients.filter((c) => c.kind !== 'static' && !c.has_pending_request && !used.has(c.id))
 }
 
 /** secretLabel describes how a client authenticates, without revealing anything secret. */

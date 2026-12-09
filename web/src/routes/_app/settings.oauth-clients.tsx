@@ -39,6 +39,7 @@ function OAuthClients() {
     mutationFn: (id: string) => rotateSecret(id),
     reauth: true,
     invalidate: [qk.oauthClients],
+    forget: true,
     onSuccess: (c) => setIssued({ name: c.client_name, clientId: c.client_id, secret: c.client_secret, rotated: true }),
   })
   const removeUnused = useOrbitMutation({
