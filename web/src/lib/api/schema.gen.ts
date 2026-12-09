@@ -933,7 +933,7 @@ export interface paths {
         post?: never;
         /**
          * Delete an OAuth client
-         * @description Removes the client with every connection, token and pending request it has.
+         * @description Removes the client with every connection, token and pending request it has. Needs a recent sign-in.
          */
         delete: operations["delete-oauth-client"];
         options?: never;
@@ -2152,7 +2152,7 @@ export interface components {
             client_uri?: string;
             /** @description Matched exactly. https, or http on localhost, 127.0.0.1 or [::1] (any port); hosts must pass mcp.oauth.redirect_hosts. */
             redirect_uris: string[];
-            /** @description Permissions the client may be granted, within mcp.oauth.scopes; must include items.read. Default: every permission in mcp.oauth.scopes. */
+            /** @description Permissions the client may be granted, within mcp.oauth.scopes; must include items.read. Omitted or empty: stores a snapshot of mcp.oauth.scopes as it is now, so later additions to that list are not picked up (update the client to add them). */
             scopes?: string[];
             /**
              * @description none (default) makes a public client; client_secret_basic or client_secret_post a confidential one, whose secret Orbit generates. Cannot be changed later.
@@ -2906,7 +2906,7 @@ export interface components {
             expires_at: string;
             /** @description Every redirect URI of the app points at this device (localhost): it is a local program. */
             loopback_only: boolean;
-            /** @description What you granted this app last time, or every available scope the first time. */
+            /** @description Every available scope the first time. Later: what you granted this app before, plus requested scopes you have not declined before (a new permission is ticked, one you unticked stays unticked). */
             preselected_scopes: string[];
             /** @description Where your browser goes after you decide. */
             redirect_host: string;
@@ -6128,6 +6128,7 @@ export interface operations {
             /** @description OK */
             200: {
                 headers: {
+                    "Set-Cookie"?: string;
                     [name: string]: unknown;
                 };
                 content: {
@@ -6163,6 +6164,7 @@ export interface operations {
             /** @description OK */
             200: {
                 headers: {
+                    "Set-Cookie"?: string;
                     [name: string]: unknown;
                 };
                 content: {

@@ -414,7 +414,7 @@ func (c *Config) validateOAuth() []error {
 		}
 		if !httpsOrLoopback(c.HTTP.PublicURL) {
 			add("mcp.oauth.enabled", "needs an https http.public_url (plain http is allowed only for localhost, 127.0.0.1 and [::1])")
-		} else if p, err := url.Parse(c.HTTP.PublicURL); err == nil && (strings.Trim(p.Path, "/") != "" || p.RawQuery != "" || p.ForceQuery || p.Fragment != "" || strings.Contains(c.HTTP.PublicURL, "#")) {
+		} else if p, err := url.Parse(c.HTTP.PublicURL); err == nil && (strings.Trim(p.EscapedPath(), "/") != "" || p.RawQuery != "" || p.ForceQuery || p.Fragment != "" || strings.Contains(c.HTTP.PublicURL, "#")) {
 			// RFC 8414 discovery inserts /.well-known/ before the issuer's path, so a path issuer can't be found.
 			add("mcp.oauth.enabled", "needs an http.public_url with no path, query or fragment (the OAuth issuer is the origin)")
 		}

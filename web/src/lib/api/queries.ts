@@ -26,6 +26,9 @@ export const qk = {
   oidcLinks: ['auth', 'oidc-links'] as const,
   permissions: ['auth', 'permissions'] as const,
   tokens: ['tokens'] as const,
+  oauthStatus: ['oauth', 'status'] as const,
+  oauthGrants: ['oauth', 'grants'] as const,
+  oauthClients: ['oauth', 'clients'] as const,
   users: ['users'] as const,
 }
 

@@ -91,8 +91,9 @@ type OAuthRequest struct {
 	Scopes          []Permission
 	// Unavailable are offered scopes the user's role does not hold.
 	Unavailable []Permission
-	// Preselected are the scopes to tick: what the user granted this client
-	// last time, or every available offered scope the first time.
+	// Preselected are the scopes to tick: every available offered scope the
+	// first time; later what the user granted this client before plus the
+	// available offered scopes they have not declined before.
 	Preselected []Permission
 	ExpiresAt   time.Time
 }
@@ -178,13 +179,13 @@ func (s *Service) GetOAuthRequest(ctx context.Context, id string) (*OAuthRequest
 	}
 	now := s.now()
 	var r *oauthRequestRow
-	var remembered sql.NullString
+	var remembered, declined sql.NullString
 	if err := s.tx(ctx, func(tx *sql.Tx) error {
 		var err error
 		if r, err = s.bindOAuthRequest(ctx, tx, sha256Hex(id), p.UserID, now); err != nil {
 			return err
 		}
-		err = tx.QueryRowContext(ctx, `SELECT scopes FROM oauth_consents WHERE user_id = ? AND client_ref = ?`, p.UserID, r.clientRef).Scan(&remembered)
+		err = tx.QueryRowContext(ctx, `SELECT scopes, declined FROM oauth_consents WHERE user_id = ? AND client_ref = ?`, p.UserID, r.clientRef).Scan(&remembered, &declined)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -209,9 +210,15 @@ func (s *Service) GetOAuthRequest(ctx context.Context, id string) (*OAuthRequest
 	}
 	out.Preselected = available
 	if remembered.Valid {
-		out.Preselected = intersect(available, permsFromJSON(remembered.String))
-		if slices.Contains(available, PermItemsRead) && !slices.Contains(out.Preselected, PermItemsRead) {
-			out.Preselected = append(out.Preselected, PermItemsRead) // required
+		// What the user granted before, plus what they were never asked
+		// about (a permission added to the request since: step-up). What they
+		// left unticked before stays unticked.
+		had, no := permsFromJSON(remembered.String), permsFromJSON(declined.String)
+		out.Preselected = []Permission{}
+		for _, sc := range available {
+			if slices.Contains(had, sc) || !slices.Contains(no, sc) || sc == PermItemsRead {
+				out.Preselected = append(out.Preselected, sc)
+			}
 		}
 	}
 	return out, nil
@@ -260,7 +267,7 @@ func (s *Service) ApproveOAuthRequest(ctx context.Context, id string, scopes []P
 		}
 		offered, role := permsFromJSON(r.scopes), RolePermissions(u.Role)
 		allow := s.clientScopes(c)
-		var granted []Permission
+		var granted, declined []Permission
 		for _, sc := range scopes {
 			switch {
 			case !slices.Contains(offered, sc) || !slices.Contains(allow, sc):
@@ -275,6 +282,24 @@ func (s *Service) ApproveOAuthRequest(ctx context.Context, id string, scopes []P
 			return ValidationError{"scopes", "items.read is required to connect an app"}
 		}
 		slices.Sort(granted)
+		var prev sql.NullString
+		if err := tx.QueryRowContext(ctx, `SELECT declined FROM oauth_consents WHERE user_id = ? AND client_ref = ?`, p.UserID, c.ID).Scan(&prev); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+		// Declined: offered, available to this user, and left unticked now;
+		// earlier declines of permissions not in this request stay.
+		declined = []Permission{}
+		for _, sc := range permsFromJSON(prev.String) {
+			if !slices.Contains(offered, sc) {
+				declined = append(declined, sc)
+			}
+		}
+		for _, sc := range offered {
+			if slices.Contains(role, sc) && slices.Contains(allow, sc) && !slices.Contains(granted, sc) {
+				declined = append(declined, sc)
+			}
+		}
+		slices.Sort(declined)
 		d.ClientID, d.RedirectURI, d.State = c.ClientID, r.redirectURI, r.state
 		res, err := tx.ExecContext(ctx, `UPDATE oauth_requests SET decided_at = ? WHERE id_hash = ? AND decided_at IS NULL`, ms(now), idHash)
 		if err != nil {
@@ -296,9 +321,9 @@ func (s *Service) ApproveOAuthRequest(ctx context.Context, id string, scopes []P
 			r.resource, ms(now), ms(now.Add(OAuthCodeTTL))); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO oauth_consents (user_id, client_ref, scopes, updated_at) VALUES (?, ?, ?, ?)
-			ON CONFLICT (user_id, client_ref) DO UPDATE SET scopes = excluded.scopes, updated_at = excluded.updated_at`,
-			p.UserID, c.ID, jsonList(granted), ms(now)); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO oauth_consents (user_id, client_ref, scopes, declined, updated_at) VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT (user_id, client_ref) DO UPDATE SET scopes = excluded.scopes, declined = excluded.declined, updated_at = excluded.updated_at`,
+			p.UserID, c.ID, jsonList(granted), jsonList(declined), ms(now)); err != nil {
 			return err
 		}
 		return audit.Record(ctx, tx, now, audit.Entry{Action: "oauth.grant.approve", TargetKind: "oauth_grant", TargetID: d.GrantID,

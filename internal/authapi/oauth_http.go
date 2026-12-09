@@ -40,7 +40,12 @@ const (
 	oauthAuthorizeBurst     = 30
 	oauthTokenPerMinute     = 60
 	oauthTokenBurst         = 30
-	oauthFormMaxBytes       = 16 << 10
+	// Failed client authentications per (client, address): a guessed secret
+	// is locked out long before the per-address limit, and one address
+	// cannot lock a client out for everyone else.
+	oauthClientFailPerMinute = 10
+	oauthClientFailBurst     = 10
+	oauthFormMaxBytes        = 16 << 10
 	// Consent decisions (approve and deny) per signed-in user.
 	oauthConsentPerMinute = 20
 	oauthConsentBurst     = 20
@@ -53,11 +58,11 @@ const oauthBrowserCookie = "orbit_oauth_req"
 func oauthBrowserPath(id string) string { return "/api/v1/oauth/requests/" + url.PathEscape(id) }
 
 type oauthLimits struct {
-	once      sync.Once
-	authorize *ratelimit.Limiter
-	token     *ratelimit.Limiter
-	client    *ratelimit.Limiter
-	consent   *ratelimit.Limiter
+	once       sync.Once
+	authorize  *ratelimit.Limiter
+	token      *ratelimit.Limiter
+	clientFail *ratelimit.Limiter
+	consent    *ratelimit.Limiter
 }
 
 func (h *Handlers) limits() *oauthLimits {
@@ -68,7 +73,7 @@ func (h *Handlers) limits() *oauthLimits {
 		}
 		h.oauthLim.authorize = ratelimit.New(oauthAuthorizePerMinute, oauthAuthorizeBurst, now)
 		h.oauthLim.token = ratelimit.New(oauthTokenPerMinute, oauthTokenBurst, now)
-		h.oauthLim.client = ratelimit.New(oauthTokenPerMinute, oauthTokenBurst, now)
+		h.oauthLim.clientFail = ratelimit.New(oauthClientFailPerMinute, oauthClientFailBurst, now)
 		h.oauthLim.consent = ratelimit.New(oauthConsentPerMinute, oauthConsentBurst, now)
 	})
 	return &h.oauthLim
@@ -85,6 +90,12 @@ func (h *Handlers) MountOAuthRoutes(r chi.Router) {
 	r.Options("/oauth/token", h.oauthToken)
 	r.Post("/oauth/revoke", h.oauthRevoke)
 	r.Options("/oauth/revoke", h.oauthRevoke)
+}
+
+// clearBrowserCookie expires the cookie that bound request id to its browser.
+func (h *Handlers) clearBrowserCookie(id string) http.Cookie {
+	return http.Cookie{Name: oauthBrowserCookie, Value: "", Path: oauthBrowserPath(id), HttpOnly: true, //nolint:gosec // Secure follows config
+		Secure: h.Auth.Options().SecureCookies, SameSite: http.SameSiteLaxMode, MaxAge: -1}
 }
 
 func rateKey(r *http.Request) string { return "a:" + reqmeta.RateKey(reqmeta.From(r.Context()).IP) }
@@ -383,9 +394,8 @@ func (h *Handlers) oauthPreflight(w http.ResponseWriter, r *http.Request) (*oaut
 		writeOAuthClientError(w, f.basic)
 		return nil, false
 	}
-	// Keyed by client and address, so one address cannot lock a public
-	// client out for everyone else.
-	if ok, wait := h.limits().client.Allow("c:" + f.creds.ClientID + "|" + rateKey(r)); !ok {
+	// Only failed client authentications count (see authenticate).
+	if ok, wait := h.limits().clientFail.Peek(clientFailKey(r, f)); !ok {
 		hd.Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
 		writeOAuthError(w, http.StatusTooManyRequests, &auth.OAuthError{Code: auth.OAuthInvalidRequest, Description: "too many requests; retry later"})
 		return nil, false
@@ -402,10 +412,15 @@ func (h *Handlers) authenticate(w http.ResponseWriter, r *http.Request, f *oauth
 			h.oauthServerError(w, r, err)
 			return nil, false
 		}
+		h.limits().clientFail.Allow(clientFailKey(r, f))
 		writeOAuthClientError(w, f.basic)
 		return nil, false
 	}
 	return c, true
+}
+
+func clientFailKey(r *http.Request, f *oauthForm) string {
+	return "c:" + f.creds.ClientID + "|" + rateKey(r)
 }
 
 // oauthToken is the token endpoint (RFC 6749 §3.2): authorization_code and

@@ -173,8 +173,8 @@ func (s *Service) CreateOAuthClient(ctx context.Context, in OAuthClientInput) (*
 		ip = in.RegisteredIP
 	}
 	err = s.tx(ctx, func(tx *sql.Tx) error {
-		if in.Kind == OAuthKindDCR {
-			if err := checkUnusedClientCap(ctx, tx); err != nil {
+		if in.Kind == OAuthKindDCR || in.Kind == OAuthKindCIMD {
+			if err := s.admitUnusedClient(ctx, tx, in.Kind, c.ClientID, now); err != nil {
 				return err
 			}
 		}
@@ -188,8 +188,8 @@ func (s *Service) CreateOAuthClient(ctx context.Context, in OAuthClientInput) (*
 			}
 			return err
 		}
-		details := map[string]any{"kind": c.Kind, "client_id": c.ClientID, "client_name": c.Name, "auth_method": c.AuthMethod,
-			"redirect_uris": c.RedirectURIs}
+		details := map[string]any{"kind": c.Kind, "client_id": truncate(c.ClientID, 200), "client_name": c.Name, "auth_method": c.AuthMethod,
+			"redirect_uris": auditURIs(c.RedirectURIs)}
 		if c.Scopes != nil {
 			details["scopes"] = c.Scopes
 		}
@@ -371,8 +371,7 @@ func (s *Service) UpdateOAuthClient(ctx context.Context, id string, in OAuthClie
 			}
 		}
 		if err := audit.Record(ctx, tx, now, audit.Entry{Action: "oauth.client.update", TargetKind: "oauth_client", TargetID: id,
-			Details: map[string]any{"client_id": c.ClientID, "changed": changed, "client_name": c.Name, "redirect_uris": c.RedirectURIs,
-				"scopes": c.Scopes}}); err != nil {
+			Details: updateAuditDetails(c.ClientID, c.Name, changed, c.RedirectURIs, c.Scopes)}); err != nil {
 			return err
 		}
 		out, err = s.oauthClient(ctx, tx, `id = ?`, id)
@@ -382,6 +381,30 @@ func (s *Service) UpdateOAuthClient(ctx context.Context, id string, in OAuthClie
 		return nil, err
 	}
 	return out, nil
+}
+
+// maxAuditURI caps each redirect URI written to audit details: they are
+// client-controlled and may be long.
+const maxAuditURI = 200
+
+func auditURIs(in []string) []string {
+	out := make([]string, len(in))
+	for i, u := range in {
+		out[i] = truncate(u, maxAuditURI)
+	}
+	return out
+}
+
+// updateAuditDetails is the audit detail of oauth.client.update, the same for
+// static clients (changed by an administrator) and metadata document clients
+// (refreshed from their document): the client, what changed, and the current
+// name, redirect URIs and, for static clients, scopes.
+func updateAuditDetails(clientID, name string, changed, redirects []string, scopes []Permission) map[string]any {
+	d := map[string]any{"client_id": truncate(clientID, 200), "changed": changed, "client_name": name, "redirect_uris": auditURIs(redirects)}
+	if scopes != nil {
+		d["scopes"] = scopes
+	}
+	return d
 }
 
 // cleanRedirectURIs validates a client's redirect URIs (1-10, each per

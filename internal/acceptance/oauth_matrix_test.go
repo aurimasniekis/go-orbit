@@ -384,7 +384,7 @@ func TestOAuthConsentCSRF(t *testing.T) {
 		}
 	}
 	if !cleared {
-		t.Skip("chunk A: (g) the browser-binding cookie is not cleared after a decision")
+		t.Error("(g) the browser-binding cookie is not cleared after a decision")
 	}
 }
 
@@ -571,7 +571,7 @@ func TestOAuthPrivilegeCeiling(t *testing.T) {
 	}
 	next := c.refresh(tok.Refresh)
 	if strings.Contains(next.Scope, "automations.manage") {
-		t.Skip("chunk A: token response scope is not intersected with the current role: " + next.Scope)
+		t.Error("token response scope is not intersected with the current role: " + next.Scope)
 	}
 }
 
@@ -731,7 +731,7 @@ func TestOAuthFailedClientAuthLimit(t *testing.T) {
 		}
 	}
 	if n >= 29 {
-		t.Skip("chunk A: (f) failed client authentication is not limited below the per-address budget")
+		t.Error("(f) failed client authentication is not limited below the per-address budget")
 	}
 }
 
@@ -812,10 +812,6 @@ func TestOAuthRequiresHTTPS(t *testing.T) {
 		c.HTTP.PublicURL = u
 		c.MCP.OAuth.Enabled = true
 		if err := c.Validate(); ok != (err == nil) {
-			if strings.Contains(u, "%2F") {
-				defer t.Skip("chunk A: #21 review: public_url check must use EscapedPath (https://host/%2F is accepted)")
-				continue
-			}
 			t.Errorf("%s: %v", u, err)
 		}
 	}
@@ -914,6 +910,6 @@ func TestOAuthChallengeForOtherSchemes(t *testing.T) {
 		t.Fatalf("basic: %d %q", resp.StatusCode, resp.Header.Get("WWW-Authenticate"))
 	}
 	if ch["error"] != "" {
-		t.Skip("chunk A: (c) a non-Bearer Authorization header gets error=invalid_token")
+		t.Error("(c) a non-Bearer Authorization header gets error=invalid_token")
 	}
 }

@@ -585,8 +585,10 @@ func (s *Server) addResources(srv *sdk.Server, fixedToken string) {
 // OAuth is enabled, an OAuth access token; browser sessions are refused so
 // agents always act with explicit, limited grants. With OAuth enabled the
 // 401 challenge names the protected resource metadata and the scopes
-// (RFC 9728 §5.1, RFC 6750 §3), and error="invalid_token" when a token was
-// sent but not accepted.
+// (RFC 9728 §5.1, RFC 6750 §3), and error="invalid_token" when a Bearer token
+// was sent but not accepted. Only this endpoint sends WWW-Authenticate: an
+// OAuth token on any other API route is anonymous there and gets the plain
+// error envelope (docs/DECISIONS.md).
 func (s *Server) HTTPHandler(isToken func(*http.Request) bool) http.Handler {
 	srv := s.MCPServer("")
 	h := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return srv }, &sdk.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
@@ -597,7 +599,9 @@ func (s *Server) HTTPHandler(isToken func(*http.Request) bool) http.Handler {
 				api.WriteError(w, r, api.Errorf(http.StatusUnauthorized, "unauthenticated", "MCP requires an API token: send Authorization: Bearer orb_…"))
 				return
 			}
-			w.Header().Set("WWW-Authenticate", s.authChallenge(r.Header.Get("Authorization") != ""))
+			// error="invalid_token" only when a Bearer token was sent and refused
+			// (RFC 6750 §3.1); other schemes and no credentials get no error code.
+			w.Header().Set("WWW-Authenticate", s.authChallenge(strings.HasPrefix(r.Header.Get("Authorization"), "Bearer ")))
 			api.WriteError(w, r, api.Errorf(http.StatusUnauthorized, "unauthenticated",
 				"MCP requires an access token: connect with OAuth, or send an API token as Authorization: Bearer orb_…"))
 			return

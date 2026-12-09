@@ -154,3 +154,23 @@ test('fits a 320 px screen', async ({ page, baseURL }) => {
   await expectNoPageScroll(page)
   await expectAccessible(page)
 })
+
+test('a metadata-document app shows its address prominently, as the only checked identity', async ({ page, baseURL }) => {
+  const app = await registerApp(baseURL!, 'Totally Official Bank')
+  // Offline there is no real metadata document, so mark the registered client as one in the response.
+  await page.route('**/api/v1/oauth/requests/*', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue()
+    const res = await route.fetch()
+    const body = await res.json()
+    body.client.client_id_host = 'chatgpt.example.test'
+    return route.fulfill({ response: res, json: body })
+  })
+  await signIn(page)
+  await page.goto(authorizeURL(app, 'items.read'))
+  const line = page.getByText(/This app is identified by/)
+  await expect(line).toBeVisible()
+  await expect(line.getByText('chatgpt.example.test')).toBeVisible()
+  await expect(line).toContainText("the app's own claim")
+  await expectAccessible(page)
+  await expectNoPageScroll(page)
+})
