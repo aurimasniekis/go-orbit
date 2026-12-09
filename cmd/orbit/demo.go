@@ -61,6 +61,8 @@ func cmdDemo(args []string, _, stderr io.Writer) error {
 	cfg.HTTP.ManagementListen = ""
 	cfg.HTTP.PublicURL = "http://" + *listen
 	cfg.Auth.CookieSecure = false
+	// The demo's address is on localhost, so OAuth for MCP apps may run over plain http.
+	cfg.MCP.OAuth.Enabled = true
 	cfg.Database.Path = filepath.Join(*dataDir, "orbit.db")
 	cfg.Storage.Path = filepath.Join(*dataDir, "blobs")
 	cfg.Log.Format = "text"

@@ -89,6 +89,24 @@ A request without a token answers `401 unauthenticated` with `WWW-Authenticate: 
 
 The token is never read from the command line. The bridge needs no database access and no configuration file.
 
+## 2c. Apps that connect with OAuth
+
+When an administrator has turned on `mcp.oauth.enabled` (see [Configuration](configuration.md)), an assistant such as
+ChatGPT can connect with a sign-in instead of a pasted token. The app sends you to Orbit's **Connect** page
+(`/connect`), after you sign in if you are not already. The page shows:
+
+- **Who is asking**: the app's name and, for an app that registered itself, an *Unverified app* badge, because anyone
+  can register an app under any name. Apps an administrator added show *Added by an administrator*.
+- **Where you will be sent** after you decide, with a warning when the app runs on your own device (localhost).
+- **What it may do**, as checkboxes. `items.read` is always needed and cannot be unticked. The app's requested
+  permissions start ticked, as do the ones you granted it before. Untick what you do not want to give; Orbit grants only
+  the ticked permissions. Permissions an app can never receive (user, token, audit and settings-write access) are listed
+  as not available to apps.
+
+**Approve** needs a recent sign-in; Orbit asks for your password or authenticator code if yours is older than
+`auth.reauth_window`. **Deny** tells the app you refused. A request that expired, was already decided or was started in
+another browser shows *This request has expired*: start again from the app.
+
 ## The three tools made for assistants
 
 The generated tools mirror the API (`create_item`, `update_item`, `list_views`, …). Three operations have names and
