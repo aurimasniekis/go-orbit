@@ -1,0 +1,119 @@
+import * as React from 'react'
+import { useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { calendarAccountsKey } from '@/features/items/inspector/calendar-api'
+import { notifyKeys } from '@/features/notifications/api'
+import { peopleKeys } from '@/features/people/api'
+import { deliveryKeys } from '@/features/webhooks/api'
+import { qk } from './api/queries'
+import { sessionQuery } from './session'
+import { createWatch, watchStore, type ChangeEvent, type Watch } from './watch'
+
+/**
+ * applyChanges invalidates the queries a batch of changes affects (kinds in
+ * docs/contracts/core-api.md "Live changes"; unknown kinds are ignored).
+ * Item changes refresh every item list (membership and order can change), the
+ * item itself and the view counts; attachments and reminders live inside
+ * items; the rest refresh the screens that show them. Only active queries
+ * refetch; the others are marked stale for their next use.
+ */
+export function applyChanges(qc: QueryClient, changes: ChangeEvent[]) {
+  const kinds = new Set(changes.map((c) => c.kind))
+  if (kinds.has('item') || kinds.has('attachment') || kinds.has('reminder')) {
+    void qc.invalidateQueries({ queryKey: qk.itemLists })
+    void qc.invalidateQueries({ queryKey: qk.views })
+    // Facets (tag and label value counts) follow items; refetch when next used.
+    void qc.invalidateQueries({ queryKey: ['tags'], refetchType: 'none' })
+    void qc.invalidateQueries({ queryKey: qk.labelKeys, refetchType: 'none' })
+  }
+  for (const c of changes) {
+    if (c.kind === 'item') void qc.invalidateQueries({ queryKey: qk.item(c.id), exact: true })
+  }
+  if (kinds.has('attachment') || kinds.has('reminder')) {
+    // Attachment and reminder events carry their own id, not the item's: refresh open items.
+    void qc.invalidateQueries({ queryKey: ['items', 'one'] })
+  }
+  // People & bots, the bot filter on Webhooks, and @mention suggestions and counts.
+  if (kinds.has('person')) {
+    void qc.invalidateQueries({ queryKey: peopleKeys.all })
+    void qc.invalidateQueries({ queryKey: ['mentions'], refetchType: 'none' })
+  }
+  // Webhook deliveries: the log, a bot's recent deliveries, and the open delivery sheet.
+  if (kinds.has('webhook_delivery')) {
+    void qc.invalidateQueries({ queryKey: [...deliveryKeys.all, 'list'] })
+    void qc.invalidateQueries({ queryKey: [...deliveryKeys.all, 'recent'] })
+    for (const c of changes) if (c.kind === 'webhook_delivery') void qc.invalidateQueries({ queryKey: deliveryKeys.one(c.id), exact: true })
+  }
+  // The caller's own notification settings, Telegram chats, push devices and calendar accounts.
+  if (kinds.has('notification_prefs')) void qc.invalidateQueries({ queryKey: notifyKeys.preferences })
+  if (kinds.has('telegram_link')) {
+    void qc.invalidateQueries({ queryKey: notifyKeys.telegramStatus })
+    void qc.invalidateQueries({ queryKey: notifyKeys.telegramLinks })
+    void qc.invalidateQueries({ queryKey: notifyKeys.integrations })
+  }
+  if (kinds.has('push_subscription')) void qc.invalidateQueries({ queryKey: notifyKeys.pushSubscriptions })
+  if (kinds.has('calendar_account')) {
+    void qc.invalidateQueries({ queryKey: calendarAccountsKey })
+    void qc.invalidateQueries({ queryKey: notifyKeys.integrations })
+  }
+  if (kinds.has('view')) void qc.invalidateQueries({ queryKey: qk.views })
+  if (kinds.has('label_key')) void qc.invalidateQueries({ queryKey: qk.labelKeys })
+  // Pulse (features/pulse/api.ts pulseKeys): rule changes refresh the rules and the status (consumers);
+  // a new event log row refreshes the stream's newest page, which merges it in (or holds it while paused).
+  if (kinds.has('pulse_rule')) {
+    void qc.invalidateQueries({ queryKey: ['pulse', 'rules'] })
+    void qc.invalidateQueries({ queryKey: ['pulse', 'status'] })
+  }
+  if (kinds.has('pulse_event')) {
+    void qc.invalidateQueries({ queryKey: ['pulse', 'events', 'head'] })
+    void qc.invalidateQueries({ queryKey: ['pulse', 'events', 'recent'], refetchType: 'none' })
+  }
+}
+
+/** resetAll refetches everything but the session (the server could not replay what we missed). */
+export function resetAll(qc: QueryClient) {
+  void qc.invalidateQueries({ predicate: (q) => q.queryKey[0] !== qk.session[0] })
+}
+
+/** Changes arriving within this window are applied together. */
+const BATCH_MS = 120
+
+/**
+ * useLiveUpdates keeps one /watch stream open while the app shell is mounted
+ * and turns its events into query invalidations, so an item created on
+ * another device or by the assistant appears without a refresh.
+ */
+export function useLiveUpdates() {
+  const qc = useQueryClient()
+  React.useEffect(() => {
+    if (typeof EventSource === 'undefined') return
+    let batch: ChangeEvent[] = []
+    let flushTimer: ReturnType<typeof setTimeout> | undefined
+    const flush = () => {
+      flushTimer = undefined
+      const b = batch
+      batch = []
+      if (b.length) applyChanges(qc, b)
+    }
+    const w: Watch = createWatch({
+      onChange: (c) => {
+        batch.push(c)
+        flushTimer ??= setTimeout(flush, BATCH_MS)
+      },
+      onReset: () => resetAll(qc),
+      onState: (s) => watchStore.setState(() => s),
+      // The stream ends when the session does: refresh the session (the route guard then goes to sign-in) and stop.
+      checkSession: async () => {
+        const s = await qc.fetchQuery({ ...sessionQuery, staleTime: 0, retry: false })
+        return !!s.authenticated && !s.limit
+      },
+    })
+    w.start()
+    const online = () => w.reconnectNow()
+    window.addEventListener('online', online)
+    return () => {
+      window.removeEventListener('online', online)
+      if (flushTimer) clearTimeout(flushTimer)
+      w.stop()
+    }
+  }, [qc])
+}

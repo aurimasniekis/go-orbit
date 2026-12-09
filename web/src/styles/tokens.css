@@ -1,0 +1,98 @@
+/*
+ * Orbit design tokens (docs/design/DESIGN.md). Dark only for now; every
+ * component reads these through the semantic utilities in index.css, so a
+ * light theme is a second block of the same variables.
+ *
+ * src/lib/tokens.test.ts checks text contrast against every surface.
+ */
+:root {
+  color-scheme: dark;
+
+  /* Surfaces */
+  --bg-canvas: #0F1115;
+  --bg-sidebar: #0C0E12;
+  --bg-surface: #161920;
+  --bg-surface-hover: #1C2029;
+  --bg-elevated: #212632;
+  /* Hover/highlight on elevated layers (menus, popovers, secondary buttons). */
+  --bg-elevated-hover: #2A303D;
+
+  /* Hairlines */
+  --border-subtle: rgba(255, 255, 255, 0.06);
+  --border-default: rgba(255, 255, 255, 0.1);
+  --border-strong: rgba(255, 255, 255, 0.16);
+
+  /* Text */
+  --text-primary: #F3F4F6;
+  --text-secondary: #9CA3AF;
+  /* DESIGN.md lists #6B7280, which is 3.1–4.0:1 on the surfaces. Muted text is
+     lifted to the lowest grey of the same hue that reaches 4.5:1 on
+     --bg-elevated; the original value stays as --text-faint for non-text use
+     (disabled icons, separators, placeholders' decorations), where 3:1 applies. */
+  --text-muted: #868D9B;
+  --text-faint: #6B7280;
+  --text-on-accent: #FFFFFF;
+
+  /* Accents. *-fg is the accent lightened for text and chips (≥ 4.5:1 on the
+     soft background over any surface); *-bg is the soft wash. */
+  --accent-primary: #6366F1;
+  /* Filled controls carrying --text-on-accent. White on #6366F1 is 4.47:1,
+     just under AA, so solid fills use a 4% darker indigo (4.79:1) and hover
+     darkens further (5.4:1). --accent-primary stays for rings and marks. */
+  --accent-primary-solid: #5F62E7;
+  --accent-primary-solid-hover: #5558E3;
+  --accent-primary-fg: #A5B4FC;
+  --accent-primary-bg: rgba(99, 102, 241, 0.14);
+  --accent-time: #F59E0B;
+  --accent-time-fg: #FBBF24;
+  --accent-time-bg: rgba(245, 158, 11, 0.12);
+  --accent-location: #10B981;
+  --accent-location-fg: #34D399;
+  --accent-location-bg: rgba(16, 185, 129, 0.12);
+  --accent-urgent: #F43F5E;
+  --accent-urgent-fg: #FB7185;
+  --accent-urgent-bg: rgba(244, 63, 94, 0.12);
+  --accent-mcp: #A855F7;
+  --accent-mcp-fg: #C084FC;
+  --accent-mcp-bg: rgba(168, 85, 247, 0.12);
+
+  /* Tints: muted hues for label values that have no colour of their own (a
+     value missing from its key's list, or a text key). Picked by a hash of
+     the value, so the same value always looks the same, in chips and in group
+     dots. Same roles as the accents: base (dots), -fg (text), -bg (wash). */
+  --tint-1: #7C8DB5;
+  --tint-1-fg: #AEBBD8;
+  --tint-1-bg: rgba(124, 141, 181, 0.14);
+  --tint-2: #7FA38E;
+  --tint-2-fg: #A9C9B5;
+  --tint-2-bg: rgba(127, 163, 142, 0.14);
+  --tint-3: #B39B72;
+  --tint-3-fg: #D3BE98;
+  --tint-3-bg: rgba(179, 155, 114, 0.14);
+  --tint-4: #B08080;
+  --tint-4-fg: #D2A9A9;
+  --tint-4-bg: rgba(176, 128, 128, 0.14);
+  --tint-5: #9A86B8;
+  --tint-5-fg: #C2B2DA;
+  --tint-5-bg: rgba(154, 134, 184, 0.14);
+  --tint-6: #6FA3A8;
+  --tint-6-fg: #9CC8CC;
+  --tint-6-bg: rgba(111, 163, 168, 0.14);
+
+  /* Logo stroke gradient (DESIGN.md "Logo"). */
+  --logo-from: #6366F1;
+  --logo-to: #818CF8;
+
+  /* Layers. The floating shadow and motion curves live in index.css @theme
+     (shadow-float, ease-orbit, animate-*). */
+  --scrim: rgba(5, 6, 9, 0.62);
+  --motion-sheet: 220ms;
+
+  /* Shell metrics */
+  --sidebar-width: 240px;
+  --rail-width: 60px;
+  --tabbar-height: 56px;
+  --capture-bar-height: 52px;
+  /* Phones: the compact title bar that replaces the large title on scroll (PageHeader). */
+  --compact-header-height: 44px;
+}

@@ -1,0 +1,123 @@
+import * as React from 'react'
+import { Store, useSelector } from '@tanstack/react-store'
+import type { View, ViewLayout } from '@/lib/api/types'
+import type { TemplateLabelKey } from './templates'
+
+/**
+ * The Edit View drawer's state. One drawer is mounted in the app shell; the
+ * view page reads the draft to preview changes before they are saved.
+ */
+
+export interface ViewDraft {
+  name: string
+  icon: string
+  description: string
+  filter: string
+  layout: ViewLayout
+  group_by: string
+  sort: string
+  visible_fields: string[]
+  options: Record<string, unknown>
+}
+
+export interface EditorState {
+  open: boolean
+  mode: 'edit' | 'create'
+  /** Create mode starts on the template picker. */
+  step: 'templates' | 'form'
+  /** The view being edited (edit mode). */
+  base: View | null
+  draft: ViewDraft
+  /** Label keys a template needs; created (when missing) on save. */
+  labelKeys: TemplateLabelKey[]
+  /** The draft's filter as last confirmed valid by the server; previews and counts use it. */
+  validFilter: string
+  /** Bumped on every open so the drawer resets its local state. */
+  seq: number
+}
+
+export const BLANK_DRAFT: ViewDraft = {
+  name: '',
+  icon: 'layers',
+  description: '',
+  filter: 'status != "done" && status != "archived"',
+  layout: 'list',
+  group_by: '',
+  sort: '',
+  visible_fields: [],
+  options: {},
+}
+
+export function draftOf(v: View): ViewDraft {
+  return {
+    name: v.name,
+    icon: v.icon,
+    description: v.description,
+    filter: v.filter,
+    layout: v.layout,
+    group_by: v.group_by,
+    sort: v.sort,
+    visible_fields: [...v.visible_fields],
+    options: structuredClone(v.options ?? {}),
+  }
+}
+
+export const viewEditor = new Store<EditorState>({ open: false, mode: 'edit', step: 'form', base: null, draft: BLANK_DRAFT, labelKeys: [], validFilter: BLANK_DRAFT.filter, seq: 0 })
+
+/** openEditView opens the drawer on a view; `current` is what the page shows (local layout/options applied). */
+export function openEditView(view: View, current?: Pick<View, 'layout' | 'options'>) {
+  viewEditor.setState((s) => ({
+    open: true,
+    mode: 'edit',
+    step: 'form',
+    base: view,
+    draft: { ...draftOf(view), ...(current ? { layout: current.layout, options: structuredClone(current.options ?? {}) } : {}) },
+    labelKeys: [],
+    validFilter: view.filter,
+    seq: s.seq + 1,
+  }))
+}
+
+/** openCreateView opens the drawer on the template picker. */
+export function openCreateView() {
+  viewEditor.setState((s) => ({ open: true, mode: 'create', step: 'templates', base: null, draft: { ...BLANK_DRAFT }, labelKeys: [], validFilter: BLANK_DRAFT.filter, seq: s.seq + 1 }))
+}
+
+/** startFromDraft moves create mode to the form with a template's (or a duplicate's) draft. */
+export function startFromDraft(draft: ViewDraft, labelKeys: TemplateLabelKey[] = []) {
+  viewEditor.setState((s) => ({ ...s, open: true, mode: 'create', step: 'form', base: null, draft: structuredClone(draft), labelKeys, validFilter: draft.filter, seq: s.seq + 1 }))
+}
+
+export function backToTemplates() {
+  viewEditor.setState((s) => ({ ...s, step: 'templates' }))
+}
+
+export function updateDraft(patch: Partial<ViewDraft>) {
+  viewEditor.setState((s) => ({ ...s, draft: { ...s.draft, ...patch } }))
+}
+
+/** setValidFilter records that the server accepted the draft's filter. */
+export function setValidFilter(filter: string) {
+  viewEditor.setState((s) => (s.validFilter === filter ? s : { ...s, validFilter: filter }))
+}
+
+export function closeViewEditor() {
+  viewEditor.setState((s) => ({ ...s, open: false }))
+}
+
+export function useViewEditor<T>(select: (s: EditorState) => T): T {
+  return useSelector(viewEditor, select)
+}
+
+export interface PreviewDraft {
+  draft: ViewDraft
+  /** The last valid filter of the draft. */
+  filter: string
+}
+
+/** usePreviewDraft returns the open draft for a view, so its page can preview unsaved changes. */
+export function usePreviewDraft(viewId: string | undefined): PreviewDraft | null {
+  const draft = useSelector(viewEditor, (s) => (s.open && s.mode === 'edit' && viewId && s.base?.id === viewId ? s.draft : null))
+  const filter = useSelector(viewEditor, (s) => s.validFilter)
+  return React.useMemo(() => (draft ? { draft, filter } : null), [draft, filter])
+}

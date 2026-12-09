@@ -1,0 +1,144 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ApiError } from '@/lib/api/client'
+import type { Item, PatchItemInput } from '@/lib/api/types'
+import { createSaveQueue, type SaveState } from './autosave'
+import { makeItem } from './test-fixtures'
+
+interface Sent {
+  patch: PatchItemInput
+  ifMatch: string
+  resolve: (i: Item) => void
+  reject: (e: unknown) => void
+}
+
+function setup(rev = 3) {
+  const sent: Sent[] = []
+  const states: SaveState[] = []
+  let revision = rev
+  const onSaved = vi.fn((it: Item) => (revision = it.revision))
+  const onConflict = vi.fn()
+  const onError = vi.fn()
+  const q = createSaveQueue({
+    send: (patch, ifMatch) => new Promise<Item>((resolve, reject) => sent.push({ patch, ifMatch, resolve, reject })),
+    revision: () => revision,
+    onState: (s) => states.push(s),
+    onSaved,
+    onConflict,
+    onError,
+    delay: 500,
+  })
+  return { q, sent, states, onSaved, onConflict, onError, setRevision: (r: number) => (revision = r) }
+}
+
+const conflict = () => new ApiError(412, 'revision_mismatch', 'changed', 'req', { current_etag: '"r7"' })
+
+beforeEach(() => vi.useFakeTimers())
+afterEach(() => vi.useRealTimers())
+
+describe('createSaveQueue', () => {
+  it('debounces typed edits into one PATCH with If-Match of the starting revision', async () => {
+    const { q, sent } = setup()
+    q.queue({ title: 'A' })
+    await vi.advanceTimersByTimeAsync(300)
+    q.queue({ title: 'AB' })
+    q.queue({ body_md: 'notes' })
+    await vi.advanceTimersByTimeAsync(499)
+    expect(sent).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(sent).toHaveLength(1)
+    expect(sent[0]!.patch).toEqual({ title: 'AB', body_md: 'notes' })
+    expect(sent[0]!.ifMatch).toBe('"r3"')
+  })
+
+  it('immediate edits skip the debounce', async () => {
+    const { q, sent } = setup()
+    q.queue({ status: 'done' }, { immediate: true })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent).toHaveLength(1)
+  })
+
+  it('keeps one request in flight and sends the next with the new revision', async () => {
+    const { q, sent, states } = setup()
+    q.queue({ title: 'one' }, { immediate: true })
+    await vi.advanceTimersByTimeAsync(0)
+    q.queue({ title: 'two' }, { immediate: true })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent).toHaveLength(1)
+    expect(q.unsaved()).toEqual({ title: 'two' })
+    sent[0]!.resolve(makeItem({ revision: 4, title: 'one' }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent).toHaveLength(2)
+    expect(sent[1]!.ifMatch).toBe('"r4"')
+    sent[1]!.resolve(makeItem({ revision: 5, title: 'two' }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(states.at(-1)).toBe('saved')
+    expect(q.unsaved()).toBeNull()
+  })
+
+  it('a 412 stops in conflict with the edits kept; overwrite resends them against the current ETag', async () => {
+    const { q, sent, onConflict, states } = setup()
+    q.queue({ title: 'mine' }, { immediate: true })
+    await vi.advanceTimersByTimeAsync(0)
+    sent[0]!.reject(conflict())
+    await vi.advanceTimersByTimeAsync(0)
+    expect(states.at(-1)).toBe('conflict')
+    expect(onConflict).toHaveBeenCalledOnce()
+
+    // Further edits wait with the conflicting ones.
+    q.queue({ body_md: 'more' })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(sent).toHaveLength(1)
+    expect(q.unsaved()).toEqual({ title: 'mine', body_md: 'more' })
+
+    const done = q.overwrite()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent[1]!.ifMatch).toBe('"r7"')
+    expect(sent[1]!.patch).toEqual({ title: 'mine', body_md: 'more' })
+    sent[1]!.resolve(makeItem({ revision: 8 }))
+    await done
+    expect(states.at(-1)).toBe('saved')
+  })
+
+  it('discard drops the conflicting edits', async () => {
+    const { q, sent, states } = setup()
+    q.queue({ title: 'mine' }, { immediate: true })
+    await vi.advanceTimersByTimeAsync(0)
+    sent[0]!.reject(conflict())
+    await vi.advanceTimersByTimeAsync(0)
+    q.discard()
+    expect(q.unsaved()).toBeNull()
+    expect(states.at(-1)).toBe('idle')
+    q.queue({ title: 'again' }, { immediate: true })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent).toHaveLength(2)
+  })
+
+  it('other failures report the patch and leave nothing pending', async () => {
+    const { q, sent, onError, states } = setup()
+    q.queue({ title: 'x' }, { immediate: true })
+    await vi.advanceTimersByTimeAsync(0)
+    sent[0]!.reject(new ApiError(500, 'internal', 'boom'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(onError).toHaveBeenCalledWith(expect.any(ApiError), { title: 'x' })
+    expect(states.at(-1)).toBe('error')
+    expect(q.unsaved()).toBeNull()
+  })
+
+  it('flush sends pending edits without waiting for the debounce', async () => {
+    const { q, sent } = setup()
+    q.queue({ title: 'closing' })
+    const f = q.flush()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent).toHaveLength(1)
+    sent[0]!.resolve(makeItem({ revision: 4 }))
+    await f
+  })
+
+  it('an idle editor starts from the newest revision it has seen', async () => {
+    const { q, sent, setRevision } = setup(3)
+    setRevision(6)
+    q.queue({ title: 'x' }, { immediate: true })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent[0]!.ifMatch).toBe('"r6"')
+  })
+})
