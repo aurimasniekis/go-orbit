@@ -7,6 +7,7 @@ import { ApiError } from '@/lib/api/client'
 import { qk } from '@/lib/api/queries'
 import { refreshFromWorker, startOffline } from '@/lib/offline'
 import { listenForWorkerMessages } from '@/lib/push'
+import { installStandaloneViewport, installViewportDebug } from '@/lib/standalone'
 import { registerServiceWorker } from '@/lib/sw-register'
 import { routeTree } from './routeTree.gen'
 import './styles/index.css'
@@ -48,6 +49,8 @@ queryClient.getQueryCache().subscribe((e) => {
 })
 
 registerServiceWorker()
+installStandaloneViewport()
+installViewportDebug()
 
 // Notification taps route the open window; replays by the worker refresh what is shown.
 listenForWorkerMessages({ navigate: (url) => router.history.push(url), changed: () => void refreshFromWorker() })

@@ -34,6 +34,15 @@ test('sign in, see the shell, and navigate', async ({ page }) => {
   await signIn(page)
   await expectAccessible(page)
   await expectNoPageScroll(page)
+  // The status-bar fill (iOS 26+ installed app) is fixed, opaque and zero-height where there is no inset.
+  const fill = await page.locator('#status-fill').evaluate((el) => {
+    const s = getComputedStyle(el)
+    return { position: s.position, bg: s.backgroundColor, filter: s.backdropFilter, height: el.getBoundingClientRect().height }
+  })
+  expect(fill.position).toBe('fixed')
+  expect(fill.bg).not.toBe('rgba(0, 0, 0, 0)')
+  expect(fill.filter).toBe('none')
+  expect(fill.height).toBe(0)
 
   if (isPhone(page)) {
     const tabs = page.getByRole('navigation', { name: 'Primary' })
