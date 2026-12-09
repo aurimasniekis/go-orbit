@@ -27,6 +27,8 @@ const (
 	MaxFolders = 200
 	// MaxFolderShares bounds a folder's shared_with list.
 	MaxFolderShares = 50
+	// MaxFolderDeleteViews bounds the views one delete-with-views removes.
+	MaxFolderDeleteViews = 200
 )
 
 // Folder events.
@@ -47,13 +49,14 @@ type FolderEvent struct {
 type Folder struct {
 	ID          string      `json:"id"`
 	OwnerID     string      `json:"owner_id"`
-	ParentID    *string     `json:"parent_id" doc:"The folder this one is in; null at the top level."`
+	ParentID    *string     `json:"parent_id" doc:"The folder this one is in, in your tree; null at the top level. For a shared folder you placed (share_root), your folder it is in."`
 	Name        string      `json:"name"`
 	Icon        string      `json:"icon" doc:"Lucide icon name; empty shows a folder."`
 	Description string      `json:"description"`
 	Position    int         `json:"position" doc:"Order among the folders with the same parent."`
-	SharedWith  []string    `json:"shared_with" doc:"User ids this folder is shared with, with everything inside it."`
-	Depth       int         `json:"depth" doc:"1 for a top-level folder, up to 4."`
+	SharedWith  []string    `json:"shared_with" doc:"User ids this folder is shared with, with everything inside it. Shown to the owner only: empty on folders shared with you."`
+	ShareRoot   bool        `json:"share_root" doc:"A folder shared with you that you see at the top of the share (its parent is not shared with you): you can place it in your own folders (arrange-views, update-view-folder parent_id/position). Everything inside it is read-only for you."`
+	Depth       int         `json:"depth" doc:"1 for a top-level folder; your own folders go at most 4 deep, a shared folder placed in one of yours can be deeper."`
 	ViewCount   int         `json:"view_count" doc:"Views directly in this folder that you can see."`
 	Path        []FolderRef `json:"path,omitempty" doc:"The folders above this one, top level first (get-view-folder only)."`
 	Subtree     *Subtree    `json:"subtree,omitempty" doc:"What is inside this folder, at any depth (get-view-folder only; owners only)."`
@@ -79,10 +82,13 @@ type FolderInput struct {
 	SharedWith  []string `json:"shared_with,omitempty" maxItems:"50" doc:"User ids to share the folder, and everything inside it, with."`
 }
 
-// FolderDeleted reports what deleting a folder moved to its parent.
+// FolderDeleted reports what deleting a folder deleted and what it moved to
+// the folder's parent: ids only.
 type FolderDeleted struct {
-	MovedFolders []string `json:"moved_folders"`
-	MovedViews   []string `json:"moved_views"`
+	DeletedFolders []string `json:"deleted_folders" doc:"The folder and, with delete_views, the folders inside it."`
+	DeletedViews   []string `json:"deleted_views" doc:"With delete_views: your views that were inside."`
+	MovedFolders   []string `json:"moved_folders" doc:"Folders moved to the parent: subfolders (without delete_views) and shared folders you had placed inside."`
+	MovedViews     []string `json:"moved_views" doc:"Views moved to the parent: your views (without delete_views) and views shared with you that you had filed inside."`
 }
 
 // folderCols read a folder row (alias f).
@@ -104,19 +110,14 @@ func scanFolder(sc store.Scanner) (Folder, error) {
 }
 
 // visibleFolders returns the predicate for folders (alias f) the caller can
-// see: their own. Sharing is stored but grants no access yet.
+// see: their own and those shared with them (see visibleFoldersFor).
 func visibleFolders(ctx context.Context) (string, []any) {
 	uid, all := domain.Viewer(ctx)
 	if all {
 		return "1", nil
 	}
-	return "f.owner_id = ?", []any{uid}
+	return visibleFoldersFor(uid)
 }
-
-// placementSQL is the caller's folder of a view (alias v, with their prefs
-// p): the view's folder for its owner, the caller's preference for a view
-// shared with them. Its one parameter is the caller's user id.
-const placementSQL = `CASE WHEN v.owner_id = ? THEN v.folder_id ELSE p.folder_id END`
 
 func folderErr(code, field, msg string) error {
 	return api.Errorf(http.StatusUnprocessableEntity, code, msg).WithDetails(map[string]any{"fields": []api.FieldError{api.Field(field, msg)}})
@@ -124,11 +125,9 @@ func folderErr(code, field, msg string) error {
 
 // ListFolders returns the folders the caller can see in tree order (each
 // folder followed by its subfolders, siblings by position, name and id),
-// with depth and view counts.
+// with depth and view counts, as folderTree describes.
 func (s *Service) ListFolders(ctx context.Context) ([]Folder, error) {
-	vis, args := visibleFolders(ctx)
-	rows, err := store.Query(ctx, s.DB.R, scanFolder, `SELECT `+folderCols+` FROM view_folders f WHERE `+vis+`
-		ORDER BY f.position, f.name COLLATE NOCASE, f.id`, args...)
+	out, err := s.folderTree(ctx, s.DB.R)
 	if err != nil {
 		return nil, err
 	}
@@ -136,28 +135,9 @@ func (s *Service) ListFolders(ctx context.Context) ([]Folder, error) {
 	if err != nil {
 		return nil, err
 	}
-	known := make(map[string]bool, len(rows))
-	for _, f := range rows {
-		known[f.ID] = true
+	for i := range out {
+		out[i].ViewCount = counts[out[i].ID]
 	}
-	children := map[string][]Folder{}
-	for _, f := range rows {
-		key := ""
-		if f.ParentID != nil && known[*f.ParentID] {
-			key = *f.ParentID
-		}
-		children[key] = append(children[key], f)
-	}
-	out := make([]Folder, 0, len(rows))
-	var walk func(parent string, depth int)
-	walk = func(parent string, depth int) {
-		for _, f := range children[parent] {
-			f.Depth, f.ViewCount = depth, counts[f.ID]
-			out = append(out, f)
-			walk(f.ID, depth+1)
-		}
-	}
-	walk("", 1)
 	return out, nil
 }
 
@@ -167,6 +147,7 @@ func (s *Service) folderViewCounts(ctx context.Context) (map[string]int, error) 
 	vis, args := visible(ctx)
 	uid, _ := domain.Viewer(ctx)
 	place, pargs := placement(ctx)
+	from, fargs := fromFor(uid)
 	type row struct {
 		id string
 		n  int
@@ -174,8 +155,8 @@ func (s *Service) folderViewCounts(ctx context.Context) (map[string]int, error) 
 	rows, err := store.Query(ctx, s.DB.R, func(sc store.Scanner) (row, error) {
 		var r row
 		return r, sc.Scan(&r.id, &r.n)
-	}, `SELECT fid, count(*) FROM (SELECT `+place+` AS fid FROM views v LEFT JOIN view_prefs p ON p.view_id = v.id AND p.user_id = ?
-		WHERE NOT v.system AND `+vis+`) WHERE fid IS NOT NULL GROUP BY fid`, append(append(pargs, uid), args...)...)
+	}, `SELECT fid, count(*) FROM (SELECT `+place+` AS fid FROM `+from+`
+		WHERE NOT v.system AND `+vis+`) WHERE fid IS NOT NULL GROUP BY fid`, append(append(pargs, fargs...), args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -236,16 +217,30 @@ func sharedFrom(ctx context.Context, q store.Execer, id string) (bool, error) {
 	return n > 0, err
 }
 
-// GetFolder returns a folder with its path, depth and view count.
-func (s *Service) GetFolder(ctx context.Context, id string) (*Folder, error) {
-	f, err := s.getFolder(ctx, s.DB.R, id)
+// treeFolder returns folder id as the caller sees it in their tree, with
+// its path (see folderTree); not found when they cannot see it.
+func (s *Service) treeFolder(ctx context.Context, q store.Execer, id string) (*Folder, error) {
+	tree, err := s.folderTree(ctx, q)
 	if err != nil {
 		return nil, err
 	}
-	if f.Path, err = ancestors(ctx, s.DB.R, f.ID); err != nil {
+	for i := range tree {
+		if tree[i].ID == id {
+			f := tree[i]
+			f.Path = treePath(tree, id)
+			return &f, nil
+		}
+	}
+	return nil, domain.NotFound("view folder")
+}
+
+// GetFolder returns a folder with its path, depth and view count, in the
+// caller's tree.
+func (s *Service) GetFolder(ctx context.Context, id string) (*Folder, error) {
+	f, err := s.treeFolder(ctx, s.DB.R, id)
+	if err != nil {
 		return nil, err
 	}
-	f.Depth = len(f.Path) + 1
 	counts, err := s.folderViewCounts(ctx)
 	if err != nil {
 		return nil, err
@@ -338,11 +333,18 @@ func (s *Service) checkParent(ctx context.Context, q store.Execer, owner, id, pa
 	return nil
 }
 
-// nextFolderPosition is the position after the last folder of owner in parent.
-func nextFolderPosition(ctx context.Context, q store.Execer, owner, parent, except string) (int, error) {
+// nextFolderPosition is the position after the last folder user sees in
+// parent ("" = top level): their own folders there and the shared folders
+// they placed there.
+func nextFolderPosition(ctx context.Context, q store.Execer, user, parent, except string) (int, error) {
+	roots, rargs := shareRootsFor(user)
+	args := append([]any{user, domain.NullString(parent), except, user, domain.NullString(parent), except}, rargs...)
 	var pos int
-	err := q.QueryRowContext(ctx, `SELECT coalesce(max(position) + 1, 0) FROM view_folders WHERE owner_id = ? AND parent_id IS ? AND id <> ?`,
-		owner, domain.NullString(parent), except).Scan(&pos)
+	err := q.QueryRowContext(ctx, `SELECT coalesce(max(pos) + 1, 0) FROM (
+			SELECT position AS pos FROM view_folders WHERE owner_id = ? AND parent_id IS ? AND id <> ?
+			UNION ALL
+			SELECT position FROM view_folder_prefs WHERE user_id = ? AND parent_id IS ? AND folder_id <> ? AND position IS NOT NULL
+				AND folder_id IN (`+roots+`))`, args...).Scan(&pos)
 	return pos, err
 }
 
@@ -425,7 +427,8 @@ func (s *Service) folderEditable(ctx context.Context, f *Folder) error {
 
 // UpdateFolder replaces a folder's name, icon, description and sharing. An
 // omitted parent_id or position keeps the folder's place; a new parent puts
-// it last there unless a position is given.
+// it last there unless a position is given. On a folder shared with the
+// caller see placeSharedFolder.
 func (s *Service) UpdateFolder(ctx context.Context, id string, rev int64, in FolderInput) (*Folder, error) {
 	err := s.Tx(ctx, func(tx *sql.Tx, now time.Time) error {
 		cur, err := s.getFolder(ctx, tx, id)
@@ -433,7 +436,8 @@ func (s *Service) UpdateFolder(ctx context.Context, id string, rev int64, in Fol
 			return err
 		}
 		if err := s.folderEditable(ctx, cur); err != nil {
-			return err
+			// A recipient may only place a share root in their own tree.
+			return s.placeSharedFolder(ctx, tx, now, cur.ID, rev, in, err)
 		}
 		if err := domain.CheckRevision(rev, cur.Revision); err != nil {
 			return err
@@ -489,12 +493,82 @@ func (s *Service) UpdateFolder(ctx context.Context, id string, rev int64, in Fol
 	return s.GetFolder(ctx, id)
 }
 
-// DeleteFolder removes a folder. Nothing inside it is deleted: its
-// subfolders, the owner's views in it and the views shared with the owner
-// that they filed there move to the folder's parent, after what is already
-// there, keeping their order.
-func (s *Service) DeleteFolder(ctx context.Context, id string, rev int64) (*FolderDeleted, error) {
-	out := &FolderDeleted{MovedFolders: []string{}, MovedViews: []string{}}
+// placeSharedFolder applies a recipient's update of a folder shared with
+// them: on a share root only parent_id (one of their own folders or "" for
+// the top level) and position may change, saved as their own placement;
+// everything else, and any change to a folder inside the share, is the
+// owner's (notOwner). The revision is the one the recipient reads.
+func (s *Service) placeSharedFolder(ctx context.Context, tx *sql.Tx, now time.Time, id string, rev int64, in FolderInput, notOwner error) error {
+	uid, _ := domain.Viewer(ctx)
+	f, err := s.treeFolder(ctx, tx, id)
+	if err != nil {
+		return err
+	}
+	if !f.ShareRoot {
+		return notOwner
+	}
+	if strings.TrimSpace(in.Name) != f.Name || in.Icon != f.Icon || in.Description != f.Description || len(in.SharedWith) > 0 {
+		return domain.ConflictError{Message: "only the owner can change a shared folder; you can change only where it sits in your folders (parent_id and position)"}
+	}
+	if err := domain.CheckRevision(rev, f.Revision); err != nil {
+		return err
+	}
+	parent := deref(f.ParentID)
+	if in.ParentID != nil {
+		parent = *in.ParentID
+	}
+	var pos *int
+	if parent != deref(f.ParentID) {
+		if parent != "" {
+			p, err := s.getFolder(ctx, tx, parent)
+			if isNotFound(err) {
+				return domain.NotFound("parent folder")
+			}
+			if err != nil {
+				return err
+			}
+			if p.OwnerID != uid {
+				return folderErr("folder_not_yours", "parent_id", "you can only put a shared folder in your own folders")
+			}
+		}
+		next, err := nextFolderPosition(ctx, tx, uid, parent, id)
+		if err != nil {
+			return err
+		}
+		pos = &next
+	}
+	if in.Position != nil && *in.Position != f.Position {
+		pos = in.Position
+	}
+	if parent == deref(f.ParentID) && pos == nil {
+		return nil
+	}
+	if pos == nil {
+		pos = &f.Position
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO view_folder_prefs(folder_id, user_id, parent_id, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT(folder_id, user_id) DO UPDATE SET parent_id = excluded.parent_id, position = excluded.position,
+		updated_at = excluded.updated_at, revision = view_folder_prefs.revision + 1`,
+		id, uid, domain.NullString(parent), *pos, domain.MS(now), domain.MS(now)); err != nil {
+		return err
+	}
+	if err := domain.Audit(ctx, tx, now, "view_folder.prefs.update", "view_folder", id, map[string]any{"parent_id": parent}); err != nil {
+		return err
+	}
+	return changes.Record(ctx, tx, now, changes.Change{Kind: changes.KindViewFolder, ID: id, Action: changes.Updated, OwnerID: uid})
+}
+
+// DeleteFolder removes a folder. By default nothing inside it is deleted:
+// its subfolders, the owner's views in it, the views shared with the owner
+// that they filed there and the shared folders they placed there move to the
+// folder's parent, after what is already there, keeping their order.
+//
+// With deleteViews the folder goes with everything of the owner's inside
+// it: every subfolder at any depth and the owner's views in any of them
+// (at most MaxFolderDeleteViews). What is not the owner's (views shared with
+// them, shared folders they placed there) is only moved to the parent.
+func (s *Service) DeleteFolder(ctx context.Context, id string, rev int64, deleteViews bool) (*FolderDeleted, error) {
+	out := &FolderDeleted{DeletedFolders: []string{}, DeletedViews: []string{}, MovedFolders: []string{}, MovedViews: []string{}}
 	err := s.Tx(ctx, func(tx *sql.Tx, now time.Time) error {
 		cur, err := s.getFolder(ctx, tx, id)
 		if err != nil {
@@ -511,20 +585,46 @@ func (s *Service) DeleteFolder(ctx context.Context, id string, rev int64) (*Fold
 		if err != nil {
 			return err
 		}
-		if err := s.moveFoldersUp(ctx, tx, now, cur, parent, shared, out); err != nil {
+		// The folders that go: deepest first, so events read children before parents.
+		gone := []string{cur.ID}
+		if deleteViews {
+			if gone, err = ownSubtree(ctx, tx, cur.ID); err != nil {
+				return err
+			}
+		}
+		if err := s.moveFoldersUp(ctx, tx, now, owner, parent, gone, !deleteViews, shared, out); err != nil {
 			return err
 		}
-		if err := s.moveViewsUp(ctx, tx, now, cur, parent, shared, out); err != nil {
+		if err := s.moveViewsUp(ctx, tx, now, owner, parent, gone, !deleteViews, shared, out); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM view_folders WHERE id = ?`, cur.ID); err != nil {
+		if deleteViews {
+			if err := s.deleteFolderViews(ctx, tx, now, owner, gone, out); err != nil {
+				return err
+			}
+		}
+		// Change rows and events while the folders (and what is above them) still exist.
+		for i := len(gone) - 1; i >= 0; i-- {
+			household, err := sharedFrom(ctx, tx, gone[i])
+			if err != nil {
+				return err
+			}
+			if err := recordFolder(ctx, tx, now, s.Events, EvFolderDeleted, changes.Deleted, gone[i], owner, household, 0); err != nil {
+				return err
+			}
+			out.DeletedFolders = append(out.DeletedFolders, gone[i])
+		}
+		slices.Reverse(out.DeletedFolders)                                                              // the folder first
+		if _, err := tx.ExecContext(ctx, `DELETE FROM view_folders WHERE id = ?`, cur.ID); err != nil { // subfolders cascade
 			return err
 		}
-		if err := domain.Audit(ctx, tx, now, "view_folder.delete", "view_folder", cur.ID, map[string]any{
-			"moved_folders": len(out.MovedFolders), "moved_views": len(out.MovedViews)}); err != nil {
-			return err
+		mode := "move"
+		if deleteViews {
+			mode = "delete_views"
 		}
-		return recordFolder(ctx, tx, now, s.Events, EvFolderDeleted, changes.Deleted, cur.ID, owner, shared, 0)
+		return domain.Audit(ctx, tx, now, "view_folder.delete", "view_folder", cur.ID, map[string]any{"mode": mode,
+			"deleted_folders": len(out.DeletedFolders), "deleted_views": len(out.DeletedViews),
+			"moved_folders": len(out.MovedFolders), "moved_views": len(out.MovedViews)})
 	})
 	if err != nil {
 		return nil, err
@@ -532,30 +632,88 @@ func (s *Service) DeleteFolder(ctx context.Context, id string, rev int64) (*Fold
 	return out, nil
 }
 
-// moveFoldersUp moves the subfolders of cur, and the folders shared with
-// the owner that they placed in cur, to parent.
-func (s *Service) moveFoldersUp(ctx context.Context, tx *sql.Tx, now time.Time, cur *Folder, parent string, shared bool, out *FolderDeleted) error {
+// ownSubtree returns id and every folder below it (all the owner's: folders
+// nest only in their owner's folders), parents before children.
+func ownSubtree(ctx context.Context, q store.Execer, id string) ([]string, error) {
+	return store.Query(ctx, q, func(sc store.Scanner) (string, error) {
+		var s string
+		return s, sc.Scan(&s)
+	}, `WITH RECURSIVE sub(id, lvl) AS (
+			SELECT id, 1 FROM view_folders WHERE id = ?
+			UNION ALL
+			SELECT f.id, s.lvl + 1 FROM view_folders f JOIN sub s ON f.parent_id = s.id WHERE s.lvl <= ?)
+		SELECT id FROM sub ORDER BY lvl, id`, id, MaxFolderDepth+1)
+}
+
+// deleteFolderViews deletes the owner's views filed in any of the folders,
+// each with its audit row, change row and event, as a single view delete.
+func (s *Service) deleteFolderViews(ctx context.Context, tx *sql.Tx, now time.Time, owner string, folders []string, out *FolderDeleted) error {
+	in, args := inList(folders)
+	list, err := store.Query(ctx, tx, func(sc store.Scanner) (View, error) {
+		var v View
+		var shares, folder string
+		err := sc.Scan(&v.ID, &v.Slug, &shares, &folder)
+		v.OwnerID, v.FolderID = &owner, &folder
+		_ = json.Unmarshal([]byte(shares), &v.SharedWith)
+		return v, err
+	}, `SELECT id, slug, shared_with, folder_id FROM views WHERE NOT system AND owner_id = ? AND folder_id IN `+in+`
+		ORDER BY position, name COLLATE NOCASE, id`, append([]any{owner}, args...)...)
+	if err != nil {
+		return err
+	}
+	if len(list) > MaxFolderDeleteViews {
+		return folderErr("folder_too_large", "delete_views", "a folder deletes at most 200 views at once; delete a folder inside it first")
+	}
+	for i := range list {
+		v := &list[i]
+		// The change row is written before the row goes: record reads the folder.
+		if err := record(ctx, tx, now, s.Events, EvDeleted, changes.Deleted, v, 0); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM views WHERE id = ?`, v.ID); err != nil {
+			return err
+		}
+		if err := domain.Audit(ctx, tx, now, "view.delete", "view", v.ID, map[string]any{"slug": v.Slug, "folder_id": *v.FolderID}); err != nil {
+			return err
+		}
+		out.DeletedViews = append(out.DeletedViews, v.ID)
+	}
+	return nil
+}
+
+// moveFoldersUp moves to parent the shared folders the owner placed in any
+// of the folders and, with own, the owner's subfolders of them.
+func (s *Service) moveFoldersUp(ctx context.Context, tx *sql.Tx, now time.Time, owner, parent string, folders []string, own, shared bool, out *FolderDeleted) error {
 	type child struct {
 		id    string
 		rev   int64
 		share bool // a folder shared with the owner (placed through view_folder_prefs)
 	}
+	in, args := inList(folders)
+	roots, rargs := shareRootsFor(owner)
+	ownSQL := ""
+	if own {
+		ownSQL = `SELECT f.id, f.revision AS rev, 0 AS share, f.position AS pos, f.name AS name FROM view_folders f WHERE f.parent_id IN ` + in + `
+			UNION ALL `
+	} else {
+		args = nil
+	}
+	_, args2 := inList(folders)
+	all := append(append(append(args, args2...), owner), rargs...)
 	kids, err := store.Query(ctx, tx, func(sc store.Scanner) (child, error) {
 		var c child
 		return c, sc.Scan(&c.id, &c.rev, &c.share)
-	}, `SELECT id, rev, share FROM (
-			SELECT f.id, f.revision AS rev, 0 AS share, f.position AS pos, f.name AS name FROM view_folders f WHERE f.parent_id = ?
-			UNION ALL
-			SELECT fp.folder_id, fp.revision, 1, coalesce(fp.position, f.position), f.name FROM view_folder_prefs fp
-				JOIN view_folders f ON f.id = fp.folder_id WHERE fp.parent_id = ? AND fp.user_id = ?)
-		ORDER BY pos, name COLLATE NOCASE, id`, cur.ID, cur.ID, cur.OwnerID)
+	}, `SELECT id, rev, share FROM (`+ownSQL+`
+			SELECT fp.folder_id AS id, fp.revision AS rev, 1 AS share, coalesce(fp.position, f.position) AS pos, f.name AS name FROM view_folder_prefs fp
+				JOIN view_folders f ON f.id = fp.folder_id WHERE fp.parent_id IN `+in+` AND fp.user_id = ? AND fp.folder_id IN (`+roots+`))
+		ORDER BY pos, name COLLATE NOCASE, id`, all...)
 	if err != nil {
 		return err
 	}
 	if len(kids) == 0 {
 		return nil
 	}
-	next, err := nextFolderPosition(ctx, tx, cur.OwnerID, parent, cur.ID)
+	next, err := nextFolderPosition(ctx, tx, owner, parent, folders[0])
 	if err != nil {
 		return err
 	}
@@ -563,10 +721,10 @@ func (s *Service) moveFoldersUp(ctx context.Context, tx *sql.Tx, now time.Time, 
 		pos := next + i
 		if k.share {
 			if _, err := tx.ExecContext(ctx, `UPDATE view_folder_prefs SET parent_id = ?, position = ?, updated_at = ?, revision = revision + 1
-				WHERE folder_id = ? AND user_id = ?`, domain.NullString(parent), pos, domain.MS(now), k.id, cur.OwnerID); err != nil {
+				WHERE folder_id = ? AND user_id = ?`, domain.NullString(parent), pos, domain.MS(now), k.id, owner); err != nil {
 				return err
 			}
-			if err := changes.Record(ctx, tx, now, changes.Change{Kind: changes.KindViewFolder, ID: k.id, Action: changes.Updated, OwnerID: cur.OwnerID}); err != nil {
+			if err := changes.Record(ctx, tx, now, changes.Change{Kind: changes.KindViewFolder, ID: k.id, Action: changes.Updated, OwnerID: owner}); err != nil {
 				return err
 			}
 		} else {
@@ -578,7 +736,7 @@ func (s *Service) moveFoldersUp(ctx context.Context, tx *sql.Tx, now time.Time, 
 			if err != nil {
 				return err
 			}
-			if err := recordFolder(ctx, tx, now, s.Events, EvFolderUpdated, changes.Updated, k.id, cur.OwnerID, shared || below, k.rev+1); err != nil {
+			if err := recordFolder(ctx, tx, now, s.Events, EvFolderUpdated, changes.Updated, k.id, owner, shared || below, k.rev+1); err != nil {
 				return err
 			}
 		}
@@ -587,14 +745,20 @@ func (s *Service) moveFoldersUp(ctx context.Context, tx *sql.Tx, now time.Time, 
 	return nil
 }
 
-// moveViewsUp moves the owner's views in cur, and the views shared with the
-// owner that they filed in cur, to parent.
-func (s *Service) moveViewsUp(ctx context.Context, tx *sql.Tx, now time.Time, cur *Folder, parent string, shared bool, out *FolderDeleted) error {
-	owner := cur.OwnerID
+// moveViewsUp moves to parent the views shared with the owner that they
+// filed in any of the folders (only those they still see) and, with own,
+// the owner's views in them.
+func (s *Service) moveViewsUp(ctx context.Context, tx *sql.Tx, now time.Time, owner, parent string, folders []string, own, shared bool, out *FolderDeleted) error {
 	type moved struct {
 		view View
 		own  bool
 	}
+	in, args := inList(folders)
+	from, fargs := fromFor(owner)
+	vis, vargs := visibleFor(owner)
+	place, pargs := placementFor(owner)
+	all := append(append(append(append([]any{owner}, fargs...), vargs...), pargs...), args...)
+	all = append(all, own, owner)
 	list, err := store.Query(ctx, tx, func(sc store.Scanner) (moved, error) {
 		var m moved
 		var shares string
@@ -602,10 +766,9 @@ func (s *Service) moveViewsUp(ctx context.Context, tx *sql.Tx, now time.Time, cu
 		m.view.OwnerID = &owner
 		_ = json.Unmarshal([]byte(shares), &m.view.SharedWith)
 		return m, err
-	}, `SELECT v.id, v.slug, v.revision, v.shared_with, coalesce(v.owner_id = ?, 0) FROM views v LEFT JOIN view_prefs p ON p.view_id = v.id AND p.user_id = ?
-		WHERE NOT v.system AND ((v.owner_id = ? AND v.folder_id = ?) OR (v.owner_id IS NOT ? AND p.folder_id = ?
-			AND EXISTS (SELECT 1 FROM json_each(v.shared_with) WHERE value = ?)))
-		ORDER BY coalesce(p.position, v.position), v.name COLLATE NOCASE, v.id`, owner, owner, owner, cur.ID, owner, cur.ID, owner)
+	}, `SELECT v.id, v.slug, v.revision, v.shared_with, coalesce(v.owner_id = ?, 0) FROM `+from+`
+		WHERE NOT v.system AND `+vis+` AND `+place+` IN `+in+` AND (? OR v.owner_id IS NOT ?)
+		ORDER BY coalesce(p.position, v.position), v.name COLLATE NOCASE, v.id`, all...)
 	if err != nil {
 		return err
 	}

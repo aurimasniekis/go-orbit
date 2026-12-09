@@ -1104,7 +1104,7 @@ components:
           format: date-time
           type: string
         depth:
-          description: 1 for a top-level folder, up to 4.
+          description: 1 for a top-level folder; your own folders go at most 4 deep, a shared folder placed in one of yours can be deeper.
           format: int64
           type: integer
         description:
@@ -1119,7 +1119,7 @@ components:
         owner_id:
           type: string
         parent_id:
-          description: The folder this one is in; null at the top level.
+          description: The folder this one is in, in your tree; null at the top level. For a shared folder you placed (share_root), your folder it is in.
           type:
             - string
             - "null"
@@ -1135,8 +1135,11 @@ components:
         revision:
           format: int64
           type: integer
+        share_root:
+          description: "A folder shared with you that you see at the top of the share (its parent is not shared with you): you can place it in your own folders (arrange-views, update-view-folder parent_id/position). Everything inside it is read-only for you."
+          type: boolean
         shared_with:
-          description: User ids this folder is shared with, with everything inside it.
+          description: "User ids this folder is shared with, with everything inside it. Shown to the owner only: empty on folders shared with you."
           items:
             type: string
           type: array
@@ -1159,11 +1162,41 @@ components:
         - description
         - position
         - shared_with
+        - share_root
         - depth
         - view_count
         - revision
         - created_at
         - updated_at
+      type: object
+    FolderDeleted:
+      additionalProperties: false
+      properties:
+        deleted_folders:
+          description: The folder and, with delete_views, the folders inside it.
+          items:
+            type: string
+          type: array
+        deleted_views:
+          description: "With delete_views: your views that were inside."
+          items:
+            type: string
+          type: array
+        moved_folders:
+          description: "Folders moved to the parent: subfolders (without delete_views) and shared folders you had placed inside."
+          items:
+            type: string
+          type: array
+        moved_views:
+          description: "Views moved to the parent: your views (without delete_views) and views shared with you that you had filed inside."
+          items:
+            type: string
+          type: array
+      required:
+        - deleted_folders
+        - deleted_views
+        - moved_folders
+        - moved_views
       type: object
     FolderInput:
       additionalProperties: false
@@ -4080,7 +4113,7 @@ components:
           description: Filter expression (see the filter language).
           type: string
         folder_id:
-          description: "Your folder for this view (view folders are personal: the owner's folder for their own view, your own placement for a view shared with you); null at the top level and for built-in views."
+          description: "Your folder for this view: the owner's folder for their own view and inside a folder shared with you, your own placement for a view shared with you directly; null at the top level and for built-in views."
           type:
             - string
             - "null"
@@ -4125,7 +4158,7 @@ components:
           format: int64
           type: integer
         shared_with:
-          description: User ids that can see this view.
+          description: User ids this view is shared with. Only its owner sees the whole list; anyone else sees only themselves, if listed.
           items:
             type: string
           type: array
@@ -4177,7 +4210,7 @@ components:
           maxLength: 2000
           type: string
         folder_id:
-          description: Your folder for the view (vfd_…), "" for the top level; omitted keeps the view where it is. A new or moved view goes last in the folder unless a position is given. On a view shared with you it files the view for you only. Built-in views cannot be put in folders.
+          description: Your folder for the view (vfd_…), "" for the top level; omitted keeps the view where it is. A new or moved view goes last in the folder unless a position is given. Moving your view into a shared folder (or a folder inside one) shares it with that folder's people; moving it out stops that. On a view shared with you it files the view for you only, in your own folders; a view inside a folder shared with you stays where its owner put it. Built-in views cannot be put in folders.
           maxLength: 64
           type: string
         group_by:
@@ -5179,7 +5212,7 @@ paths:
       x-permission: settings.read
   /items:
     get:
-      description: "Searches the items you can see (yours and household items). Combine filter, q (full-text), view and near; results are paged with cursor/next_cursor. Use view=inbox for untriaged items, view=today for what is due or overdue. Filter expression (expr-lang syntax translated to SQL). Fields: title, body, status (open|in_progress|done|archived), source (user|mcp|pulse|telegram|api), visibility (private|household), owner, created_at, updated_at, due_at, start_at, end_at, completed_at, triaged_at, labels.<key>, tags and mentions (use \"x\" in tags), has_attachments, has_place, has_reminders, all_day. Operators: == != < <= > >= && || ! in, not in, contains, startsWith, endsWith, nil. Functions: now(), today(), me(), minutes(n), hours(n), days(n), weeks(n); dates compare with RFC 3339 or YYYY-MM-DD strings. Example: status != \"done\" && labels.project == \"home\" && due_at < today() + days(7)."
+      description: "Searches the items you can see (yours and household items). Combine filter, q (full-text), view (or folder: every view in a view folder) and near; results are paged with cursor/next_cursor. Use view=inbox for untriaged items, view=today for what is due or overdue. Filter expression (expr-lang syntax translated to SQL). Fields: title, body, status (open|in_progress|done|archived), source (user|mcp|pulse|telegram|api), visibility (private|household), owner, created_at, updated_at, due_at, start_at, end_at, completed_at, triaged_at, labels.<key>, tags and mentions (use \"x\" in tags), has_attachments, has_place, has_reminders, all_day. Operators: == != < <= > >= && || ! in, not in, contains, startsWith, endsWith, nil. Functions: now(), today(), me(), minutes(n), hours(n), days(n), weeks(n); dates compare with RFC 3339 or YYYY-MM-DD strings. Example: status != \"done\" && labels.project == \"home\" && due_at < today() + days(7)."
       operationId: list-items
       parameters:
         - description: Opaque cursor from a previous page's next_cursor.
@@ -5223,6 +5256,14 @@ paths:
           name: view
           schema:
             description: "View id or slug (inbox, today, upcoming, anytime or a custom view): applies its filter and, unless sort is given, its sort."
+            maxLength: 64
+            type: string
+        - description: "View folder id (vfd_…): items matching any view in this folder or its subfolders (at most 50 views), each listed once. Each view's filter is read as yours (me() is you). Not with view; the default sort is created_at:desc."
+          explode: false
+          in: query
+          name: folder
+          schema:
+            description: "View folder id (vfd_…): items matching any view in this folder or its subfolders (at most 50 views), each listed once. Each view's filter is read as yours (me() is you). Not with view; the default sort is created_at:desc."
             maxLength: 64
             type: string
         - description: "lat,lng,radius_m: only items with a place within the radius (at most 100000 m); sorted nearest first unless sort is given."
@@ -7986,7 +8027,7 @@ paths:
       x-reauth: true
   /view-folders:
     get:
-      description: "Your folders of views, flat, in tree order (each folder followed by its subfolders). Every folder has parent_id, depth (1 at the top level, at most 4) and view_count (views directly inside). Folders are personal: they organise your own list of views, and a folder shared_with other users shares every view inside it. Views carry folder_id; list_views folder=… lists one folder's views."
+      description: "Your folders of views, flat, in tree order (each folder followed by its subfolders). Every folder has parent_id, depth (1 at the top level) and view_count (views directly inside you can see). A folder shared_with other users shares every view and folder inside it with them, read-only. Folders shared with you are included: the top one of each share has share_root true and sits where you placed it (the top level until you do); below it you see the owner's folders as they arranged them. Views carry folder_id; list_views folder=… lists one folder's views; find_items folder=… lists the items of every view in a folder."
       operationId: list-view-folders
       responses:
         "200":
@@ -8008,7 +8049,7 @@ paths:
       x-mcp-tool: list_view_folders
       x-permission: items.read
     post:
-      description: Creates a folder for your views, last among its siblings. parent_id nests it in another of your folders (at most 4 levels, 200 folders); omit it for the top level. shared_with lists user ids who then see the folder and every view inside it.
+      description: Creates a folder for your views, last among its siblings. parent_id nests it in another of your folders (at most 4 levels, 200 folders; 422 folder_not_yours inside a folder shared with you); omit it for the top level. shared_with lists user ids who then see the folder and every view and folder inside it (read-only). A folder created inside a shared folder is shared with its people too.
       operationId: create-view-folder
       requestBody:
         content:
@@ -8041,7 +8082,7 @@ paths:
       x-permission: items.write
   /view-folders/{id}:
     delete:
-      description: "Deletes a folder. It never deletes views: its subfolders and views move to the folder's parent, after what is already there. If the folder was shared, the people it was shared with lose it."
+      description: "Deletes a folder. By default it never deletes views: its subfolders and views move to the folder's parent, after what is already there. With delete_views=true it permanently deletes the folder, its subfolders and your views inside them (422 folder_too_large above 200 views); views shared with you and shared folders you placed there are only moved to the parent. If the folder was shared, the people it was shared with lose it and any deleted views. Only the owner deletes a folder (409 otherwise). Returns the ids deleted and moved."
       operationId: delete-view-folder
       parameters:
         - description: View folder id.
@@ -8058,9 +8099,20 @@ paths:
           schema:
             description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
             type: string
+        - description: Also delete the folders inside it and your views in any of them (at most 200 views). Views shared with you and shared folders you placed inside are only moved to the parent.
+          explode: false
+          in: query
+          name: delete_views
+          schema:
+            description: Also delete the folders inside it and your views in any of them (at most 200 views). Views shared with you and shared folders you placed inside are only moved to the parent.
+            type: boolean
       responses:
-        "204":
-          description: No Content
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FolderDeleted"
+          description: OK
         default:
           content:
             application/json:
@@ -8074,7 +8126,7 @@ paths:
       x-mcp-tool: delete_view_folder
       x-permission: items.write
     get:
-      description: Returns one folder with its path (the folders above it, top level first) and, for its owner, subtree counts of what is inside it at any depth (folders, own_views, other_views, shared_out_views).
+      description: Returns one folder with its path (the folders above it in your tree, top level first) and, for its owner, subtree counts of what is inside it at any depth (folders, own_views, other_views, shared_out_views).
       operationId: get-view-folder
       parameters:
         - description: View folder id (vfd_…).
@@ -8109,7 +8161,7 @@ paths:
       x-mcp-tool: get_view_folder
       x-permission: items.read
     put:
-      description: Replaces name, icon, description and shared_with. An omitted parent_id or position keeps the folder where it is; parent_id "" moves it to the top level and another folder id moves it last into that folder (422 folder_cycle into itself or below, folder_too_deep past 4 levels). Only the owner changes a folder. Send the revision as If-Match, quoted or not, or * to overwrite.
+      description: Replaces name, icon, description and shared_with. An omitted parent_id or position keeps the folder where it is; parent_id "" moves it to the top level and another folder id moves it last into that folder (422 folder_cycle into itself or below, folder_too_deep past 4 levels). Moving a folder into a shared folder shares it, and everything inside it, with that folder's people; moving it out stops that. Only the owner changes a folder (409 otherwise); on a shared folder with share_root you may change only parent_id (one of your own folders) and position, for you only. Send the revision as If-Match, quoted or not, or * to overwrite.
       operationId: update-view-folder
       parameters:
         - description: View folder id.
@@ -8221,7 +8273,7 @@ paths:
       x-permission: items.write
   /views/arrange:
     put:
-      description: "Makes the listed folders and views the children of one folder (folder_id; omit it for the top level) in this order, positions 1..n for each kind, moving any that were elsewhere. This is how to move things between folders and reorder them in one call: it is atomic. Siblings you do not list follow the listed ones (listed first, then unlisted siblings by position and name), so no two share a position. Your own views and folders move for everyone; views shared with you are filed for you only. Built-in views cannot be listed. 422 folder_cycle / folder_too_deep as update_view_folder. Returns every view and folder, as list_views and list_view_folders."
+      description: "Makes the listed folders and views the children of one folder (folder_id; omit it for the top level) in this order, positions 1..n for each kind, moving any that were elsewhere. This is how to move things between folders and reorder them in one call: it is atomic. Siblings you do not list follow the listed ones (listed first, then unlisted siblings by position and name), so no two share a position. Your own views and folders move for everyone, and moving them into a shared folder shares them with that folder's people (moving them out stops that); views shared with you and shared folders with share_root are filed for you only. folder_id must be your own folder or the top level, and what is inside a folder shared with you cannot be moved (422 folder_not_yours). Built-in views cannot be listed. 422 folder_cycle / folder_too_deep as update_view_folder. Returns every view and folder, as list_views and list_view_folders."
       operationId: arrange-views
       requestBody:
         content:

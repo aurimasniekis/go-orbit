@@ -108,6 +108,7 @@ func (h *Items) Register(a *api.API) {
 		Filter string `query:"filter" maxLength:"2000" doc:"Filter expression; see the operation description."`
 		Q      string `query:"q" maxLength:"200" doc:"Full-text search over title and notes; every word must match (prefix match)."`
 		View   string `query:"view" maxLength:"64" doc:"View id or slug (inbox, today, upcoming, anytime or a custom view): applies its filter and, unless sort is given, its sort."`
+		Folder string `query:"folder" maxLength:"64" doc:"View folder id (vfd_…): items matching any view in this folder or its subfolders (at most 50 views), each listed once. Each view's filter is read as yours (me() is you). Not with view; the default sort is created_at:desc."`
 		Near   string `query:"near" maxLength:"100" doc:"lat,lng,radius_m: only items with a place within the radius (at most 100000 m); sorted nearest first unless sort is given."`
 		Sort   string `query:"sort" maxLength:"64" doc:"field:asc|desc. Fields: created_at, updated_at, due_at, start_at, title, sort_key, labels.<key>, distance (with near), relevance (with q; best match first, title matches weigh more). Default: relevance with q, else the view's sort, else distance with near, else created_at:desc."`
 	}
@@ -115,13 +116,24 @@ func (h *Items) Register(a *api.API) {
 		Body api.Page[items.Item]
 	}
 	api.Register(a, api.Op{ID: "list-items", Method: http.MethodGet, Path: "/items", Summary: "Find items",
-		Description: "Searches the items you can see (yours and household items). Combine filter, q (full-text), view and near; results are paged with " +
+		Description: "Searches the items you can see (yours and household items). Combine filter, q (full-text), view (or folder: every view in a view folder) and near; results are paged with " +
 			"cursor/next_cursor. Use view=inbox for untriaged items, view=today for what is due or overdue. " + filterDoc,
 		Tags: tags, Permission: auth.PermItemsRead, MCP: api.MCPRead, MCPName: "find_items"},
 		func(ctx context.Context, in *listIn) (*listOut, error) {
 			p := items.ListParams{Filter: in.Filter, Q: in.Q, Sort: in.Sort, Cursor: in.Cursor, Limit: in.NormalizeLimit()}
 			if p.Sort == "" && items.FTSQuery(in.Q) != "" {
 				p.Sort = "relevance:desc" // a search ranks by relevance unless a sort is given
+			}
+			if in.View != "" && in.Folder != "" {
+				return nil, api.Invalid("view and folder cannot be combined",
+					api.FieldError{Field: "folder", Location: "query.folder", Message: "use either view or folder"})
+			}
+			if in.Folder != "" {
+				filters, err := h.Views.FolderFilters(ctx, in.Folder)
+				if err != nil {
+					return nil, err
+				}
+				p.AnyOf, p.UseAnyOf = filters, true
 			}
 			if in.View != "" {
 				v, err := h.Views.Get(ctx, in.View)

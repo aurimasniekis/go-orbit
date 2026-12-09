@@ -82,11 +82,16 @@ func (n *Near) sql() (where string, args []any, dist string, distArgs []any) {
 type ListParams struct {
 	Filter     string
 	ViewFilter string
-	Q          string
-	Near       *Near
-	Sort       string
-	Cursor     string
-	Limit      int
+	// AnyOf, when UseAnyOf is set, keeps only the items that match at least
+	// one of these filters (a view folder's All items). A filter that no
+	// longer compiles is skipped; with none left nothing matches.
+	AnyOf    []string
+	UseAnyOf bool
+	Q        string
+	Near     *Near
+	Sort     string
+	Cursor   string
+	Limit    int
 }
 
 // FTSQuery turns free text into an FTS5 query: every word must appear (as a
@@ -259,6 +264,21 @@ func (s *Service) List(ctx context.Context, p ListParams) ([]Item, string, error
 		where = append(where, "("+w.SQL+")")
 		args = append(args, w.Args...)
 	}
+	if p.UseAnyOf {
+		var ors []string
+		for _, f := range p.AnyOf {
+			w, err := query.Compile(f, env)
+			if err != nil {
+				continue // it was valid when saved; a view that no longer compiles shows nothing either
+			}
+			ors = append(ors, "("+w.SQL+")")
+			args = append(args, w.Args...)
+		}
+		if len(ors) == 0 {
+			return []Item{}, "", nil
+		}
+		where = append(where, "("+strings.Join(ors, " OR ")+")")
+	}
 	fts := FTSQuery(p.Q)
 	sp, err := s.sortSpec(ctx, p.Sort, p.Near, fts)
 	if err != nil {
@@ -305,8 +325,15 @@ func (s *Service) List(ctx context.Context, p ListParams) ([]Item, string, error
 	if limit <= 0 || limit > 500 {
 		limit = 50
 	}
+	// Nulls sort last; a key that is never null needs no such term, and
+	// without it SQLite can walk an index (created_at, updated_at) and stop
+	// after one page instead of testing and sorting every row.
+	nulls := ""
+	if sp.nullable {
+		nulls = "(sort_value IS NULL), "
+	}
 	sqlText := `SELECT ` + cols + `, (` + sp.expr + `) AS sort_value FROM items i ` + sp.join + ` WHERE ` + strings.Join(where, " AND ") +
-		` ORDER BY (sort_value IS NULL), sort_value ` + dir + `, i.id ` + dir + ` LIMIT ?`
+		` ORDER BY ` + nulls + `sort_value ` + dir + `, i.id ` + dir + ` LIMIT ?`
 	all := append(append(append([]any{}, sp.args...), sp.joinArgs...), args...)
 	all = append(all, limit+1)
 	type row struct {

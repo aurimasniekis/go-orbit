@@ -52,7 +52,7 @@ Updates need `If-Match: "r<revision>"` (or `*`). The quotes are optional: `r3` a
 
 | Operation | Method and path | Notes |
 |---|---|---|
-| list-items | `GET /items` | `filter` (expression), `q` (full-text, every word must match as a prefix; accents ignored), `view` (id or slug: applies its filter, and its sort unless `sort` is given), `near` (`lat,lng,radius_m`, radius 1–100000, wrapping at ±180° longitude; sorts nearest first unless `sort` is given), `sort` (`field:asc|desc`, field = created_at, updated_at, due_at, start_at, title, sort_key, `labels.<key>` (enum keys by value order, numbers numerically), `distance` with `near`, or `relevance` with `q`), `cursor`, `limit`. With `q` and no `sort`, results are ranked by `relevance:desc` (SQLite FTS5 bm25; a title match weighs 10× a notes match; ties by id), also over a view's own sort and the `near` distance default. `relevance` without `q` is 422. A filter that does not compile is 422 `invalid_filter` with `details.position`; a cursor from another sort order is 422 (relevance cursors are stable while the matching items do not change). |
+| list-items | `GET /items` | `filter` (expression), `q` (full-text, every word must match as a prefix; accents ignored), `view` (id or slug: applies its filter, and its sort unless `sort` is given), `folder` (a view folder id, not with `view`: items matching any of the caller's views in that folder or below, each once; see View folders), `near` (`lat,lng,radius_m`, radius 1–100000, wrapping at ±180° longitude; sorts nearest first unless `sort` is given), `sort` (`field:asc|desc`, field = created_at, updated_at, due_at, start_at, title, sort_key, `labels.<key>` (enum keys by value order, numbers numerically), `distance` with `near`, or `relevance` with `q`), `cursor`, `limit`. With `q` and no `sort`, results are ranked by `relevance:desc` (SQLite FTS5 bm25; a title match weighs 10× a notes match; ties by id), also over a view's own sort and the `near` distance default. `relevance` without `q` is 422. A filter that does not compile is 422 `invalid_filter` with `details.position`; a cursor from another sort order is 422 (relevance cursors are stable while the matching items do not change). |
 | create-item | `POST /items` | body: any writable Item field, plus `attachment_ids` (the caller's own unlinked uploads). Optional `Idempotency-Key` header (see below). 201, or 200 on a replay. |
 | capture-item | `POST /items/capture` | `{ "text": "…", "attachment_ids": [] }` — first line is the title; `key=value`, `#tag`, `@mention` tokens are extracted and removed from the title (grammar: `parse.md`). 422 when nothing but tokens is left for the title. Optional `Idempotency-Key` header. 201, or 200 on a replay. |
 | parse-text | `POST /items/parse` | `{ "text" }` → `{ title, body_md, labels, tags, mentions, urls, tokens: [{kind, start, end, text, key, value}] }`, no write; offsets in UTF-16 code units |
@@ -162,7 +162,8 @@ and `validate-filter`: `POST /filters/validate` `{ "filter" }` → `{ "ok": true
 ```json
 { "id": "vfd_01…", "owner_id": "usr_01…", "parent_id": null,   // null at the top level
   "name": "Travel", "icon": "plane", "description": "", "position": 0,
-  "shared_with": [], "depth": 1, "view_count": 3,              // views directly inside that the caller sees
+  "shared_with": [], "share_root": false, "depth": 1,          // shared_with: owner only
+  "view_count": 3,                                             // views directly inside that the caller sees
   "path": [], "subtree": { "folders": 2, "own_views": 5, "other_views": 1, "shared_out_views": 2 },
   "revision": 1, "created_at": "…", "updated_at": "…" }
 ```
@@ -172,17 +173,43 @@ folders per user, names 1–80 characters (not unique). A view's `folder_id` is 
 level and for built-in views, which cannot be filed). `path` (the folders above, top level first) and `subtree` (counts at
 any depth: `folders`, the caller's `own_views`, `other_views` shared with the caller and filed there, and
 `shared_out_views`, the own views shared with others) come with `get-view-folder` only; `subtree` only for the owner.
-Access is owner-only for now: another user's folder is 404. Operations (`items.read`; the rest `items.write`):
+Operations (`items.read`; the rest `items.write`):
 `list-view-folders` (→ `{ items }` flat, in tree order), `get-view-folder`, `create-view-folder` (last among its
-siblings, 201), `update-view-folder` (PUT, `If-Match` required), `delete-view-folder` (`If-Match`, 204, MCP
+siblings, 201), `update-view-folder` (PUT, `If-Match` required), `delete-view-folder` (`If-Match`, 200, MCP
 destructive) and `arrange-views`. Update replaces name, icon, description and `shared_with`; an omitted `parent_id` or
 `position` keeps the place, `parent_id: ""` moves to the top level, and a move puts the folder last in its new parent
 unless it sends a `position` that differs from the current one (a full PUT that sends the current position back does not
 undo the move; the same holds for `update-view` and `folder_id`). Errors: 422 `folder_cycle` (into itself or below),
 `folder_too_deep`, `too_many_folders`, `folder_not_yours`; 404 for a folder or parent that does not exist or is
-not visible. Deleting never deletes views: the subfolders and views (including views shared with the owner that they
-filed there) move to the parent, after what is there, each with a revision bump, change row and event;
-the audit row `view_folder.delete` counts them.
+not visible. By default deleting never deletes views: the subfolders and views (including views shared with the owner that
+they filed there, and shared folders they placed there) move to the parent, after what is there, each with a revision
+bump, change row and event. With `?delete_views=true` the folder, every folder below it and the owner's views in any of
+them are deleted (each view with its own `view.delete` audit row, change row and `view.deleted` event; more than 200
+views is 422 `folder_too_large` and changes nothing); views shared with the owner and shared folders they placed inside
+are only moved to the parent. The response is `{ "deleted_folders", "deleted_views", "moved_folders", "moved_views" }`
+(ids only, all of them ones the caller could see); the audit row `view_folder.delete` has the `mode` and the counts.
+
+**Sharing.** A folder's `shared_with` (owner only, validated like a view's: existing users, not the owner, at most 50)
+shares it with everything inside: user U sees a folder they own or one whose `shared_with`, or an ancestor's, lists
+them; U sees a custom view they own, one whose `shared_with` lists them, or one whose owner filed it (`views.folder_id`)
+in a folder U sees. Views a third person shared with the owner and the owner filed in the folder are the owner's own
+placement and are never passed on. Moving a view or folder into a shared folder shares it; moving it out stops that.
+Recipients are readers: inside a share every change is 409 (only the owner) or 422 `folder_not_yours` (filing a view,
+creating a folder, arranging), and a folder they cannot see is 404. A recipient's `share_root` (a shared folder whose
+parent they cannot see) is listed where they placed it — `parent_id` is their own folder or null, never the owner's —
+and they may change only its `parent_id` (one of their folders, or `""`) and `position`, for themselves, through
+`update-view-folder` or `arrange-views`; its ETag is the folder revision plus their placement's. Inside a share they see
+the owner's structure and order, `path` stops at their own folders, `depth` counts in their tree (it can pass 4),
+`shared_with` is empty and `subtree` absent. A view both shared directly and inside a share is shown once, inside it.
+Changes to a shared folder, and to views inside one, are recorded with household visibility so recipients' clients
+refetch; household members who are not recipients see only the id and the action, as for shared views.
+
+**All items.** `list-items` with `folder` returns the items the caller can see that match the filter of at least one
+custom view they see in that folder or any folder below it in their tree (for a recipient: the owner's views in the
+share; for the owner: their views and the views shared with them that they filed there), each item once. Every filter
+is compiled as the caller's (`me()` is the caller), a filter that no longer compiles is skipped, and a folder with no
+views lists nothing. More than 50 views is 422 `folder_too_large`; `folder` with `view` is 422. It combines with
+`filter`, `q`, `near`, `sort` and the cursor; the default sort is `created_at:desc` (never a view's).
 
 `arrange-views` (`PUT /views/arrange`) takes `{ "folder_id": "" | "vfd_…", "folders": [ids], "views": [ids or slugs] }`
 (at most 200 of each, at least one in all) and makes them the children of that folder in this order, with positions 1..n
@@ -190,9 +217,11 @@ per kind, moving any that were elsewhere, in one transaction with one `view.arra
 siblings in the target (their own folders and views, and views shared with them that they see there) follow the listed
 ones at n+1.. in the order the lists show them (position, then name, then id); only rows whose position changes are
 written. Built-in, unknown or repeated ids are 422, and the target must be one of the caller's own folders. Own views
-and folders move for everyone; views shared with the caller are filed and positioned for the caller only. It returns
+and folders move for everyone; views shared with the caller and their share roots are filed and positioned for the
+caller only; anything inside a folder shared with the caller is 422 `folder_not_yours`. It returns
 `{ views, folders }` as the two list operations. `list-views` takes `folder` (a folder id, or `root`) to list the views
-directly in one folder. `order-views` keeps working: positions only matter among siblings.
+directly in one folder. `order-views` keeps working: positions only matter among siblings (it skips views inside a
+folder shared with the caller, which keep the owner's order).
 
 ### Filter language
 
