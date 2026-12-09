@@ -230,6 +230,9 @@ func hostAllowed(host string, allow []string) bool {
 	return false
 }
 
+// IsLoopbackHost reports whether host is localhost or a loopback address.
+func IsLoopbackHost(host string) bool { return isLoopbackHost(host) }
+
 // RedirectURIMatches reports whether given equals one of the registered URIs
 // exactly, or (RFC 8252 §7.3) differs from a registered loopback http URI
 // only in its port.

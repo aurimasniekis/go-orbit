@@ -873,6 +873,146 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/oauth/clients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List OAuth clients
+         * @description Every registered OAuth client (dynamic, metadata document and static), newest first. Secrets are never returned.
+         */
+        get: operations["list-oauth-clients"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth/clients/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete an OAuth client
+         * @description Removes the client with every connection, token and pending request it has.
+         */
+        delete: operations["delete-oauth-client"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth/grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List connected apps
+         * @description Your active OAuth connections (grants), newest first.
+         */
+        get: operations["list-oauth-grants"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth/grants/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Disconnect an app
+         * @description Revokes the grant and its tokens at once; the app's next call fails and it must be connected again. Administrators (users.manage) may disconnect any user's app.
+         */
+        delete: operations["revoke-oauth-grant"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth/requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show an app's connection request
+         * @description For the consent page. The first view binds the request to the signed-in user; nobody else can see or decide it. Expired or decided requests answer 410 oauth_request_gone. Browser sessions only.
+         */
+        get: operations["get-oauth-request"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth/requests/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Connect the app
+         * @description Grants the chosen permissions and returns where to send the browser, with a single-use authorization code. Needs a recent sign-in. Each approval creates a new connection; the chosen permissions are pre-selected next time.
+         */
+        post: operations["approve-oauth-request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth/requests/{id}/deny": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refuse the app
+         * @description The app is told access_denied.
+         */
+        post: operations["deny-oauth-request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/people": {
         parameters: {
             query?: never;
@@ -1677,6 +1817,10 @@ export interface components {
             /** Format: date-time */
             snoozed_until?: string;
         };
+        ApproveInBody: {
+            /** @description The permissions you grant, a subset of the request's available scopes; items.read is required. */
+            scopes: string[];
+        };
         Attachment: {
             /** Format: date-time */
             created_at: string;
@@ -1767,6 +1911,9 @@ export interface components {
             attachment_ids?: string[];
             /** @description First line is the title, the rest is Markdown notes. key=value, #tag and @mention tokens become labels, tags and mentions and are removed from the title. */
             text: string;
+        };
+        ClientsOutBody: {
+            items: components["schemas"]["OAuthClient"][];
         };
         CodeInBody: {
             /** @description 6-digit authenticator code or a recovery code. */
@@ -2070,6 +2217,9 @@ export interface components {
         FieldOutcome: {
             error?: components["schemas"]["ExprError"];
             value: unknown;
+        };
+        GrantsOutBody: {
+            items: components["schemas"]["OAuthGrant"][];
         };
         IntegrationsStatus: {
             /** @description Calendar providers usable on this server and your calendar accounts. */
@@ -2413,6 +2563,96 @@ export interface components {
             /** @description Telegram link (tgl_…) or push subscription (psh_…). */
             target_id: string;
             title: string;
+        };
+        OAuthClient: {
+            client_id: string;
+            client_name: string;
+            client_uri?: string;
+            /** Format: date-time */
+            created_at: string;
+            created_by?: string;
+            grant_types: string[];
+            id: string;
+            /** @enum {string} */
+            kind: "dcr" | "cimd" | "static";
+            /** Format: date-time */
+            last_used_at?: string;
+            redirect_uris: string[];
+            /** Format: int64 */
+            revision: number;
+            /** Format: date-time */
+            secret_rotated_at?: string;
+            /** @enum {string} */
+            token_endpoint_auth_method: "none" | "client_secret_basic" | "client_secret_post";
+            /** Format: date-time */
+            updated_at: string;
+        };
+        OAuthConsent: {
+            /** @description The Orbit account the app will act for. */
+            account: components["schemas"]["SessionUser"];
+            client: components["schemas"]["OAuthConsentClient"];
+            /** @description Requested but not available to apps on this server; they will not be granted. */
+            dropped_scopes: string[];
+            /** Format: date-time */
+            expires_at: string;
+            /** @description Every redirect URI of the app points at this device (localhost): it is a local program. */
+            loopback_only: boolean;
+            /** @description What you granted this app last time, or every available scope the first time. */
+            preselected_scopes: string[];
+            /** @description Where your browser goes after you decide. */
+            redirect_host: string;
+            redirect_uri: string;
+            /** @description Everything the app asked for. */
+            requested_scopes: string[];
+            resource: string;
+            /** @description The requested permissions that apps may be granted (mcp.oauth.scopes); the user picks among them. */
+            scopes: components["schemas"]["OAuthScopeInfo"][];
+        };
+        OAuthConsentClient: {
+            client_id: string;
+            /** @description For a metadata document client, the host serving its document (who the app really is). */
+            client_id_host?: string;
+            /** @description Chosen by the app itself; show it as plain text. */
+            client_name: string;
+            /** @description Host of the app's home page as it declared it; never fetched. */
+            client_uri_host?: string;
+            /**
+             * @description dcr: registered itself (unverified); cimd: identified by its metadata document URL; static: added by an administrator.
+             * @enum {string}
+             */
+            kind: "dcr" | "cimd" | "static";
+            /** @description True for clients an administrator added; dynamically registered apps are unverified. */
+            verified: boolean;
+        };
+        OAuthGrant: {
+            client_id: string;
+            /** @enum {string} */
+            client_kind: "dcr" | "cimd" | "static";
+            client_name: string;
+            /** @description The client's ocl_ id. */
+            client_ref: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at?: string;
+            id: string;
+            /** Format: date-time */
+            last_used_at?: string;
+            resource: string;
+            scopes: string[];
+            user_id: string;
+        };
+        OAuthRedirect: {
+            /** @description Navigate the browser here (the app's registered redirect URI with code or error, state and iss). */
+            redirect_to: string;
+        };
+        OAuthScopeInfo: {
+            /** @description False when your account does not hold this permission; it cannot be granted. */
+            available: boolean;
+            description: string;
+            name: string;
+            /** @description Must stay selected to connect (items.read). */
+            required: boolean;
         };
         OIDCLink: {
             /** Format: date-time */
@@ -5181,6 +5421,224 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ActionResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "list-oauth-clients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientsOutBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "delete-oauth-client": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "list-oauth-grants": {
+        parameters: {
+            query?: {
+                /** @description List every user's connected apps (needs users.manage). */
+                all?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrantsOutBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "revoke-oauth-grant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "get-oauth-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The request id from the consent page URL (/connect?request=…). */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthConsent"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "approve-oauth-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthRedirect"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "deny-oauth-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The request id from the consent page URL (/connect?request=…). */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthRedirect"];
                 };
             };
             /** @description Error */
