@@ -8,10 +8,18 @@ export { trashKeys }
 /** Trashed items per page. */
 export const TRASH_PAGE_SIZE = 50
 
+/** A page of the trash with the sizes of the whole trash (not just the pages loaded). */
+export type TrashPage = Page<Item> & {
+  /** Items in the caller's trash, across all pages. */
+  total: number
+  /** Of those, the ones the caller owns: what Empty trash deletes. */
+  owned: number
+}
+
 /** The caller's trash, most recently deleted first (list-trash). */
 export const trashQuery = infiniteQueryOptions({
   queryKey: trashKeys.list,
-  queryFn: ({ pageParam, signal }) => api<Page<Item>>('/trash', { query: { limit: TRASH_PAGE_SIZE, cursor: pageParam }, signal }),
+  queryFn: ({ pageParam, signal }) => api<TrashPage>('/trash', { query: { limit: TRASH_PAGE_SIZE, cursor: pageParam }, signal }),
   initialPageParam: undefined as string | undefined,
   getNextPageParam: (last) => last.next_cursor || undefined,
 })

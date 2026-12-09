@@ -38,7 +38,21 @@ export function TrashPage() {
     for (const p of people.data ?? []) if (p.user_id) m.set(p.user_id, p.display_name || p.handle)
     return m
   }, [people.data])
-  const owned = items.filter((i) => i.owner_id === me).length
+  // The server's counts: they cover every page, loaded or not.
+  const owned = q.data?.pages[0]?.owned ?? 0
+  const [restoring, setRestoring] = React.useState<ReadonlySet<string>>(new Set())
+  const inFlight = React.useRef(new Set<string>())
+  const restore = async (item: Item) => {
+    if (inFlight.current.has(item.id)) return
+    inFlight.current.add(item.id)
+    setRestoring(new Set(inFlight.current))
+    try {
+      await actions.restore(item)
+    } finally {
+      inFlight.current.delete(item.id)
+      setRestoring(new Set(inFlight.current))
+    }
+  }
 
   return (
     <div className={cn('transition-[margin] duration-200 ease-orbit', pushed && 'mr-[400px]')}>
@@ -78,7 +92,8 @@ export function TrashPage() {
                     mine={item.owner_id === me}
                     owner={ownerName.get(item.owner_id)}
                     onOpen={() => inspector.open(item.id)}
-                    onRestore={() => void actions.restore(item)}
+                    restoring={restoring.has(item.id)}
+                    onRestore={() => void restore(item)}
                     onDeleteForever={() => setConfirm(item)}
                   />
                 ))}
@@ -100,7 +115,7 @@ export function TrashPage() {
         open={confirm === 'empty'}
         onOpenChange={(o) => !o && setConfirm(null)}
         title="Empty the trash?"
-        description={`${owned === 1 ? '1 item' : `${owned} items`} and their attachments will be deleted for good. This cannot be undone.`}
+        description={`${owned === 1 ? '1 item' : `${owned} items`} you own and their attachments will be deleted for good. This cannot be undone.`}
         confirmLabel="Empty trash"
         tone="danger"
         onConfirm={() => actions.empty()}
@@ -124,12 +139,14 @@ interface TrashRowProps {
   /** The signed-in user owns the item (only the owner deletes it for good). */
   mine: boolean
   owner?: string
+  /** A restore is in flight: the button is disabled so a double click sends one request. */
+  restoring: boolean
   onOpen: () => void
   onRestore: () => void
   onDeleteForever: () => void
 }
 
-function TrashRow({ item, now, mine, owner, onOpen, onRestore, onDeleteForever }: TrashRowProps) {
+function TrashRow({ item, now, mine, owner, restoring, onOpen, onRestore, onDeleteForever }: TrashRowProps) {
   return (
     <li data-item-id={item.id} className="flex flex-col gap-3 px-3 py-3 sm:flex-row sm:items-center sm:gap-4">
       <button type="button" onClick={onOpen} className="min-w-0 flex-1 rounded-sm text-left focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
@@ -140,7 +157,7 @@ function TrashRow({ item, now, mine, owner, onOpen, onRestore, onDeleteForever }
         </span>
       </button>
       <div className="flex shrink-0 flex-wrap gap-2">
-        <Button size="md" onClick={onRestore} aria-label={`Restore ${item.title}`}>
+        <Button size="md" onClick={onRestore} disabled={restoring} aria-busy={restoring} aria-label={`Restore ${item.title}`}>
           <Undo2 aria-hidden="true" /> Restore
         </Button>
         {mine && (

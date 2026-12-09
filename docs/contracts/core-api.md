@@ -94,7 +94,7 @@ with an item.
 
 | Operation | Method and path | Notes |
 |---|---|---|
-| list-trash | `GET /trash` | the trashed items the caller owns or deleted, most recently trashed first; `cursor`, `limit` |
+| list-trash | `GET /trash` | the trashed items the caller owns or deleted, most recently trashed first; `cursor`, `limit`; the page also carries `total` (the whole trash) and `owned` (what empty-trash deletes) |
 | restore-item | `POST /items/{id}/restore` | puts the item back as it was; reminders whose time passed meanwhile become `fired` without a notification; the calendar event comes back if its account still exists. `409 item_not_trashed` for a live item. Audits `item.restore`, emits `item.restored`. If-Match optional. |
 | delete-forever | `DELETE /trash/{id}` | deletes a trashed item for good; `409 item_not_trashed` for a live item. Audits `item.delete`, emits `item.deleted`. If-Match optional. |
 | empty-trash | `DELETE /trash` | deletes every item the caller has in the trash for good → `{ "deleted": n }`. Audits `item.delete` per item and `trash.empty`. |

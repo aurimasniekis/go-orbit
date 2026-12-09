@@ -446,12 +446,39 @@ func TestTrashedItemLeaksNowhere(t *testing.T) {
 	if err := f.e.App.DB.R.QueryRow(`SELECT status FROM notifications WHERE id = 'ntf_leak'`).Scan(&status); err != nil || status != "dead" {
 		t.Errorf("notification of a trashed item: %q %v", status, err)
 	}
-	// So is the pending webhook delivery.
+	// So is the pending webhook delivery, unless an attempt is in flight (its
+	// lease is live): that one is marked when the attempt finishes.
+	db := f.e.App.DB
+	deliveryStatus := func() string {
+		var s string
+		if err := db.R.QueryRow(`SELECT status FROM webhook_deliveries WHERE id = ?`, f.deliveryID).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	if _, err := db.W.Exec(`UPDATE webhook_deliveries SET status = 'sending', lease_until = ? WHERE id = ?`, time.Now().Add(time.Hour).UnixMilli(), f.deliveryID); err != nil {
+		t.Fatal(err)
+	}
 	if err := f.e.App.RunJob(context.Background(), "webhooks.deliver"); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.e.App.DB.R.QueryRow(`SELECT status FROM webhook_deliveries WHERE id = ?`, f.deliveryID).Scan(&status); err != nil || status != "dead" {
-		t.Errorf("webhook delivery of a trashed item: %q %v", status, err)
+	if s := deliveryStatus(); s != "sending" {
+		t.Errorf("webhook delivery with a live lease: %q", s)
+	}
+	if _, err := db.W.Exec(`UPDATE webhook_deliveries SET lease_until = 1 WHERE id = ?`, f.deliveryID); err != nil {
+		t.Fatal(err)
+	}
+	var seq int64
+	_ = db.R.QueryRow(`SELECT coalesce(max(seq), 0) FROM changes`).Scan(&seq)
+	if err := f.e.App.RunJob(context.Background(), "webhooks.deliver"); err != nil {
+		t.Fatal(err)
+	}
+	if s := deliveryStatus(); s != "dead" {
+		t.Errorf("webhook delivery of a trashed item: %q", s)
+	}
+	var n int
+	if err := db.R.QueryRow(`SELECT count(*) FROM changes WHERE kind = 'webhook_delivery' AND id = ? AND seq > ?`, f.deliveryID, seq).Scan(&n); err != nil || n == 0 {
+		t.Errorf("no webhook_delivery change for the dead delivery: %d %v", n, err)
 	}
 }
 

@@ -2,15 +2,16 @@ import * as React from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { announce } from '@/lib/announce'
 import { ApiError, errorMessage } from '@/lib/api/client'
-import type { Item, Page } from '@/lib/api/types'
+import type { Item } from '@/lib/api/types'
+import { useSession } from '@/lib/session'
 import { qk } from '@/lib/api/queries'
 import { removeItemFromLists } from '@/features/items/cache'
 import { invalidateAfterWrite, useItemActions } from '@/features/items/mutations'
-import { deleteForever, emptyTrash } from './api'
+import { deleteForever, emptyTrash, type TrashPage } from './api'
 import { trashKeys } from './keys'
 
 interface TrashPages {
-  pages: Page<Item>[]
+  pages: TrashPage[]
   pageParams: unknown[]
 }
 
@@ -18,12 +19,26 @@ interface TrashPages {
 export function useTrashActions() {
   const qc = useQueryClient()
   const items = useItemActions()
+  const me = useSession().data?.user?.id
 
   return React.useMemo(() => {
+    // Drops rows and keeps the server's counts in step until the refetch lands.
     const dropFromTrash = (ids: ReadonlySet<string> | 'all') =>
-      qc.setQueryData<TrashPages>(trashKeys.list, (data) =>
-        data ? { ...data, pages: data.pages.map((p) => ({ ...p, items: ids === 'all' ? [] : p.items.filter((i) => !ids.has(i.id)) })) } : data,
-      )
+      qc.setQueryData<TrashPages>(trashKeys.list, (data) => {
+        if (!data) return data
+        const gone = data.pages.flatMap((p) => p.items).filter((i) => ids === 'all' || ids.has(i.id))
+        const mine = ids === 'all' ? (data.pages[0]?.owned ?? 0) : gone.filter((i) => i.owner_id === me).length
+        const total = ids === 'all' ? (data.pages[0]?.owned ?? 0) : gone.length
+        return {
+          ...data,
+          pages: data.pages.map((p) => ({
+            ...p,
+            total: Math.max(0, p.total - total),
+            owned: Math.max(0, p.owned - mine),
+            items: ids === 'all' ? p.items.filter((i) => i.owner_id !== me) : p.items.filter((i) => !ids.has(i.id)),
+          })),
+        }
+      })
 
     return {
       /** restore puts the item back (it appears in its lists again). */
@@ -59,8 +74,9 @@ export function useTrashActions() {
           throw e
         }
         dropFromTrash('all')
+        void qc.invalidateQueries({ queryKey: trashKeys.all })
         invalidateAfterWrite(qc)
       },
     }
-  }, [qc, items])
+  }, [qc, items, me])
 }

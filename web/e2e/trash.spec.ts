@@ -6,7 +6,7 @@ import { expect, expectAccessible, expectNoPageScroll, isPhone, signIn, test } f
 // Screenshots are written only when ORBIT_SCREENSHOTS_DIR is set (docs/guides/trash.md).
 const SHOTS = process.env.ORBIT_SCREENSHOTS_DIR
 async function shot(page: Page, name: string) {
-  if (!SHOTS) return
+  if (!SHOTS || (page.viewportSize()?.width ?? 1280) < 360) return
   mkdirSync(SHOTS, { recursive: true })
   await page.waitForTimeout(450)
   await page.screenshot({ path: path.join(SHOTS, `${name}-${isPhone(page) ? 'phone' : 'desktop'}.png`) })
@@ -77,7 +77,7 @@ test('delete an item, then undo it from the toast', async ({ page }) => {
 })
 
 test('delete an item, then restore it from the Trash', async ({ page }) => {
-  const title = `Call the dentist ${suffix(page)}`
+  const title = 'Call the dentist'
   await trashItem(page, 'Renew passport')
   await trashItem(page, 'Old grocery list')
   await createItem(page, title)
@@ -100,6 +100,8 @@ test('delete an item, then restore it from the Trash', async ({ page }) => {
   const row = page.getByRole('list', { name: 'Deleted items' }).getByRole('listitem').filter({ hasText: title })
   await expect(row).toContainText('Deleted today, gone in 30 days')
   await checks(page)
+  // The screenshot shows the page without the Undo toast.
+  if (SHOTS) await expect(page.locator('[data-sonner-toast]')).toHaveCount(0, { timeout: 15000 })
   await shot(page, 'trash')
   await page.getByRole('button', { name: `Restore ${title}` }).click()
   await expect(row).toHaveCount(0)
@@ -164,6 +166,30 @@ test('empty trash asks first and deletes everything in it', async ({ page }) => 
   await page.getByRole('alertdialog', { name: 'Empty the trash?' }).getByRole('button', { name: 'Empty trash' }).click()
   await expect(page.getByText('The trash is empty.')).toBeVisible()
   expect((await call(page, 'GET', `/items/${a}`)).status).toBe(404)
+})
+
+test('a double click on Restore sends one request', async ({ page }) => {
+  const title = `Double click ${suffix(page)}`
+  await trashItem(page, title)
+  await page.goto('/trash')
+  const posts: string[] = []
+  page.on('request', (r) => r.method() === 'POST' && r.url().endsWith('/restore') && posts.push(r.url()))
+  await page.getByRole('button', { name: `Restore ${title}` }).dblclick()
+  await expect(page.getByText('The trash is empty.')).toBeVisible()
+  expect(posts).toHaveLength(1)
+})
+
+test('empty trash counts the whole trash, not the pages loaded', async ({ page }) => {
+  const n = 53
+  for (let i = 0; i < n; i++) await trashItem(page, `Bulk ${i} ${suffix(page)}`)
+  await page.goto('/trash')
+  await expect(page.getByRole('list', { name: 'Deleted items' }).getByRole('listitem')).toHaveCount(50)
+  await page.getByRole('button', { name: 'Empty trash' }).click()
+  const dialog = page.getByRole('alertdialog', { name: 'Empty the trash?' })
+  await expect(dialog).toContainText(`${n} items`)
+  await dialog.getByRole('button', { name: 'Empty trash' }).click()
+  await expect(page.getByText('The trash is empty.')).toBeVisible()
+  expect((await call(page, 'GET', '/trash')).json.total).toBe(0)
 })
 
 for (const width of [320, 390]) {

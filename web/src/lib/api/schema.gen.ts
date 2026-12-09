@@ -2733,6 +2733,21 @@ export interface components {
         ListOutBody1: {
             items: components["schemas"]["User"][];
         };
+        ListOutBody2: {
+            items: components["schemas"]["Item"][];
+            /** @description Present when more items are available. */
+            next_cursor?: string;
+            /**
+             * Format: int64
+             * @description Of those, the items you own: what empty-trash deletes for good.
+             */
+            owned: number;
+            /**
+             * Format: int64
+             * @description Items in your trash, across all pages.
+             */
+            total: number;
+        };
         LogEntry: {
             /**
              * @description What happened to the item when matched.
@@ -7392,7 +7407,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["PageItem"];
+                    "application/json": components["schemas"]["ListOutBody2"];
                 };
             };
             /** @description Error */

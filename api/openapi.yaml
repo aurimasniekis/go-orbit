@@ -1871,6 +1871,29 @@ components:
       required:
         - items
       type: object
+    ListOutBody2:
+      additionalProperties: false
+      properties:
+        items:
+          items:
+            $ref: "#/components/schemas/Item"
+          type: array
+        next_cursor:
+          description: Present when more items are available.
+          type: string
+        owned:
+          description: "Of those, the items you own: what empty-trash deletes for good."
+          format: int64
+          type: integer
+        total:
+          description: Items in your trash, across all pages.
+          format: int64
+          type: integer
+      required:
+        - items
+        - total
+        - owned
+      type: object
     LogEntry:
       additionalProperties: false
       properties:
@@ -7962,7 +7985,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/PageItem"
+                $ref: "#/components/schemas/ListOutBody2"
           description: OK
         default:
           content:

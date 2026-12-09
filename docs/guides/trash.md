@@ -22,10 +22,13 @@ days").
 | Open an item | Shows it read-only with a banner and a **Restore** button. |
 | **Restore** | Puts the item back in its lists and views. |
 | **Delete forever** | Asks first, then deletes the item and its attachments for good. Only the item's owner sees this button. |
-| **Empty trash** | Asks first, then deletes for good every item you own in the trash. Items you deleted but that belong to someone else stay for their owner. |
+| **Empty trash** | Asks first (the count comes from the server, not from the pages loaded), then deletes for good every item you own in the trash. Items you deleted but that belong to someone else stay for their owner. |
 
 ## Who sees what
 
+- **Who can trash and restore.** Anyone who can see an item can move it to the trash and restore it, including a user
+  it only mentions. (Deleting was already open to everyone who can see the item; the trash does not change that.)
+  Only the owner can delete an item for good or empty it from the trash.
 - A trashed item is in its owner's trash. For a household item that someone else deleted, whoever deleted it also
   sees it in their Trash (marked "owned by" the owner) and can restore it, which is what makes Undo work for
   everyone. Only the owner can delete it for good.

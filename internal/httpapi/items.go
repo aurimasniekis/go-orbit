@@ -280,18 +280,24 @@ func (h *Items) registerTrash(a *api.API) {
 		api.PageParams
 	}
 	type listOut struct {
-		Body api.Page[items.Item]
+		Body struct {
+			api.Page[items.Item]
+			items.TrashCounts
+		}
 	}
 	api.Register(a, api.Op{ID: "list-trash", Method: http.MethodGet, Path: "/trash", Summary: "List the items in your trash",
 		Description: "The trashed items you own or deleted yourself, most recently deleted first, with trashed_at and purge_at (when the item " +
 			"is deleted for good). Items in the trash appear nowhere else except get-item.",
 		Tags: tags, Permission: auth.PermItemsRead, MCP: api.MCPRead},
 		func(ctx context.Context, in *listIn) (*listOut, error) {
-			list, next, err := h.Svc.ListTrash(ctx, in.Cursor, in.NormalizeLimit())
+			list, next, counts, err := h.Svc.ListTrash(ctx, in.Cursor, in.NormalizeLimit())
 			if err != nil {
 				return nil, err
 			}
-			return &listOut{Body: api.Page[items.Item]{Items: list, NextCursor: next}}, nil
+			out := &listOut{}
+			out.Body.Page = api.Page[items.Item]{Items: list, NextCursor: next}
+			out.Body.TrashCounts = counts
+			return out, nil
 		})
 
 	api.Register(a, api.Op{ID: "restore-item", Method: http.MethodPost, Path: "/items/{id}/restore", Summary: "Restore an item from the trash",

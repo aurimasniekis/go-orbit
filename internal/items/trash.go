@@ -253,36 +253,47 @@ func (s *Service) hardDelete(ctx context.Context, tx *sql.Tx, now time.Time, cur
 	return s.Events.Append(ctx, tx, now, EvDeleted, id, s.event(id, fieldsOf(cur), cur.Source))
 }
 
+// TrashCounts are the sizes of a user's whole trash, whatever page was read.
+type TrashCounts struct {
+	Total int `json:"total" doc:"Items in your trash, across all pages."`
+	Owned int `json:"owned" doc:"Of those, the items you own: what empty-trash deletes for good."`
+}
+
 // ListTrash returns one page of the trashed items the caller owns or moved
 // to the trash, most recently trashed first (every trashed item for the
 // system principal).
-func (s *Service) ListTrash(ctx context.Context, cursor string, limit int) ([]Item, string, error) {
+func (s *Service) ListTrash(ctx context.Context, cursor string, limit int) (list []Item, next string, counts TrashCounts, err error) {
 	uid, all := domain.Viewer(ctx)
 	where, args := []string{"i.trashed_at IS NOT NULL"}, []any{}
 	if !all {
 		where, args = append(where, "(i.owner_id = ? OR i.trashed_by = ?)"), append(args, uid, uid)
 	}
+	// The counts do not depend on the page: the whole trash, and the part
+	// empty-trash deletes (the caller's own items).
+	if err := s.DB.R.QueryRowContext(ctx, `SELECT count(*), coalesce(sum(i.owner_id = ?), 0) FROM items i WHERE `+strings.Join(where, " AND "),
+		append([]any{uid}, args...)...).Scan(&counts.Total, &counts.Owned); err != nil {
+		return nil, "", counts, fmt.Errorf("count trash: %w", err)
+	}
 	after, err := api.DecodeCursor(cursor)
 	if err != nil {
-		return nil, "", err
+		return nil, "", counts, err
 	}
 	if after != "" {
 		ms, id, ok := strings.Cut(after, ":")
 		at, perr := strconv.ParseInt(ms, 10, 64)
 		if !ok || perr != nil || id == "" {
-			return nil, "", api.Invalid("invalid cursor", api.FieldError{Field: "cursor", Location: "query.cursor", Message: "malformed cursor"})
+			return nil, "", counts, api.Invalid("invalid cursor", api.FieldError{Field: "cursor", Location: "query.cursor", Message: "malformed cursor"})
 		}
 		where, args = append(where, "(i.trashed_at < ? OR (i.trashed_at = ? AND i.id < ?))"), append(args, at, at, id)
 	}
 	if limit <= 0 || limit > 500 {
 		limit = 50
 	}
-	list, err := store.Query(ctx, s.DB.R, func(sc store.Scanner) (Item, error) { return scanItem(sc) },
+	list, err = store.Query(ctx, s.DB.R, func(sc store.Scanner) (Item, error) { return scanItem(sc) },
 		`SELECT `+cols+` FROM items i WHERE `+strings.Join(where, " AND ")+` ORDER BY i.trashed_at DESC, i.id DESC LIMIT ?`, append(args, limit+1)...)
 	if err != nil {
-		return nil, "", fmt.Errorf("list trash: %w", err)
+		return nil, "", counts, fmt.Errorf("list trash: %w", err)
 	}
-	next := ""
 	if len(list) > limit {
 		list = list[:limit]
 		last := list[len(list)-1]
@@ -293,7 +304,7 @@ func (s *Service) ListTrash(ctx context.Context, cursor string, limit int) ([]It
 		ptrs[i] = &list[i]
 	}
 	if err := s.withAttachments(ctx, ptrs); err != nil {
-		return nil, "", err
+		return nil, "", counts, err
 	}
-	return list, next, nil
+	return list, next, counts, nil
 }
