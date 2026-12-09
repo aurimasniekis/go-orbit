@@ -2875,6 +2875,8 @@ export interface components {
             created_at: string;
             created_by?: string;
             grant_types: string[];
+            /** @description A connection request for this client is waiting for a decision. Listing only. */
+            has_pending_request?: boolean;
             id: string;
             /** @enum {string} */
             kind: "dcr" | "cimd" | "static";
@@ -2904,6 +2906,8 @@ export interface components {
             created_at: string;
             created_by?: string;
             grant_types: string[];
+            /** @description A connection request for this client is waiting for a decision. Listing only. */
+            has_pending_request?: boolean;
             id: string;
             /** @enum {string} */
             kind: "dcr" | "cimd" | "static";
