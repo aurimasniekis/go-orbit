@@ -744,3 +744,75 @@ attempts is marked failed and skipped).
 }
 ```
 
+## `orbit.view_folder.created.v1`
+
+- Subject: `evt.orbit.view_folder.created.<id>`
+- Sent when: A view folder is created.
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "revision": {
+      "format": "int64",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "type": "object"
+}
+```
+
+## `orbit.view_folder.deleted.v1`
+
+- Subject: `evt.orbit.view_folder.deleted.<id>`
+- Sent when: A view folder is deleted.
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "revision": {
+      "format": "int64",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "type": "object"
+}
+```
+
+## `orbit.view_folder.updated.v1`
+
+- Subject: `evt.orbit.view_folder.updated.<id>`
+- Sent when: A view folder is renamed, moved, reordered or shared, or moves up because its parent was deleted.
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "revision": {
+      "format": "int64",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "type": "object"
+}
+```
+
