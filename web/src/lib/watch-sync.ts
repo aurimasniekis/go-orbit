@@ -8,6 +8,12 @@ import { qk } from './api/queries'
 import { sessionQuery } from './session'
 import { createWatch, watchStore, type ChangeEvent, type Watch } from './watch'
 
+/** isFolderList matches the item lists of a folder's "All items" (query key ['items', 'list', { folder }]). */
+function isFolderList(q: { queryKey: readonly unknown[] }): boolean {
+  const p = q.queryKey[2]
+  return typeof p === 'object' && p !== null && 'folder' in p
+}
+
 /**
  * applyChanges invalidates the queries a batch of changes affects (kinds in
  * docs/contracts/core-api.md "Live changes"; unknown kinds are ignored).
@@ -55,7 +61,19 @@ export function applyChanges(qc: QueryClient, changes: ChangeEvent[]) {
     void qc.invalidateQueries({ queryKey: calendarAccountsKey })
     void qc.invalidateQueries({ queryKey: notifyKeys.integrations })
   }
-  if (kinds.has('view')) void qc.invalidateQueries({ queryKey: qk.views })
+  if (kinds.has('view')) {
+    void qc.invalidateQueries({ queryKey: qk.views })
+    // A view's filter or place changed: what a folder's "All items" combines changes with it.
+    void qc.invalidateQueries({ queryKey: qk.itemLists, predicate: isFolderList })
+  }
+  // A folder share, unshare or move writes one change for the folder only, never for the views and folders
+  // inside it, so recipients (and the owner's other devices) refetch the folder tree, the views and every
+  // folder's "All items".
+  if (kinds.has('view_folder')) {
+    void qc.invalidateQueries({ queryKey: qk.viewFolders })
+    void qc.invalidateQueries({ queryKey: qk.views })
+    void qc.invalidateQueries({ queryKey: qk.itemLists, predicate: isFolderList })
+  }
   if (kinds.has('label_key')) void qc.invalidateQueries({ queryKey: qk.labelKeys })
   // Pulse (features/pulse/api.ts pulseKeys): rule changes refresh the rules and the status (consumers);
   // a new event log row refreshes the stream's newest page, which merges it in (or holds it while paused).

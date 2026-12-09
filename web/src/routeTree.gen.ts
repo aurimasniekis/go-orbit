@@ -24,6 +24,7 @@ import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppTodayRouteImport } from './routes/_app/today'
 import { Route as AppUpcomingRouteImport } from './routes/_app/upcoming'
 import { Route as AppWebhooksRouteImport } from './routes/_app/webhooks'
+import { Route as AppFoldersIdRouteImport } from './routes/_app/folders.$id'
 import { Route as AppSettingsIndexRouteImport } from './routes/_app/settings.index'
 import { Route as AppSettingsAppsRouteImport } from './routes/_app/settings.apps'
 import { Route as AppSettingsCalendarRouteImport } from './routes/_app/settings.calendar'
@@ -111,6 +112,11 @@ const AppWebhooksRoute = AppWebhooksRouteImport.update({
   path: '/webhooks',
   getParentRoute: () => AppRoute,
 } as any)
+const AppFoldersIdRoute = AppFoldersIdRouteImport.update({
+  id: '/folders/$id',
+  path: '/folders/$id',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppSettingsIndexRoute = AppSettingsIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -188,6 +194,7 @@ export interface FileRoutesByFullPath {
   '/today': typeof AppTodayRoute
   '/upcoming': typeof AppUpcomingRoute
   '/webhooks': typeof AppWebhooksRoute
+  '/folders/$id': typeof AppFoldersIdRoute
   '/settings/apps': typeof AppSettingsAppsRoute
   '/settings/calendar': typeof AppSettingsCalendarRoute
   '/settings/labels': typeof AppSettingsLabelsRoute
@@ -215,6 +222,7 @@ export interface FileRoutesByTo {
   '/upcoming': typeof AppUpcomingRoute
   '/webhooks': typeof AppWebhooksRoute
   '/': typeof AppIndexRoute
+  '/folders/$id': typeof AppFoldersIdRoute
   '/settings/apps': typeof AppSettingsAppsRoute
   '/settings/calendar': typeof AppSettingsCalendarRoute
   '/settings/labels': typeof AppSettingsLabelsRoute
@@ -245,6 +253,7 @@ export interface FileRoutesById {
   '/_app/upcoming': typeof AppUpcomingRoute
   '/_app/webhooks': typeof AppWebhooksRoute
   '/_app/': typeof AppIndexRoute
+  '/_app/folders/$id': typeof AppFoldersIdRoute
   '/_app/settings/apps': typeof AppSettingsAppsRoute
   '/_app/settings/calendar': typeof AppSettingsCalendarRoute
   '/_app/settings/labels': typeof AppSettingsLabelsRoute
@@ -275,6 +284,7 @@ export interface FileRouteTypes {
     | '/today'
     | '/upcoming'
     | '/webhooks'
+    | '/folders/$id'
     | '/settings/apps'
     | '/settings/calendar'
     | '/settings/labels'
@@ -302,6 +312,7 @@ export interface FileRouteTypes {
     | '/upcoming'
     | '/webhooks'
     | '/'
+    | '/folders/$id'
     | '/settings/apps'
     | '/settings/calendar'
     | '/settings/labels'
@@ -331,6 +342,7 @@ export interface FileRouteTypes {
     | '/_app/upcoming'
     | '/_app/webhooks'
     | '/_app/'
+    | '/_app/folders/$id'
     | '/_app/settings/apps'
     | '/_app/settings/calendar'
     | '/_app/settings/labels'
@@ -456,6 +468,13 @@ declare module '@tanstack/react-router' {
       path: '/webhooks'
       fullPath: '/webhooks'
       preLoaderRoute: typeof AppWebhooksRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/folders/$id': {
+      id: '/_app/folders/$id'
+      path: '/folders/$id'
+      fullPath: '/folders/$id'
+      preLoaderRoute: typeof AppFoldersIdRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/settings/': {
@@ -588,6 +607,7 @@ interface AppRouteChildren {
   AppUpcomingRoute: typeof AppUpcomingRoute
   AppWebhooksRoute: typeof AppWebhooksRoute
   AppIndexRoute: typeof AppIndexRoute
+  AppFoldersIdRoute: typeof AppFoldersIdRoute
   AppViewsSlugRoute: typeof AppViewsSlugRoute
   AppViewsIndexRoute: typeof AppViewsIndexRoute
 }
@@ -605,6 +625,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppUpcomingRoute: AppUpcomingRoute,
   AppWebhooksRoute: AppWebhooksRoute,
   AppIndexRoute: AppIndexRoute,
+  AppFoldersIdRoute: AppFoldersIdRoute,
   AppViewsSlugRoute: AppViewsSlugRoute,
   AppViewsIndexRoute: AppViewsIndexRoute,
 }

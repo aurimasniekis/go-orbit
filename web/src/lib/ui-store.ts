@@ -3,10 +3,12 @@ import { Store, useSelector } from '@tanstack/react-store'
 /** Per-device interface preferences. Saved to localStorage; never sent to the server. */
 export interface UIState {
   sidebarCollapsed: boolean
+  /** Sidebar folders the user opened or closed (per device). Absent: closed. */
+  openFolders: Record<string, boolean>
 }
 
 export const UI_STORAGE_KEY = 'orbit.ui.v1'
-const defaults: UIState = { sidebarCollapsed: false }
+const defaults: UIState = { sidebarCollapsed: false, openFolders: {} }
 
 function load(): UIState {
   try {
@@ -34,4 +36,9 @@ export function useUI<T>(select: (s: UIState) => T): T {
 
 export function toggleSidebar() {
   uiStore.setState((s) => ({ ...s, sidebarCollapsed: !s.sidebarCollapsed }))
+}
+
+/** setFolderOpen remembers that a sidebar folder is open or closed on this device. */
+export function setFolderOpen(id: string, open: boolean) {
+  uiStore.setState((s) => (!!s.openFolders[id] === open ? s : { ...s, openFolders: { ...s.openFolders, [id]: open } }))
 }

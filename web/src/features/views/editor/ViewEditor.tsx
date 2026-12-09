@@ -25,6 +25,7 @@ import { backToTemplates, closeViewEditor, setValidFilter, startFromDraft, updat
 import { ExpressionEditor, type ExprError } from './ExpressionEditor'
 import { FilterBuilder } from './FilterBuilder'
 import { LayoutPicker } from './LayoutPicker'
+import { FolderSection } from './FolderSection'
 import { draftInput, ensureLabelKeys, filterErrorOf } from './save'
 import { FieldsEditor, GroupBySelect, IconPicker, LayoutOptions, QuickFiltersEditor, Row, Section, SortEditor } from './sections'
 import { TemplatePicker } from './TemplatePicker'
@@ -192,6 +193,8 @@ function EditorBody({ heading }: { heading: boolean }) {
         if (created.length) void qc.invalidateQueries({ queryKey: qk.labelKeys })
       }
       const input = draftInput(draft, base, views)
+      // A new view lands in the chosen folder; an own view moves only when the choice changed.
+      if (mode === 'create' ? st.folderId : own && st.folderId !== (base?.folder_id ?? '')) input.folder_id = st.folderId
       if (base) {
         const latest = viewEditor.state.base ?? base
         const v = await putView(base.id, input, overwrite ? '*' : etagFor(latest.revision))
@@ -315,6 +318,8 @@ function EditorBody({ heading }: { heading: boolean }) {
           </div>
         </div>
         <Textarea aria-label="Description" value={draft.description} onChange={(e) => updateDraft({ description: e.target.value })} placeholder="Description (optional)" minRows={1} maxRows={4} className="mt-2.5 text-[13px]" />
+
+        <FolderSection />
 
         <Section title="Filter" className="mt-5">
           <Tabs value={tab} onValueChange={(v) => {

@@ -1,5 +1,8 @@
 import { defineConfig, devices } from '@playwright/test'
 
+// Some hosts cannot sandbox Chromium; SM_CHROMIUM_ARGS passes extra launch flags (unset in CI: stock behaviour).
+const smArgs = process.env.SM_CHROMIUM_ARGS?.split(/\s+/).filter(Boolean) ?? []
+
 // Each spec file gets its own demo server per project (e2e/server.ts, wired
 // through the baseURL fixture in e2e/fixtures.ts), so there is no webServer
 // here. E2E_OUTPUT_DIR keeps parallel checkouts' artefacts apart.
@@ -7,11 +10,18 @@ export default defineConfig({
   testDir: './e2e',
   outputDir: process.env.E2E_OUTPUT_DIR ?? 'test-results',
   fullyParallel: false,
+  // Fewer browsers where the host shares a limited number of slots (SM_GATE_SLOTS).
   workers: 1,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   // The demo server's timezone; "today" in the browser must agree with the server's.
-  use: { trace: 'retain-on-failure', timezoneId: 'Europe/Vilnius', locale: 'en-GB' },
+  use: {
+    trace: 'retain-on-failure',
+    timezoneId: 'Europe/Vilnius',
+    locale: 'en-GB',
+    launchOptions: { args: smArgs },
+    ...(smArgs.length ? { chromiumSandbox: false } : {}),
+  },
   projects: [
     { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } } },
     // iPhone 14 viewport, touch and user agent, rendered with Chromium.
