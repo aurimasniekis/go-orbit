@@ -374,7 +374,7 @@ func (s *Service) ResolveOAuthClient(ctx context.Context, clientID string) (*OAu
 	if err := checkMetadataURL(clientID); err != nil {
 		return nil, err
 	}
-	c, found, fetched, err := s.cachedMetadataClient(ctx, clientID)
+	c, _, _, err := s.cachedMetadataClient(ctx, clientID)
 	if err != nil || c != nil {
 		return c, err
 	}
@@ -403,7 +403,7 @@ func (s *Service) ResolveOAuthClient(ctx context.Context, clientID string) (*OAu
 	}()
 	// A fetch that finished between the first read and taking the lead has
 	// stored the document: look again before fetching a second time.
-	c, found, fetched, err = s.cachedMetadataClient(ctx, clientID)
+	c, found, fetched, err := s.cachedMetadataClient(ctx, clientID)
 	if err != nil || c != nil {
 		call.c, call.err = c, err
 		return c, err
@@ -545,7 +545,7 @@ func (s *Service) cimdRoom(ctx context.Context, q store.Execer, evict bool, clie
 	}
 	u, err := url.Parse(clientID)
 	if err != nil || u.Hostname() == "" {
-		return true, nil
+		return true, nil //nolint:nilerr // checkMetadataURL already vetted clientID; nothing to count per host
 	}
 	host := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.ToLower(u.Hostname()))
 	return s.unusedClientRoom(ctx, q, evict, OAuthKindCIMD, []string{"https://" + host + "/%", "https://" + host + ":%"}, cimdMaxUnusedPerHost, now)
