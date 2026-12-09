@@ -88,7 +88,7 @@ mcp:
   # Serve MCP over streamable HTTP at /api/v1/mcp.
   enabled: true
   oauth:
-    # Let MCP clients connect with OAuth 2.1 (authorization code with PKCE). Needs mcp.enabled and an https http.public_url (plain http only on a loopback address). API tokens keep working.
+    # Let MCP clients connect with OAuth 2.1 (authorization code with PKCE). Needs mcp.enabled and an https http.public_url with no path, query or fragment (plain http only on a loopback address). API tokens keep working.
     enabled: false
     # Permissions an OAuth app may be granted; the user picks among them on the consent page. users.manage, tokens.manage, audit.read and settings.write can never be granted to an app.
     scopes: [items.read, items.write, settings.read]

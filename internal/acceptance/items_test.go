@@ -99,7 +99,7 @@ func TestItemLifecycle(t *testing.T) {
 	}
 	// r0 is not "any": it is rejected, in either form, rather than skipping the check.
 	for _, v := range []string{"r0", `"r0"`} {
-		if r := c.Do(http.MethodPatch, "/items/"+it.ID, map[string]any{"title": "zero"}, "If-Match", v); r.Status != 400 && r.Status != 422 {
+		if r := c.Do(http.MethodPatch, "/items/"+it.ID, map[string]any{"title": "zero"}, "If-Match", v); r.Status != 422 || r.Code != "validation_failed" {
 			t.Fatalf("If-Match %s: %d %s", v, r.Status, r.Body)
 		}
 	}

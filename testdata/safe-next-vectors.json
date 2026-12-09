@@ -194,5 +194,81 @@
  {
   "next": "/apiary",
   "ok": true
+ },
+ {
+  "next": "/a%0ab",
+  "ok": false
+ },
+ {
+  "next": "/a%00",
+  "ok": false
+ },
+ {
+  "next": "/%7f",
+  "ok": false
+ },
+ {
+  "next": "/a%ff",
+  "ok": false
+ },
+ {
+  "next": "/a%c3",
+  "ok": false
+ },
+ {
+  "next": "/a<b",
+  "ok": false
+ },
+ {
+  "next": "/a>b",
+  "ok": false
+ },
+ {
+  "next": "/a\"b",
+  "ok": false
+ },
+ {
+  "next": "/a{b",
+  "ok": false
+ },
+ {
+  "next": "/a}b",
+  "ok": false
+ },
+ {
+  "next": "/a`b",
+  "ok": false
+ },
+ {
+  "next": "/a^b",
+  "ok": false
+ },
+ {
+  "next": "/x?a<b",
+  "ok": false
+ },
+ {
+  "next": "/x#a^b",
+  "ok": false
+ },
+ {
+  "next": "/x#%zz",
+  "ok": false
+ },
+ {
+  "next": "/x?%zz",
+  "ok": false
+ },
+ {
+  "next": "/x%",
+  "ok": false
+ },
+ {
+  "next": "/a%3Cb",
+  "ok": true
+ },
+ {
+  "next": "/a%e2%82%ac",
+  "ok": true
  }
 ]

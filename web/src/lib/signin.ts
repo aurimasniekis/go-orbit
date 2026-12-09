@@ -38,6 +38,9 @@ export function checkedNext(next: string | undefined | null): string | undefined
   if (!next || typeof next !== 'string') return undefined
   if (next.length > MAX_NEXT_LEN || !next.startsWith('/') || next.startsWith('//')) return undefined
   if ([...next].some((ch) => ch.charCodeAt(0) <= 0x20 || ch.charCodeAt(0) >= 0x7f || ch === '\\')) return undefined
+  // Characters the URL grammar excludes, and malformed percent escapes anywhere
+  // (path, query or fragment): refuse them the same way as the Go side.
+  if (/[<>"{}`^]/.test(next) || /%(?![0-9a-fA-F]{2})/.test(next)) return undefined
   let url: URL
   try {
     url = new URL(next, 'http://orbit.invalid')
@@ -58,6 +61,8 @@ export function checkedNext(next: string | undefined | null): string | undefined
         return undefined
       }
       if (d === '' || d === '.' || d === '..' || d.includes('/') || d.includes('\\')) return undefined
+      // A decoded control character (/a%0ab, /a%00, /%7f) is refused, as in Go.
+      if ([...d].some((ch) => ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f)) return undefined
       decoded.push(d)
     }
   }

@@ -42,7 +42,7 @@ func connectOAuth(t *testing.T, e *apptest.Env, scopes ...auth.Permission) oauth
 		t.Fatal(err)
 	}
 	id, err := a.CreateOAuthRequest(context.Background(), auth.OAuthRequestInput{ClientID: c.ClientID, RedirectURI: redirect, State: "s",
-		CodeChallenge: base64.RawURLEncoding.EncodeToString(sum[:]), RequestedScopes: requested, Scopes: offered})
+		CodeChallenge: base64.RawURLEncoding.EncodeToString(sum[:]), RequestedScopes: requested, Scopes: offered, Browser: "browser-nonce-0123456789"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func connectOAuth(t *testing.T, e *apptest.Env, scopes ...auth.Permission) oauth
 	for _, p := range auth.RolePermissions(u.Role) {
 		perms[p] = true
 	}
-	session := auth.WithPrincipal(context.Background(), &auth.Principal{Kind: auth.KindUser, UserID: u.ID, Username: u.Username, Role: u.Role,
+	session := auth.WithPrincipal(auth.WithOAuthBrowser(context.Background(), "browser-nonce-0123456789"), &auth.Principal{Kind: auth.KindUser, UserID: u.ID, Username: u.Username, Role: u.Role,
 		Perms: perms, AuthMethod: "password", SessionID: "ses_test", AuthAt: e.Clock.Now()})
 	d, err := a.ApproveOAuthRequest(session, id, scopes)
 	if err != nil {

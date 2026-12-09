@@ -146,7 +146,7 @@ type MCP struct {
 // such as ChatGPT can connect with a sign-in and a consent page instead of a
 // pasted API token. Orbit is both the authorization server and the resource.
 type OAuth struct {
-	Enabled                 bool          `yaml:"enabled" desc:"Let MCP clients connect with OAuth 2.1 (authorization code with PKCE). Needs mcp.enabled and an https http.public_url (plain http only on a loopback address). API tokens keep working."`
+	Enabled                 bool          `yaml:"enabled" desc:"Let MCP clients connect with OAuth 2.1 (authorization code with PKCE). Needs mcp.enabled and an https http.public_url with no path, query or fragment (plain http only on a loopback address). API tokens keep working."`
 	Scopes                  []string      `yaml:"scopes" desc:"Permissions an OAuth app may be granted; the user picks among them on the consent page. users.manage, tokens.manage, audit.read and settings.write can never be granted to an app."`
 	ClientMetadataDocuments bool          `yaml:"client_metadata_documents" desc:"Accept OAuth client ID metadata documents (an https client_id that Orbit fetches from public addresses). ChatGPT uses this."`
 	DynamicRegistration     bool          `yaml:"dynamic_registration" desc:"Accept dynamic client registration (POST /oauth/register) for public clients. Deprecated by the MCP specification but still needed by many clients."`
@@ -404,6 +404,9 @@ func (c *Config) validateOAuth() []error {
 		}
 		if !httpsOrLoopback(c.HTTP.PublicURL) {
 			add("mcp.oauth.enabled", "needs an https http.public_url (plain http is allowed only for localhost, 127.0.0.1 and [::1])")
+		} else if p, err := url.Parse(c.HTTP.PublicURL); err == nil && (strings.Trim(p.Path, "/") != "" || p.RawQuery != "" || p.ForceQuery || p.Fragment != "" || strings.Contains(c.HTTP.PublicURL, "#")) {
+			// RFC 8414 discovery inserts /.well-known/ before the issuer's path, so a path issuer can't be found.
+			add("mcp.oauth.enabled", "needs an http.public_url with no path, query or fragment (the OAuth issuer is the origin)")
 		}
 	}
 	if len(o.Scopes) == 0 || !containsString(o.Scopes, "items.read") {

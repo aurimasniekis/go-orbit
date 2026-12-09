@@ -95,7 +95,7 @@ func (h *Views) registerFolders(a *api.API) {
 	api.Register(a, api.Op{ID: "arrange-views", Method: http.MethodPut, Path: "/views/arrange", Summary: "Arrange folders and views",
 		Description: "Makes the listed folders and views the children of one folder (folder_id; omit it for the top level) in this order, " +
 			"positions 1..n for each kind, moving any that were elsewhere. This is how to move things between folders and reorder them in " +
-			"one call: it is atomic. Siblings you do not list follow the listed ones (n+1.. in their current order), so no two share a position. Your own views and folders move for everyone; views " +
+			"one call: it is atomic. Siblings you do not list follow the listed ones (listed first, then unlisted siblings by position and name), so no two share a position. Your own views and folders move for everyone; views " +
 			"shared with you are filed for you only. Built-in views cannot be listed. 422 folder_cycle / folder_too_deep as update_view_folder. " +
 			"Returns every view and folder, as list_views and list_view_folders.",
 		Tags: tags, Permission: auth.PermItemsWrite, MCP: api.MCPWrite},

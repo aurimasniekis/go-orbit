@@ -248,6 +248,8 @@ func FromError(err error) *Error {
 		return Errorf(http.StatusForbidden, "password_login_disabled", err.Error())
 	case errors.Is(err, auth.ErrReauthRequired):
 		return Errorf(http.StatusForbidden, "reauth_required", err.Error())
+	case errors.Is(err, auth.ErrOAuthRequestGone):
+		return Errorf(http.StatusGone, "oauth_request_gone", err.Error())
 	case errors.Is(err, auth.ErrLastAdmin), errors.Is(err, auth.ErrTOTPRequired), errors.Is(err, auth.ErrTOTPAlreadyEnabled),
 		errors.Is(err, auth.ErrOIDCLinkTaken):
 		return Conflict(err.Error())
@@ -375,7 +377,7 @@ func ParseETag(v string) (rev int64, anyRev bool, err error) {
 
 var errMalformedETag = errors.New(`malformed entity tag: expected r<revision> or "r<revision>" (for example r3), or *`)
 
-var errZeroRevision = errors.New(`invalid revision r0: revisions start at r1 (use * to skip the check)`)
+var errZeroRevision = errors.New(`invalid revision: a zero revision is not allowed, revisions start at r1 (use * to skip the check)`)
 
 // IfMatch is embedded in update and delete inputs.
 type IfMatch struct {
