@@ -84,6 +84,12 @@ func (s *Service) claim(ctx context.Context, idList []string) ([]Delivery, error
 	var out []Delivery
 	err := s.DB.Tx(ctx, func(tx *sql.Tx) error {
 		ms := domain.MS(now)
+		// Notifications about an item in the trash are never sent (restoring
+		// it does not bring them back).
+		if _, err := tx.ExecContext(ctx, `UPDATE notifications SET status = 'dead', last_error = 'the item is in the trash', dead_at = ?, updated_at = ?
+			WHERE status = 'pending' AND item_id IN (SELECT id FROM items WHERE trashed_at IS NOT NULL)`, ms, ms); err != nil {
+			return err
+		}
 		where, args, limit := claimable, []any{ms, ms}, claimBatch
 		if idList != nil {
 			where += ` AND id IN (` + store.Placeholders(len(idList)) + `)`

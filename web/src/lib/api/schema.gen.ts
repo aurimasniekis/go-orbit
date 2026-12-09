@@ -556,8 +556,8 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Delete an item
-         * @description Permanently deletes the item and its attachments. Prefer completing (status done) or archiving (status archived).
+         * Delete an item (move it to the trash)
+         * @description Moves the item to its owner's trash. It disappears from lists, search, views, counts, reminders and calendars, and people it was shared with lose access; restore-item brings it back as it was. Items in the trash are deleted for good, with their attachments, after trash.retention (30 days by default), or at once with delete-forever or empty-trash. An item already in the trash is 409 item_trashed. Prefer completing (status done) or archiving (status archived).
          */
         delete: operations["delete-item"];
         options?: never;
@@ -651,6 +651,26 @@ export interface paths {
          * @description Sets status back to open and clears completed_at; reminders that have not fired are re-armed (same as update-item with status open). An open or in-progress item is returned unchanged.
          */
         post: operations["reopen-item"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/items/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore an item from the trash
+         * @description Puts one of your trashed items back exactly as it was. Reminders whose time passed while it was in the trash are marked fired without a notification. An item that is not in the trash is 409 item_not_trashed.
+         */
+        post: operations["restore-item"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1586,6 +1606,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/trash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the items in your trash
+         * @description Your deleted items, most recently deleted first, with trashed_at and purge_at (when the item is deleted for good). Items in the trash appear nowhere else except get-item.
+         */
+        get: operations["list-trash"];
+        put?: never;
+        post?: never;
+        /**
+         * Empty your trash
+         * @description Permanently deletes every item in your trash, with their attachments. It cannot be undone.
+         */
+        delete: operations["empty-trash"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trash/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a trashed item for good
+         * @description Permanently deletes one of your trashed items and its attachments. It cannot be undone. An item that is not in the trash is 409 item_not_trashed: delete it (delete-item) first.
+         */
+        delete: operations["delete-forever"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/users": {
         parameters: {
             query?: never;
@@ -2163,7 +2227,7 @@ export interface components {
             handle: string;
             id: string;
             item_id: string;
-            /** @description The item's current title; null when the item was deleted. */
+            /** @description The item's current title; null when the item was deleted or is in the trash. */
             item_title: string | null;
             /** Format: date-time */
             last_attempt_at: string | null;
@@ -2223,7 +2287,7 @@ export interface components {
             handle: string;
             id: string;
             item_id: string;
-            /** @description The item's current title; null when the item was deleted. */
+            /** @description The item's current title; null when the item was deleted or is in the trash. */
             item_title: string | null;
             /** Format: date-time */
             last_attempt_at: string | null;
@@ -2314,6 +2378,13 @@ export interface components {
             /** @description The when result (null without a when expression or when it failed). */
             when: boolean | null;
             when_error?: components["schemas"]["ExprError"];
+        };
+        EmptyOutBody: {
+            /**
+             * Format: int64
+             * @description How many items were deleted for good.
+             */
+            deleted: number;
         };
         Error: {
             error: components["schemas"]["ErrorInfo"];
@@ -2468,6 +2539,11 @@ export interface components {
                 lng?: number;
                 name?: string;
             } | null;
+            /**
+             * Format: date-time
+             * @description When a trashed item is deleted for good (trash.retention after trashed_at).
+             */
+            purge_at?: string;
             /** @description The item's reminders, oldest first. */
             reminders: components["schemas"]["Reminder"][];
             /** Format: int64 */
@@ -2487,6 +2563,13 @@ export interface components {
             status: "open" | "in_progress" | "done" | "archived";
             tags: string[];
             title: string;
+            /**
+             * Format: date-time
+             * @description When the item was moved to the trash; null otherwise. Only the owner sees a trashed item (get-item, list-trash); restore-item puts it back.
+             */
+            trashed_at: string | null;
+            /** @description User who moved the item to the trash. */
+            trashed_by?: string;
             /**
              * Format: date-time
              * @description Null while the item waits in the Inbox.
@@ -5213,6 +5296,42 @@ export interface operations {
             };
         };
     };
+    "restore-item": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
+                "If-Match"?: string;
+            };
+            path: {
+                /** @description Item id (itm_…). */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Item"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     "snooze-item": {
         parameters: {
             query?: never;
@@ -7227,6 +7346,102 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "list-trash": {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's next_cursor. */
+                cursor?: string;
+                /** @description Maximum items to return. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageItem"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "empty-trash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmptyOutBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "delete-forever": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
+                "If-Match"?: string;
+            };
+            path: {
+                /** @description Item id (itm_…). */
                 id: string;
             };
             cookie?: never;

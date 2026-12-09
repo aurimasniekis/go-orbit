@@ -212,14 +212,34 @@ func Viewer(ctx context.Context) (userID string, all bool) {
 
 // VisibleItems returns a predicate over items aliased alias that keeps the
 // items the caller may see: their own, everything shared with the household,
-// and items that mention them (item_people).
+// and items that mention them (item_people). Items in the trash are never
+// visible, not even to the system principal: only the trash operations and
+// get-item (ReadableItems) reach them.
 func VisibleItems(ctx context.Context, alias string) (string, []any) {
+	uid, all := Viewer(ctx)
+	live := NotTrashed(alias)
+	if all {
+		return live, nil
+	}
+	return "(" + live + " AND (" + alias + ".owner_id = ? OR " + alias + ".visibility = 'household' OR " + MentionedSQL(alias+".id") + "))",
+		[]any{uid, uid}
+}
+
+// ReadableItems is VisibleItems plus the caller's own items in the trash
+// (get-item shows them with trashed_at so they can be restored). The
+// system principal reads every item.
+func ReadableItems(ctx context.Context, alias string) (string, []any) {
 	uid, all := Viewer(ctx)
 	if all {
 		return "1", nil
 	}
-	return "(" + alias + ".owner_id = ? OR " + alias + ".visibility = 'household' OR " + MentionedSQL(alias+".id") + ")", []any{uid, uid}
+	vis, args := VisibleItems(ctx, alias)
+	return "(" + vis + " OR (" + alias + ".trashed_at IS NOT NULL AND " + alias + ".owner_id = ?))", append(args, uid)
 }
+
+// NotTrashed is a predicate that keeps the items aliased alias that are not
+// in the trash.
+func NotTrashed(alias string) string { return alias + ".trashed_at IS NULL" }
 
 // MentionedSQL is a predicate, with one user id parameter, that is true when
 // the item whose id is the SQL expression itemID mentions that user.

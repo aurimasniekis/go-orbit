@@ -39,6 +39,13 @@ func (ItemCalendar) Schema(r huma.Registry) *huma.Schema {
 type CalendarHook interface {
 	ItemSaved(ctx context.Context, tx *sql.Tx, now time.Time, s Saved) error
 	ItemDeleted(ctx context.Context, tx *sql.Tx, now time.Time, itemID string) error
+	// ItemTrashed queues the removal of a trashed item's event and returns
+	// what ItemRestored needs to put it back ("" when it was on no
+	// calendar).
+	ItemTrashed(ctx context.Context, tx *sql.Tx, now time.Time, itemID string) (string, error)
+	// ItemRestored puts a restored item's event back on the calendar memo
+	// (ItemTrashed's result) names, when that calendar can still take it.
+	ItemRestored(ctx context.Context, tx *sql.Tx, now time.Time, s Saved, memo string) error
 	Links(ctx context.Context, q store.Execer, itemIDs []string) (map[string]*ItemCalendar, error)
 }
 

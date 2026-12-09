@@ -49,7 +49,7 @@ var (
 	EvCompleted = events.Register(events.Kind{Entity: "item", Action: "completed", Version: 1,
 		Trigger: "An item's status changes to done.", Example: ItemEvent{}})
 	EvDeleted = events.Register(events.Kind{Entity: "item", Action: "deleted", Version: 1,
-		Trigger: "An item is deleted (the payload is its last state).", Example: ItemEvent{}})
+		Trigger: "An item is deleted for good: from the trash (delete-forever, empty-trash) or by the purge trash.retention after it was trashed (the payload is its last state).", Example: ItemEvent{}})
 )
 
 // Limits.
@@ -73,6 +73,9 @@ type Service struct {
 	// Calendar, when set, keeps promoted items' calendar events in step
 	// (update and delete transactions) and fills the calendar field.
 	Calendar CalendarHook
+	// TrashRetention is how long a trashed item is kept before the purge
+	// deletes it for good (trash.retention; DefaultTrashRetention when 0).
+	TrashRetention time.Duration
 }
 
 // MentionHook reacts to the people an item mentions, inside the item's
@@ -144,16 +147,19 @@ func (s *Service) saved(ctx context.Context, tx *sql.Tx, id, owner string, creat
 func New(d domain.Deps) *Service { return &Service{Deps: d} }
 
 const cols = `i.id, i.owner_id, i.title, i.body_md, i.status, i.labels, i.tags, i.mentions, i.due_at, i.start_at, i.end_at, i.all_day,
-	i.place, i.source, i.source_meta, i.source_event_id, i.triaged_at, i.completed_at, i.visibility, i.sort_key, i.created_at, i.updated_at, i.revision`
+	i.place, i.source, i.source_meta, i.source_event_id, i.triaged_at, i.completed_at, i.visibility, i.sort_key, i.created_at, i.updated_at, i.revision,
+	i.trashed_at, i.trashed_by`
 
 func scanItem(sc store.Scanner, extra ...any) (Item, error) {
 	var it Item
 	var lab, tags, ments, meta string
 	var place, eventID sql.NullString
-	var due, start, end, triaged, completed sql.NullInt64
+	var due, start, end, triaged, completed, trashed sql.NullInt64
+	var trashedBy sql.NullString
 	var created, updated int64
 	dest := []any{&it.ID, &it.OwnerID, &it.Title, &it.BodyMD, &it.Status, &lab, &tags, &ments, &due, &start, &end, &it.AllDay,
-		&place, &it.Source, &meta, &eventID, &triaged, &completed, &it.Visibility, &it.SortKey, &created, &updated, &it.Revision}
+		&place, &it.Source, &meta, &eventID, &triaged, &completed, &it.Visibility, &it.SortKey, &created, &updated, &it.Revision,
+		&trashed, &trashedBy}
 	if err := sc.Scan(append(dest, extra...)...); err != nil {
 		return it, err
 	}
@@ -169,14 +175,34 @@ func scanItem(sc store.Scanner, extra ...any) (Item, error) {
 	it.SourceEventID = eventID.String
 	it.DueAt, it.StartAt, it.EndAt = domain.FromNullMS(due), domain.FromNullMS(start), domain.FromNullMS(end)
 	it.TriagedAt, it.CompletedAt = domain.FromNullMS(triaged), domain.FromNullMS(completed)
+	it.TrashedAt, it.TrashedBy = domain.FromNullMS(trashed), trashedBy.String
 	it.CreatedAt, it.UpdatedAt = domain.FromMS(created), domain.FromMS(updated)
 	it.Attachments, it.Reminders, it.Links = []attachments.Attachment{}, []reminders.Reminder{}, []links.ItemLink{}
 	return it, nil
 }
 
+// load reads an item the caller may change: visible and not in the trash.
+// The owner of a trashed item gets item_trashed (409) instead of not found.
 func (s *Service) load(ctx context.Context, q store.Execer, id string) (*Item, error) {
-	vis, args := domain.VisibleItems(ctx, "i")
-	it, err := scanItem(q.QueryRowContext(ctx, `SELECT `+cols+` FROM items i WHERE i.id = ? AND `+vis, append([]any{id}, args...)...))
+	it, err := s.loadReadable(ctx, q, id)
+	if err != nil {
+		return nil, err
+	}
+	if it.TrashedAt != nil {
+		return nil, ErrTrashed()
+	}
+	return it, nil
+}
+
+// loadReadable reads a visible item, or one of the caller's own trashed
+// items (domain.ReadableItems).
+func (s *Service) loadReadable(ctx context.Context, q store.Execer, id string, extra ...any) (*Item, error) {
+	vis, args := domain.ReadableItems(ctx, "i")
+	sel := cols
+	if len(extra) > 0 {
+		sel += ", i.trash_calendar"
+	}
+	it, err := scanItem(q.QueryRowContext(ctx, `SELECT `+sel+` FROM items i WHERE i.id = ? AND `+vis, append([]any{id}, args...)...), extra...)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, domain.NotFound("item")
 	}
@@ -186,9 +212,10 @@ func (s *Service) load(ctx context.Context, q store.Execer, id string) (*Item, e
 	return &it, nil
 }
 
-// Get returns one visible item with its attachments.
+// Get returns one visible item with its attachments. The owner also gets
+// their trashed items, with trashed_at and purge_at set.
 func (s *Service) Get(ctx context.Context, id string) (*Item, error) {
-	it, err := s.load(ctx, s.DB.R, id)
+	it, err := s.loadReadable(ctx, s.DB.R, id)
 	if err != nil {
 		return nil, err
 	}
@@ -222,6 +249,10 @@ func (s *Service) withAttachments(ctx context.Context, list []*Item) error {
 		return err
 	}
 	for _, it := range list {
+		if it.TrashedAt != nil {
+			t := it.TrashedAt.Add(s.trashRetention())
+			it.PurgeAt = &t
+		}
 		if a := m[it.ID]; a != nil {
 			it.Attachments = a
 		}
@@ -575,8 +606,8 @@ func (s *Service) Create(ctx context.Context, in CreateItemInput, o CreateOption
 	}
 	it, err := s.Get(ctx, id)
 	var nf domain.NotFoundError
-	if idem != nil && idem.Replayed && errors.As(err, &nf) {
-		return nil, domain.Conflict("the item created with this Idempotency-Key no longer exists; use a new key")
+	if idem != nil && idem.Replayed && (errors.As(err, &nf) || (err == nil && it.TrashedAt != nil)) {
+		return nil, domain.Conflict("the item created with this Idempotency-Key was deleted; use a new key")
 	}
 	return it, err
 }
@@ -922,41 +953,4 @@ func (s *Service) Triage(ctx context.Context, id string, rev int64) (*Item, erro
 		return nil, err
 	}
 	return s.Get(ctx, id)
-}
-
-// Delete removes an item; its attachments are marked deleted and purged.
-func (s *Service) Delete(ctx context.Context, id string, rev int64) error {
-	return s.Tx(ctx, func(tx *sql.Tx, now time.Time) error {
-		cur, err := s.load(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		if err := domain.CheckRevision(rev, cur.Revision); err != nil {
-			return err
-		}
-		if s.Mentions != nil {
-			if err := s.Mentions.ItemDeleted(ctx, tx, now, id); err != nil {
-				return err
-			}
-		}
-		if s.Calendar != nil {
-			if err := s.Calendar.ItemDeleted(ctx, tx, now, id); err != nil {
-				return err
-			}
-		}
-		if err := attachments.DeleteForItemTx(ctx, tx, s.Events, now, id); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM items WHERE id = ?`, id); err != nil {
-			return err
-		}
-		if err := domain.Audit(ctx, tx, now, "item.delete", "item", id, nil); err != nil {
-			return err
-		}
-		if err := changes.Record(ctx, tx, now, changes.Change{Kind: changes.KindItem, ID: id, Action: changes.Deleted, OwnerID: cur.OwnerID,
-			Household: cur.Visibility == "household"}); err != nil {
-			return err
-		}
-		return s.Events.Append(ctx, tx, now, EvDeleted, id, s.event(id, fieldsOf(cur), cur.Source))
-	})
 }
