@@ -3,18 +3,19 @@ import { useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { Store, useSelector } from '@tanstack/react-store'
 import { toast } from 'sonner'
 import { announce } from '@/lib/announce'
-import { API_PREFIX, ApiError, csrfToken, errorMessage } from '@/lib/api/client'
+import { ApiError, errorMessage } from '@/lib/api/client'
 import { qk } from '@/lib/api/queries'
 import type { Item, ItemStatus, PatchItemInput } from '@/lib/api/types'
-import { completeItem, deleteItem, etagFor, reopenItem, triageItem, updateItem } from './api'
+import { trashKeys } from '@/features/trash/keys'
+import { completeItem, deleteItem, etagFor, reopenItem, triageItem, untrashItem, updateItem } from './api'
 import { applyPatch, findCachedItem, patchItemInCaches, removeItemFromLists, restoreItem, snapshotItem, storeServerItem } from './cache'
 
-/** How long Undo is offered before a delete is sent. */
-export const DELETE_UNDO_MS = 5000
+/** How long the Undo toast stays after an item is moved to the trash. */
+export const DELETE_UNDO_MS = 8000
 
 /**
- * Items deleted in this tab whose DELETE has not been sent yet (the undo
- * window). Lists hide them even if a refetch brings them back meanwhile.
+ * Items being deleted in this tab whose DELETE has not finished yet. Lists
+ * hide them even if a refetch brings them back meanwhile.
  */
 export const pendingDeletes = new Store<ReadonlySet<string>>(new Set<string>())
 
@@ -31,35 +32,11 @@ function setPending(id: string, on: boolean) {
   })
 }
 
-interface PendingDelete {
-  timer: ReturnType<typeof setTimeout>
-  etag: string
-}
-const scheduled = new Map<string, PendingDelete>()
-
-/** flushPendingDeletes sends every delete still in its undo window (the page is going away). */
-export function flushPendingDeletes() {
-  for (const [id, p] of scheduled) {
-    clearTimeout(p.timer)
-    const headers: Record<string, string> = { 'If-Match': p.etag }
-    const csrf = csrfToken()
-    if (csrf) headers['X-CSRF-Token'] = csrf
-    void fetch(`${API_PREFIX}/items/${encodeURIComponent(id)}`, { method: 'DELETE', headers, credentials: 'same-origin', keepalive: true }).catch(() => {})
-  }
-  scheduled.clear()
-}
-
-let pagehideInstalled = false
-function installPagehide() {
-  if (pagehideInstalled || typeof window === 'undefined') return
-  window.addEventListener('pagehide', flushPendingDeletes)
-  pagehideInstalled = true
-}
-
 /** invalidateAfterWrite refreshes lists (membership may change) and view counts. */
 export function invalidateAfterWrite(qc: QueryClient) {
   void qc.invalidateQueries({ queryKey: qk.itemLists })
   void qc.invalidateQueries({ queryKey: qk.views })
+  void qc.invalidateQueries({ queryKey: trashKeys.all })
 }
 
 export function isConflict(e: unknown): e is ApiError {
@@ -82,14 +59,17 @@ export interface ItemActions {
   triage: (item: Item) => Promise<void>
   untriage: (item: Item) => Promise<void>
   update: (item: Item, patch: PatchItemInput) => Promise<void>
+  /** remove moves the item to the trash and offers Undo (restore). */
   remove: (item: Item, opts?: { onRemoved?: () => void }) => void
+  /** restore takes an item out of the trash. */
+  restore: (item: Item, opts?: { quiet?: boolean }) => Promise<Item | undefined>
 }
 
 /**
  * createItemActions builds the item quick actions on a query client: each
  * applies its change to every cache at once, sends the request, stores the
- * server's copy, and on failure rolls only that item back. Complete and
- * delete offer Undo; delete waits out the undo window before it is sent.
+ * server's copy, and on failure rolls only that item back. Complete offers
+ * Undo; delete moves the item to the trash at once and its Undo restores it.
  */
 export function createItemActions(qc: QueryClient, opts: { undoMs?: number } = {}): ItemActions {
   const undoMs = opts.undoMs ?? DELETE_UNDO_MS
@@ -177,22 +157,41 @@ export function createItemActions(qc: QueryClient, opts: { undoMs?: number } = {
     )
   }
 
+  async function restore(item: Item, o: { quiet?: boolean } = {}): Promise<Item | undefined> {
+    try {
+      const res = await untrashItem(item.id)
+      storeServerItem(qc, res)
+      if (!o.quiet) announce(`Restored “${res.title}”`, 'success')
+      return res
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 409) announce('This item is not in the trash any more.', 'info')
+      else if (e instanceof ApiError && e.status === 404) announce('This item can no longer be restored.', 'error')
+      else announce(errorMessage(e), 'error')
+      return undefined
+    } finally {
+      invalidateAfterWrite(qc)
+      void qc.invalidateQueries({ queryKey: qk.item(item.id), exact: true })
+    }
+  }
+
   function remove(item: Item, o: { onRemoved?: () => void } = {}) {
-    installPagehide()
     const cur = latest(item)
     const snap = snapshotItem(qc, item.id)
     setPending(item.id, true)
     removeItemFromLists(qc, item.id)
     o.onRemoved?.()
-    const etag = etagFor(cur.revision)
-
-    const commit = async () => {
-      scheduled.delete(item.id)
+    void (async () => {
       try {
-        await deleteItem(item.id, etag)
+        await deleteItem(item.id, etagFor(cur.revision))
         qc.removeQueries({ queryKey: qk.item(item.id), exact: true })
+        toast('Moved to trash', {
+          description: cur.title,
+          duration: undoMs,
+          action: { label: 'Undo', onClick: () => void restore(cur, { quiet: true }) },
+        })
       } catch (e) {
-        if (!(e instanceof ApiError && e.status === 404)) {
+        // Already gone or already in the trash (deleted elsewhere): nothing to undo here.
+        if (!(e instanceof ApiError && (e.status === 404 || e.status === 409))) {
           restoreItem(qc, snap)
           if (isConflict(e)) announce(`“${cur.title}” changed elsewhere, so it was not deleted.`, 'info')
           else announce(errorMessage(e), 'error')
@@ -201,24 +200,7 @@ export function createItemActions(qc: QueryClient, opts: { undoMs?: number } = {
         setPending(item.id, false)
         invalidateAfterWrite(qc)
       }
-    }
-    const timer = setTimeout(() => void commit(), undoMs)
-    scheduled.set(item.id, { timer, etag })
-    toast('Deleted', {
-      description: cur.title,
-      duration: undoMs,
-      action: {
-        label: 'Undo',
-        onClick: () => {
-          const p = scheduled.get(item.id)
-          if (!p) return
-          clearTimeout(p.timer)
-          scheduled.delete(item.id)
-          restoreItem(qc, snap)
-          setPending(item.id, false)
-        },
-      },
-    })
+    })()
   }
 
   return {
@@ -229,6 +211,7 @@ export function createItemActions(qc: QueryClient, opts: { undoMs?: number } = {
     untriage,
     update,
     remove,
+    restore,
   }
 }
 

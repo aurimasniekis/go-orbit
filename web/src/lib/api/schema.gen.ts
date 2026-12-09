@@ -668,7 +668,7 @@ export interface paths {
         put?: never;
         /**
          * Restore an item from the trash
-         * @description Puts one of your trashed items back exactly as it was. Reminders whose time passed while it was in the trash are marked fired without a notification. An item that is not in the trash is 409 item_not_trashed.
+         * @description Puts a trashed item back exactly as it was. Its owner and whoever deleted it can restore it. Reminders whose time passed while it was in the trash are marked fired without a notification. An item that is not in the trash is 409 item_not_trashed.
          */
         post: operations["restore-item"];
         delete?: never;
@@ -1615,7 +1615,7 @@ export interface paths {
         };
         /**
          * List the items in your trash
-         * @description Your deleted items, most recently deleted first, with trashed_at and purge_at (when the item is deleted for good). Items in the trash appear nowhere else except get-item.
+         * @description The trashed items you own or deleted yourself, most recently deleted first, with trashed_at and purge_at (when the item is deleted for good). Items in the trash appear nowhere else except get-item.
          */
         get: operations["list-trash"];
         put?: never;
@@ -1642,7 +1642,7 @@ export interface paths {
         post?: never;
         /**
          * Delete a trashed item for good
-         * @description Permanently deletes one of your trashed items and its attachments. It cannot be undone. An item that is not in the trash is 409 item_not_trashed: delete it (delete-item) first.
+         * @description Permanently deletes one of your own trashed items and its attachments. Only the owner can, not whoever deleted it. It cannot be undone. An item that is not in the trash is 409 item_not_trashed: delete it (delete-item) first.
          */
         delete: operations["delete-forever"];
         options?: never;
@@ -2565,7 +2565,7 @@ export interface components {
             title: string;
             /**
              * Format: date-time
-             * @description When the item was moved to the trash; null otherwise. Only the owner sees a trashed item (get-item, list-trash); restore-item puts it back.
+             * @description When the item was moved to the trash; null otherwise. Only its owner and whoever deleted it see a trashed item (get-item, list-trash); restore-item puts it back.
              */
             trashed_at: string | null;
             /** @description User who moved the item to the trash. */
