@@ -103,7 +103,9 @@ func (h *Views) Register(a *api.API) {
 	}
 	api.Register(a, api.Op{ID: "order-views", Method: http.MethodPut, Path: "/views/order", Summary: "Reorder your views",
 		Description: "Places the listed custom views in this order (positions 1..n). Your own views move for everyone who sees them; views " +
-			"shared with you move for you only. Built-in views always come first and cannot be listed. Returns every view, as list-views.",
+			"shared with you move for you only. Views inside a folder shared with you keep their owner's order: they are skipped without an error " +
+			"(arrange-views refuses them with 422 folder_not_yours, because it names a target). Built-in views always come first and cannot be listed. " +
+			"Returns every view, as list-views.",
 		Tags: tags, Permission: auth.PermItemsWrite, MCP: api.MCPWrite},
 		func(ctx context.Context, in *orderIn) (*itemsBody[views.View], error) {
 			return wrap(h.Svc.Order(ctx, in.Body.IDs))

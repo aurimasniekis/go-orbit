@@ -1796,7 +1796,7 @@ export interface paths {
         get?: never;
         /**
          * Reorder your views
-         * @description Places the listed custom views in this order (positions 1..n). Your own views move for everyone who sees them; views shared with you move for you only. Built-in views always come first and cannot be listed. Returns every view, as list-views.
+         * @description Places the listed custom views in this order (positions 1..n). Your own views move for everyone who sees them; views shared with you move for you only. Views inside a folder shared with you keep their owner's order: they are skipped without an error (arrange-views refuses them with 422 folder_not_yours, because it names a target). Built-in views always come first and cannot be listed. Returns every view, as list-views.
          */
         put: operations["order-views"];
         post?: never;
