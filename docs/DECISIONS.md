@@ -122,7 +122,7 @@ they left unticked (`oauth_consents.declined`), so a later request pre-selects r
 requested ones that were never declined. (6) Failed client authentications are counted per (client, address) at 10 a
 minute, apart from the per-address request limit; successes cost nothing. (7) The caps on unconnected dynamic and
 metadata document clients evict the oldest one older than 15 minutes instead of refusing, count and insert in one
-transaction, and metadata document clients are also capped per host (5). A metadata refresh that changes redirect URIs
+transaction, and metadata document clients are also capped per host (5, keyed on the exact host name: subdomains count separately and the overall cap bounds them). A metadata refresh that changes redirect URIs
 drops undecided requests, as changing a static client does, and both write the same `oauth.client.update` audit
 detail. (8) The binding cookie of a request is cleared when it is decided.
 **Why.** Each closes a way for an app or a stranger to widen what a token reaches, to starve legitimate clients of

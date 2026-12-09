@@ -206,3 +206,39 @@ func TestOAuthStepUpPreselection(t *testing.T) {
 		t.Fatalf("after a narrow request: preselected %v, want %v", r.Preselected, want)
 	}
 }
+
+// The connected-apps list shows what the user's current role allows, not what
+// the grant once held.
+func TestOAuthGrantListingNarrowsByRole(t *testing.T) {
+	e := newOAuthEnv(t)
+	ctx := context.Background()
+	e.user("other-admin", RoleAdmin)
+	e.connect(e.admin, PermItemsRead, PermItemsWrite, PermAutomate)
+	member := RoleMember
+	if _, err := e.s.UpdateUser(e.sys, e.admin.ID, UpdateUserInput{Role: &member}); err != nil {
+		t.Fatal(err)
+	}
+	gs, err := e.s.ListOAuthGrants(ctx, e.admin.ID)
+	if err != nil || len(gs) != 1 || slices.Contains(gs[0].Scopes, PermAutomate) || !slices.Contains(gs[0].Scopes, PermItemsWrite) {
+		t.Fatalf("listing after demotion %+v %v", gs, err)
+	}
+}
+
+// The client list marks clients with an open consent request, which the UI's
+// "Delete unused" and server eviction both spare.
+func TestListOAuthClientsMarksPendingRequest(t *testing.T) {
+	e := newOAuthEnv(t)
+	waiting, idle := e.client(), e.client("https://other.example.com/cb")
+	e.request(waiting, "items.read", strings.Repeat("a", 43))
+	cs, err := e.s.ListOAuthClients(e.session(e.admin))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, c := range cs {
+		got[c.ID] = c.HasPendingRequest
+	}
+	if !got[waiting.ID] || got[idle.ID] {
+		t.Fatalf("pending flags %v (waiting %s, idle %s)", got, waiting.ID, idle.ID)
+	}
+}

@@ -466,8 +466,8 @@ type OAuthGrant struct {
 // user's when userID is "".
 func (s *Service) ListOAuthGrants(ctx context.Context, userID string) ([]OAuthGrant, error) {
 	q := `SELECT g.id, g.user_id, g.client_ref, c.client_id, c.client_name, c.kind, g.grants, g.resource, g.created_at, g.last_used_at, g.expires_at,
-		c.scopes
-		FROM oauth_grants g JOIN oauth_clients c ON c.id = g.client_ref
+		c.scopes, u.role
+		FROM oauth_grants g JOIN oauth_clients c ON c.id = g.client_ref JOIN users u ON u.id = g.user_id
 		WHERE g.revoked_at IS NULL AND (g.expires_at IS NULL OR g.expires_at > ?)`
 	args := []any{ms(s.now())}
 	if userID != "" {
@@ -481,19 +481,18 @@ func (s *Service) ListOAuthGrants(ctx context.Context, userID string) ([]OAuthGr
 		var created int64
 		var used, exp sql.NullInt64
 		var own sql.NullString
-		if err := r.Scan(&g.ID, &g.UserID, &g.ClientRef, &g.ClientID, &g.ClientName, &g.ClientKind, &grants, &g.Resource, &created, &used, &exp, &own); err != nil {
+		var role string
+		if err := r.Scan(&g.ID, &g.UserID, &g.ClientRef, &g.ClientID, &g.ClientName, &g.ClientKind, &grants, &g.Resource, &created, &used, &exp, &own, &role); err != nil {
 			return g, err
 		}
-		// Not more than the client may hold now (its own scopes may have been narrowed).
+		// Not more than the user's role, the allowlist and the client may hold now.
 		var clientOwn []Permission
 		if own.Valid {
 			clientOwn = permsFromJSON(own.String)
 		}
-		g.Scopes = []Permission{}
-		for _, p := range intersect(permsFromJSON(grants), s.clientScopes(&OAuthClient{Scopes: clientOwn})) {
-			if OAuthGrantable(p) {
-				g.Scopes = append(g.Scopes, p)
-			}
+		g.Scopes = s.liveScopes(permsFromJSON(grants), RolePermissions(Role(role)), clientOwn)
+		if g.Scopes == nil {
+			g.Scopes = []Permission{}
 		}
 		g.CreatedAt, g.LastUsedAt, g.ExpiresAt = time.UnixMilli(created).UTC(), fromMS(used), fromMS(exp)
 		return g, nil

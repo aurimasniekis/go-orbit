@@ -155,7 +155,7 @@ With `mcp.oauth.enabled`, apps such as ChatGPT connect with OAuth 2.1 instead of
 - **Clients.** A client is public (PKCE with S256 is required) or, for static clients only, confidential with a
   generated secret. Dynamic registration and metadata documents create unverified clients; consent shows that and
   the document's host, because name and home page are the app's own claims. Static clients are shown as verified. Metadata documents are fetched through the outbound policy below
-  (public addresses only), at most 500 unconnected clients (5 per host) are kept, and a `client_id` URL with dot
+  (public addresses only), at most 500 unconnected clients (5 per exact host name; subdomains count separately) are kept, and a `client_id` URL with dot
   segments, including percent-encoded ones, is refused.
 - **Limits.** Authorization, token and revocation requests are limited per client address; failed client
   authentications are limited per client and address (10 a minute), which also locks that client out from that address

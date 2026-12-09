@@ -163,7 +163,7 @@ Whatever the kind, nobody gets access without consent: a client grants nothing b
   Orbit makes room by removing the oldest of them that is more than 15 minutes old; if every one is younger, the
   registration is refused with `429` until some age or an administrator deletes them. Clients nobody uses are removed
   after `mcp.oauth.unused_client_ttl` anyway. Metadata document clients have the same cap, and at most 5 unconnected
-  ones per host.
+  ones per host (the exact host name: subdomains count separately).
 - With `mcp.oauth.redirect_hosts` set, every redirect URI's host must be listed, **including loopback**: a local app
   that redirects to `http://127.0.0.1:…` or `http://localhost:…` needs `localhost` or `127.0.0.1` in the list.
   Loopback redirects may use any port.

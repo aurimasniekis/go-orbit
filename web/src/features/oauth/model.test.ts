@@ -31,6 +31,10 @@ describe('unusedClients', () => {
     expect(unusedClients(clients, [{ client_ref: 'ocl_4' }]).map((c) => c.id)).toEqual(['ocl_1', 'ocl_2'])
     expect(unusedClients(clients, [])).toHaveLength(3)
   })
+  it('spares clients with a pending consent request', () => {
+    const clients = [client('ocl_1', 'dcr'), { ...client('ocl_2', 'cimd'), has_pending_request: true }]
+    expect(unusedClients(clients, []).map((c) => c.id)).toEqual(['ocl_1'])
+  })
 })
 
 describe('labels', () => {
