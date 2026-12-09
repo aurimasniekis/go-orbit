@@ -91,6 +91,21 @@ long-lived tokens that escape OAuth revocation. The tables (`oauth_clients`, `oa
 **Rejected.** JWT access tokens; skipping consent for a known client; letting an app hold `tokens.manage`; leaving
 the audience check to each caller of the token lookup.
 
+### Static OAuth clients are managed by administrators
+**Decision.** An administrator (`users.manage`) creates, reads, changes, rotates and deletes static OAuth clients
+through `/api/v1/oauth/clients` or `orbit admin oauth-client`; create, change and rotate need a recent sign-in. A
+static client has a name, exact redirect URIs (the same rules as every client, including `mcp.oauth.redirect_hosts`),
+its own scopes (a subset of `mcp.oauth.scopes` that includes `items.read`; narrowing them applies to existing
+connections at their next call) and is public or confidential, fixed at creation. Orbit generates a confidential
+client's secret (`orb_cs_` and 32 random bytes), returns it only from create and rotate, and stores its hash and last
+four characters. These operations are not MCP tools. Ids (`ocl_`) are stable, so a Terraform resource can manage
+them.
+**Why.** An operator can pre-register a known app, with fewer permissions than the allowlist, without opening
+dynamic registration; a secret chosen by a person or kept in Terraform configuration would be weaker and leak more
+easily than one Orbit generates and shows once.
+**Rejected.** Accepting a client secret from the caller; exposing client management to MCP, where a secret would enter
+an assistant's context; changing a client between public and confidential in place.
+
 ### Idempotency keys on creates
 **Decision.** `create-item` and `capture-item` accept an `Idempotency-Key`. The same key from the same principal
 within 24 hours returns the original item; a different request with that key is a conflict.

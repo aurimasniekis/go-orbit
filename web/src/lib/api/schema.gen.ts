@@ -886,7 +886,11 @@ export interface paths {
          */
         get: operations["list-oauth-clients"];
         put?: never;
-        post?: never;
+        /**
+         * Create a static OAuth client
+         * @description Registers an app an administrator trusts (shown as verified on the consent page). For a confidential client the server generates the client secret and returns it only now; it is stored as a hash. Users still consent to every connection.
+         */
+        post: operations["create-oauth-client"];
         delete?: never;
         options?: never;
         head?: never;
@@ -900,7 +904,11 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /**
+         * Get an OAuth client
+         * @description Any kind of client, by its ocl_ id. Secrets are never returned.
+         */
+        get: operations["get-oauth-client"];
         put?: never;
         post?: never;
         /**
@@ -908,6 +916,30 @@ export interface paths {
          * @description Removes the client with every connection, token and pending request it has.
          */
         delete: operations["delete-oauth-client"];
+        options?: never;
+        head?: never;
+        /**
+         * Update a static OAuth client
+         * @description Changes a static client's name, home page, redirect URIs or scopes; omitted fields stay. Whether it is confidential cannot change (create a new client instead). Changing redirect URIs or scopes drops the client's pending authorization requests. Dynamic and metadata document clients cannot be changed.
+         */
+        patch: operations["update-oauth-client"];
+        trace?: never;
+    };
+    "/oauth/clients/{id}/rotate-secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rotate a static client's secret
+         * @description Generates a new secret for a confidential static client and returns it only now; the old one stops working at once. Existing connections keep working. If-Match is optional.
+         */
+        post: operations["rotate-oauth-client-secret"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -1963,6 +1995,21 @@ export interface components {
             role: "admin" | "member";
             username: string;
         };
+        CreateInBody2: {
+            /** @description Shown to users on the consent page. */
+            client_name: string;
+            /** @description The app's home page; shown as a host, never fetched. */
+            client_uri?: string;
+            /** @description Matched exactly. https, or http on localhost, 127.0.0.1 or [::1] (any port); hosts must pass mcp.oauth.redirect_hosts. */
+            redirect_uris: string[];
+            /** @description Permissions the client may be granted, within mcp.oauth.scopes; must include items.read. Default: every permission in mcp.oauth.scopes. */
+            scopes?: string[];
+            /**
+             * @description none (default) makes a public client; client_secret_basic or client_secret_post a confidential one, whose secret Orbit generates. Cannot be changed later.
+             * @enum {string}
+             */
+            token_endpoint_auth_method?: "none" | "client_secret_basic" | "client_secret_post";
+        };
         CreateItemInput: {
             /** @description Dates without a time of day. */
             all_day?: boolean;
@@ -2580,6 +2627,39 @@ export interface components {
             redirect_uris: string[];
             /** Format: int64 */
             revision: number;
+            /** @description Static clients: the permissions this client may be granted (within mcp.oauth.scopes). Dynamic and metadata document clients may ask for any permission in mcp.oauth.scopes. */
+            scopes?: string[];
+            /** @description Confidential static clients: the last four characters of the current secret, to tell secrets apart. */
+            secret_last4?: string;
+            /** Format: date-time */
+            secret_rotated_at?: string;
+            /** @enum {string} */
+            token_endpoint_auth_method: "none" | "client_secret_basic" | "client_secret_post";
+            /** Format: date-time */
+            updated_at: string;
+        };
+        OAuthClientCreated: {
+            client_id: string;
+            client_name: string;
+            /** @description Confidential clients: the client secret (orb_cs_…). Shown only now; Orbit keeps a hash. */
+            client_secret?: string;
+            client_uri?: string;
+            /** Format: date-time */
+            created_at: string;
+            created_by?: string;
+            grant_types: string[];
+            id: string;
+            /** @enum {string} */
+            kind: "dcr" | "cimd" | "static";
+            /** Format: date-time */
+            last_used_at?: string;
+            redirect_uris: string[];
+            /** Format: int64 */
+            revision: number;
+            /** @description Static clients: the permissions this client may be granted (within mcp.oauth.scopes). Dynamic and metadata document clients may ask for any permission in mcp.oauth.scopes. */
+            scopes?: string[];
+            /** @description Confidential static clients: the last four characters of the current secret, to tell secrets apart. */
+            secret_last4?: string;
             /** Format: date-time */
             secret_rotated_at?: string;
             /** @enum {string} */
@@ -3408,6 +3488,15 @@ export interface components {
             password?: string;
             /** @enum {string} */
             role?: "admin" | "member";
+        };
+        UpdateInBody1: {
+            client_name?: string;
+            /** @description An empty string removes it. */
+            client_uri?: string;
+            /** @description Replaces the list. */
+            redirect_uris?: string[];
+            /** @description Replaces the list; must include items.read. Narrowing applies to existing connections at their next call. */
+            scopes?: string[];
         };
         User: {
             /** Format: date-time */
@@ -5467,6 +5556,72 @@ export interface operations {
             };
         };
     };
+    "create-oauth-client": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateInBody2"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthClientCreated"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "get-oauth-client": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthClient"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     "delete-oauth-client": {
         parameters: {
             query?: never;
@@ -5484,6 +5639,80 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "update-oauth-client": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
+                "If-Match"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateInBody1"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthClient"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "rotate-oauth-client-secret": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
+                "If-Match"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthClientCreated"];
+                };
             };
             /** @description Error */
             default: {

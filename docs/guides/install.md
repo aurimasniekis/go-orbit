@@ -53,6 +53,8 @@ Related commands:
 orbit admin set-password --username you                          # reset a password; ends that user's sessions
 orbit admin token create --username you --name ci --grants items.read --expires 90d
 orbit admin token create --username you --name terraform --root  # every administrative permission
+orbit admin oauth-client create --name "My assistant" --redirect-uri https://app.example.com/callback --confidential
+orbit admin oauth-client list                                    # also update, rotate-secret and delete; see --help
 ```
 
 ## 4. Run

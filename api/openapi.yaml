@@ -493,6 +493,42 @@ components:
         - username
         - role
       type: object
+    CreateInBody2:
+      additionalProperties: false
+      properties:
+        client_name:
+          description: Shown to users on the consent page.
+          maxLength: 100
+          minLength: 1
+          type: string
+        client_uri:
+          description: The app's home page; shown as a host, never fetched.
+          maxLength: 2048
+          type: string
+        redirect_uris:
+          description: Matched exactly. https, or http on localhost, 127.0.0.1 or [::1] (any port); hosts must pass mcp.oauth.redirect_hosts.
+          items:
+            type: string
+          maxItems: 10
+          minItems: 1
+          type: array
+        scopes:
+          description: "Permissions the client may be granted, within mcp.oauth.scopes; must include items.read. Default: every permission in mcp.oauth.scopes."
+          items:
+            type: string
+          maxItems: 16
+          type: array
+        token_endpoint_auth_method:
+          description: none (default) makes a public client; client_secret_basic or client_secret_post a confidential one, whose secret Orbit generates. Cannot be changed later.
+          enum:
+            - none
+            - client_secret_basic
+            - client_secret_post
+          type: string
+      required:
+        - client_name
+        - redirect_uris
+      type: object
     CreateItemInput:
       additionalProperties: false
       properties:
@@ -1908,6 +1944,85 @@ components:
         revision:
           format: int64
           type: integer
+        scopes:
+          description: "Static clients: the permissions this client may be granted (within mcp.oauth.scopes). Dynamic and metadata document clients may ask for any permission in mcp.oauth.scopes."
+          items:
+            type: string
+          type: array
+        secret_last4:
+          description: "Confidential static clients: the last four characters of the current secret, to tell secrets apart."
+          type: string
+        secret_rotated_at:
+          format: date-time
+          type: string
+        token_endpoint_auth_method:
+          enum:
+            - none
+            - client_secret_basic
+            - client_secret_post
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+      required:
+        - id
+        - client_id
+        - kind
+        - client_name
+        - redirect_uris
+        - grant_types
+        - token_endpoint_auth_method
+        - created_at
+        - updated_at
+        - revision
+      type: object
+    OAuthClientCreated:
+      additionalProperties: false
+      properties:
+        client_id:
+          type: string
+        client_name:
+          type: string
+        client_secret:
+          description: "Confidential clients: the client secret (orb_cs_…). Shown only now; Orbit keeps a hash."
+          type: string
+        client_uri:
+          type: string
+        created_at:
+          format: date-time
+          type: string
+        created_by:
+          type: string
+        grant_types:
+          items:
+            type: string
+          type: array
+        id:
+          type: string
+        kind:
+          enum:
+            - dcr
+            - cimd
+            - static
+          type: string
+        last_used_at:
+          format: date-time
+          type: string
+        redirect_uris:
+          items:
+            type: string
+          type: array
+        revision:
+          format: int64
+          type: integer
+        scopes:
+          description: "Static clients: the permissions this client may be granted (within mcp.oauth.scopes). Dynamic and metadata document clients may ask for any permission in mcp.oauth.scopes."
+          items:
+            type: string
+          type: array
+        secret_last4:
+          description: "Confidential static clients: the last four characters of the current secret, to tell secrets apart."
+          type: string
         secret_rotated_at:
           format: date-time
           type: string
@@ -3673,6 +3788,32 @@ components:
             - admin
             - member
           type: string
+      type: object
+    UpdateInBody1:
+      additionalProperties: false
+      properties:
+        client_name:
+          maxLength: 100
+          minLength: 1
+          type: string
+        client_uri:
+          description: An empty string removes it.
+          maxLength: 2048
+          type: string
+        redirect_uris:
+          description: Replaces the list.
+          items:
+            type: string
+          maxItems: 10
+          minItems: 1
+          type: array
+        scopes:
+          description: Replaces the list; must include items.read. Narrowing applies to existing connections at their next call.
+          items:
+            type: string
+          maxItems: 16
+          minItems: 1
+          type: array
       type: object
     User:
       additionalProperties: false
@@ -5975,6 +6116,37 @@ paths:
       tags:
         - OAuth
       x-permission: users.manage
+    post:
+      description: Registers an app an administrator trusts (shown as verified on the consent page). For a confidential client the server generates the client secret and returns it only now; it is stored as a hash. Users still consent to every connection.
+      operationId: create-oauth-client
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateInBody2"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthClientCreated"
+          description: Created
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: Create a static OAuth client
+      tags:
+        - OAuth
+      x-permission: users.manage
+      x-reauth: true
   /oauth/clients/{id}:
     delete:
       description: Removes the client with every connection, token and pending request it has.
@@ -5999,6 +6171,120 @@ paths:
       tags:
         - OAuth
       x-permission: users.manage
+    get:
+      description: Any kind of client, by its ocl_ id. Secrets are never returned.
+      operationId: get-oauth-client
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            maxLength: 64
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthClient"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: Get an OAuth client
+      tags:
+        - OAuth
+      x-permission: users.manage
+    patch:
+      description: Changes a static client's name, home page, redirect URIs or scopes; omitted fields stay. Whether it is confidential cannot change (create a new client instead). Changing redirect URIs or scopes drops the client's pending authorization requests. Dynamic and metadata document clients cannot be changed.
+      operationId: update-oauth-client
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            maxLength: 64
+            type: string
+        - description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
+          in: header
+          name: If-Match
+          schema:
+            description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateInBody1"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthClient"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: Update a static OAuth client
+      tags:
+        - OAuth
+      x-permission: users.manage
+      x-reauth: true
+  /oauth/clients/{id}/rotate-secret:
+    post:
+      description: Generates a new secret for a confidential static client and returns it only now; the old one stops working at once. Existing connections keep working. If-Match is optional.
+      operationId: rotate-oauth-client-secret
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            maxLength: 64
+            type: string
+        - description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
+          in: header
+          name: If-Match
+          schema:
+            description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthClientCreated"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: Rotate a static client's secret
+      tags:
+        - OAuth
+      x-permission: users.manage
+      x-reauth: true
   /oauth/grants:
     get:
       description: Your active OAuth connections (grants), newest first.

@@ -55,7 +55,7 @@ func (s *Service) CreateOAuthRequest(ctx context.Context, in OAuthRequestInput) 
 	if in.Resource != "" && in.Resource != res {
 		return "", oauthErr(OAuthInvalidTarget, "resource must be "+res)
 	}
-	allow := s.OAuthScopes()
+	allow := s.clientScopes(c)
 	if len(in.Scopes) == 0 {
 		return "", oauthErr(OAuthInvalidScope, "no permission to grant")
 	}
@@ -254,8 +254,12 @@ func (s *Service) ApproveOAuthRequest(ctx context.Context, id string, scopes []P
 		if err != nil || u.Disabled {
 			return ForbiddenError{"your account cannot connect apps"}
 		}
+		c, err := s.oauthClient(ctx, tx, `id = ?`, r.clientRef)
+		if err != nil {
+			return err
+		}
 		offered, role := permsFromJSON(r.scopes), RolePermissions(u.Role)
-		allow := s.OAuthScopes()
+		allow := s.clientScopes(c)
 		var granted []Permission
 		for _, sc := range scopes {
 			switch {
@@ -271,10 +275,6 @@ func (s *Service) ApproveOAuthRequest(ctx context.Context, id string, scopes []P
 			return ValidationError{"scopes", "items.read is required to connect an app"}
 		}
 		slices.Sort(granted)
-		c, err := s.oauthClient(ctx, tx, `id = ?`, r.clientRef)
-		if err != nil {
-			return err
-		}
 		d.ClientID, d.RedirectURI, d.State = c.ClientID, r.redirectURI, r.state
 		res, err := tx.ExecContext(ctx, `UPDATE oauth_requests SET decided_at = ? WHERE id_hash = ? AND decided_at IS NULL`, ms(now), idHash)
 		if err != nil {
