@@ -86,6 +86,8 @@ async function checkPage(page: Page) {
 }
 
 test('each template creates a view and its layout renders', async ({ page }) => {
+  // Five templates, seven axe scans and a screenshot each: about 30 s of real work, the default timeout.
+  test.slow()
   const a = await api(page)
   const phone = isPhone(page)
 
