@@ -147,6 +147,43 @@ components:
         - item_id
         - message
       type: object
+    ArrangeInBody:
+      additionalProperties: false
+      properties:
+        folder_id:
+          description: The folder that gets the listed folders and views (vfd_…); omitted or "" is the top level.
+          maxLength: 64
+          type: string
+        folders:
+          description: Folder ids in the order you want them; they get positions 1..n.
+          items:
+            type: string
+          maxItems: 200
+          type: array
+        views:
+          description: Custom view ids (or slugs) in the order you want them; they get positions 1..n.
+          items:
+            type: string
+          maxItems: 200
+          type: array
+      type: object
+    Arranged:
+      additionalProperties: false
+      properties:
+        folders:
+          description: Every folder you can see, as list-view-folders.
+          items:
+            $ref: "#/components/schemas/Folder"
+          type: array
+        views:
+          description: Every view you can see, as list-views.
+          items:
+            $ref: "#/components/schemas/View"
+          type: array
+      required:
+        - views
+        - folders
+      type: object
     Attachment:
       additionalProperties: false
       properties:
@@ -1001,6 +1038,119 @@ components:
       required:
         - value
       type: object
+    Folder:
+      additionalProperties: false
+      properties:
+        created_at:
+          format: date-time
+          type: string
+        depth:
+          description: 1 for a top-level folder, up to 4.
+          format: int64
+          type: integer
+        description:
+          type: string
+        icon:
+          description: Lucide icon name; empty shows a folder.
+          type: string
+        id:
+          type: string
+        name:
+          type: string
+        owner_id:
+          type: string
+        parent_id:
+          description: The folder this one is in; null at the top level.
+          type:
+            - string
+            - "null"
+        path:
+          description: The folders above this one, top level first (get-view-folder only).
+          items:
+            $ref: "#/components/schemas/FolderRef"
+          type: array
+        position:
+          description: Order among the folders with the same parent.
+          format: int64
+          type: integer
+        revision:
+          format: int64
+          type: integer
+        shared_with:
+          description: User ids this folder is shared with, with everything inside it.
+          items:
+            type: string
+          type: array
+        subtree:
+          $ref: "#/components/schemas/Subtree"
+          description: What is inside this folder, at any depth (get-view-folder only; owners only).
+        updated_at:
+          format: date-time
+          type: string
+        view_count:
+          description: Views directly in this folder that you can see.
+          format: int64
+          type: integer
+      required:
+        - id
+        - owner_id
+        - parent_id
+        - name
+        - icon
+        - description
+        - position
+        - shared_with
+        - depth
+        - view_count
+        - revision
+        - created_at
+        - updated_at
+      type: object
+    FolderInput:
+      additionalProperties: false
+      properties:
+        description:
+          maxLength: 500
+          type: string
+        icon:
+          description: Lucide icon name.
+          maxLength: 64
+          type: string
+        name:
+          maxLength: 80
+          minLength: 1
+          type: string
+        parent_id:
+          description: Parent folder id; "" for the top level. On update, omitted keeps the folder where it is.
+          type: string
+        position:
+          description: Order among the parent's folders; omitted puts a new or moved folder last and keeps the place otherwise.
+          format: int64
+          minimum: 0
+          type: integer
+        shared_with:
+          description: User ids to share the folder, and everything inside it, with.
+          items:
+            type: string
+          maxItems: 50
+          type: array
+      required:
+        - name
+      type: object
+    FolderRef:
+      additionalProperties: false
+      properties:
+        icon:
+          type: string
+        id:
+          type: string
+        name:
+          type: string
+      required:
+        - id
+        - name
+        - icon
+      type: object
     IntegrationsStatus:
       additionalProperties: false
       properties:
@@ -1353,6 +1503,16 @@ components:
         items:
           items:
             $ref: "#/components/schemas/Calendar"
+          type: array
+      required:
+        - items
+      type: object
+    ItemsBodyFolderBody:
+      additionalProperties: false
+      properties:
+        items:
+          items:
+            $ref: "#/components/schemas/Folder"
           type: array
       required:
         - items
@@ -3095,6 +3255,31 @@ components:
         - caldav
         - google
         - accounts
+      type: object
+    Subtree:
+      additionalProperties: false
+      properties:
+        folders:
+          description: Folders inside this one, at any depth.
+          format: int64
+          type: integer
+        other_views:
+          description: Views shared with you that you filed in this folder or below.
+          format: int64
+          type: integer
+        own_views:
+          description: Your views filed in this folder or below.
+          format: int64
+          type: integer
+        shared_out_views:
+          description: Of your views, those shared with other people.
+          format: int64
+          type: integer
+      required:
+        - folders
+        - own_views
+        - other_views
+        - shared_out_views
       type: object
     TOTPEnrollment:
       additionalProperties: false
@@ -7050,10 +7235,190 @@ paths:
         - Users
       x-permission: users.manage
       x-reauth: true
+  /view-folders:
+    get:
+      description: "Your folders of views, flat, in tree order (each folder followed by its subfolders). Every folder has parent_id, depth (1 at the top level, at most 4) and view_count (views directly inside). Folders are personal: they organise your own list of views, and a folder shared_with other users shares every view inside it. Views carry folder_id; list_views folder=… lists one folder's views."
+      operationId: list-view-folders
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ItemsBodyFolderBody"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: List view folders
+      tags:
+        - Views
+      x-mcp-class: read
+      x-mcp-tool: list_view_folders
+      x-permission: items.read
+    post:
+      description: Creates a folder for your views, last among its siblings. parent_id nests it in another of your folders (at most 4 levels, 200 folders); omit it for the top level. shared_with lists user ids who then see the folder and every view inside it.
+      operationId: create-view-folder
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FolderInput"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Folder"
+          description: Created
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: Create a view folder
+      tags:
+        - Views
+      x-mcp-class: write
+      x-mcp-tool: create_view_folder
+      x-permission: items.write
+  /view-folders/{id}:
+    delete:
+      description: "Deletes a folder. It never deletes views: its subfolders and views move to the folder's parent, after what is already there. If the folder was shared, the people it was shared with lose it."
+      operationId: delete-view-folder
+      parameters:
+        - description: View folder id.
+          in: path
+          name: id
+          required: true
+          schema:
+            description: View folder id.
+            maxLength: 64
+            type: string
+        - description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
+          in: header
+          name: If-Match
+          schema:
+            description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: Delete a view folder
+      tags:
+        - Views
+      x-mcp-class: destructive
+      x-mcp-tool: delete_view_folder
+      x-permission: items.write
+    get:
+      description: Returns one folder with its path (the folders above it, top level first) and, for its owner, subtree counts of what is inside it at any depth (folders, own_views, other_views, shared_out_views).
+      operationId: get-view-folder
+      parameters:
+        - description: View folder id (vfd_…).
+          in: path
+          name: id
+          required: true
+          schema:
+            description: View folder id (vfd_…).
+            maxLength: 64
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Folder"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: Get a view folder
+      tags:
+        - Views
+      x-mcp-class: read
+      x-mcp-tool: get_view_folder
+      x-permission: items.read
+    put:
+      description: Replaces name, icon, description and shared_with. An omitted parent_id or position keeps the folder where it is; parent_id "" moves it to the top level and another folder id moves it last into that folder (422 folder_cycle into itself or below, folder_too_deep past 4 levels). Only the owner changes a folder. Send the revision as If-Match, quoted or not, or * to overwrite.
+      operationId: update-view-folder
+      parameters:
+        - description: View folder id.
+          in: path
+          name: id
+          required: true
+          schema:
+            description: View folder id.
+            maxLength: 64
+            type: string
+        - description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
+          in: header
+          name: If-Match
+          schema:
+            description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/FolderInput"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Folder"
+          description: OK
+          headers:
+            ETag:
+              schema:
+                type: string
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: Replace a view folder
+      tags:
+        - Views
+      x-mcp-class: write
+      x-mcp-tool: update_view_folder
+      x-permission: items.write
   /views:
     get:
       description: "Saved views you can see: the built-in inbox, today, upcoming and anytime first, then custom views by position. Each has a filter, layout and item_count. Pass a view's slug to find_items (view=…) to list its items."
       operationId: list-views
+      parameters:
+        - description: "List only the views directly in this folder: a view folder id (vfd_…), or root for the top level."
+          explode: false
+          in: query
+          name: folder
+          schema:
+            description: "List only the views directly in this folder: a view folder id (vfd_…), or root for the top level."
+            maxLength: 64
+            type: string
       responses:
         "200":
           content:
@@ -7104,6 +7469,35 @@ paths:
         - Views
       x-mcp-class: write
       x-mcp-tool: create_view
+      x-permission: items.write
+  /views/arrange:
+    put:
+      description: "Makes the listed folders and views the children of one folder (folder_id; omit it for the top level) in this order, positions 1..n for each kind, moving any that were elsewhere. This is how to move things between folders and reorder them in one call: it is atomic. Siblings you do not list keep their positions. Your own views and folders move for everyone; views shared with you are filed for you only. Built-in views cannot be listed. 422 folder_cycle / folder_too_deep as update_view_folder. Returns every view and folder, as list_views and list_view_folders."
+      operationId: arrange-views
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ArrangeInBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Arranged"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: Arrange folders and views
+      tags:
+        - Views
+      x-mcp-class: write
+      x-mcp-tool: arrange_views
       x-permission: items.write
   /views/order:
     put:

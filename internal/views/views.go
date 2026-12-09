@@ -474,7 +474,9 @@ func (s *Service) Update(ctx context.Context, idOrSlug string, rev int64, in Vie
 				return err
 			}
 		}
-		if in.Position != nil {
+		// A move to another folder goes last there; a position that merely
+		// repeats the current one (a full PUT sends it back) must not undo that.
+		if in.Position != nil && (folder == oldFolder || *in.Position != cur.Position) {
 			pos = *in.Position
 		}
 		id = cur.ID

@@ -492,6 +492,12 @@ func (s *Server) addResources(srv *sdk.Server, fixedToken string) {
 		func(ctx context.Context, r *sdk.ReadResourceRequest) (*sdk.ReadResourceResult, error) {
 			return get(ctx, r, "/views")
 		})
+	srv.AddResource(&sdk.Resource{URI: "orbit://view-folders", Name: "view-folders", Title: "View folders", MIMEType: "application/json",
+		Description: "The user's folders of views, flat and in tree order, with parent_id, depth and view_count. Views carry a folder_id. " +
+			"Move things with arrange_views. Needs items.read."},
+		func(ctx context.Context, r *sdk.ReadResourceRequest) (*sdk.ReadResourceResult, error) {
+			return get(ctx, r, "/view-folders")
+		})
 	srv.AddResource(&sdk.Resource{URI: "orbit://people", Name: "people", Title: "People and webhook personas", MIMEType: "application/json",
 		Description: "Everyone you can @mention: users' persons and webhook personas, with handles, display names and kinds. Mention a " +
 			"handle (@handle in capture text, or the mentions field) to share an item with a user or send it to a persona. Needs items.read."},
@@ -543,6 +549,6 @@ func (s *Server) Markdown() string {
 		desc = strings.ReplaceAll(desc, "\n", " ")
 		fmt.Fprintf(&b, "| `%s` | %s | `%s` | %s |\n", t.def.Name, kind, t.op.Permission, desc)
 	}
-	b.WriteString("\nResources: `orbit://label-keys`, `orbit://views`, `orbit://people`, `orbit://summary` (read-only, no secrets).\n")
+	b.WriteString("\nResources: `orbit://label-keys`, `orbit://views`, `orbit://view-folders`, `orbit://people`, `orbit://summary` (read-only, no secrets).\n")
 	return b.String()
 }
