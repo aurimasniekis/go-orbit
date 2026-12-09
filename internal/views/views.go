@@ -3,10 +3,11 @@
 // anytime) are seeded rows that use the same filter engine; they cannot be
 // deleted and their slug is fixed.
 //
-// A custom view belongs to its creator and is visible to them and to the
-// users listed in shared_with; system views are visible to everyone. Only the
-// owner changes a custom view; any user with items.write may adjust a system
-// view's presentation.
+// A custom view belongs to its creator and is visible to them, to the
+// users listed in shared_with and to the users its folder (or a folder above
+// it) is shared with; system views are visible to everyone. Only the owner
+// changes a custom view; any user with items.write may adjust a system view's
+// presentation.
 package views
 
 import (
@@ -66,8 +67,8 @@ type View struct {
 	Options       map[string]any `json:"options"`
 	System        bool           `json:"system"`
 	Position      int            `json:"position"`
-	SharedWith    []string       `json:"shared_with" doc:"User ids that can see this view."`
-	FolderID      *string        `json:"folder_id" doc:"Your folder for this view (view folders are personal: the owner's folder for their own view, your own placement for a view shared with you); null at the top level and for built-in views."`
+	SharedWith    []string       `json:"shared_with" doc:"User ids this view is shared with. Only its owner sees the whole list; anyone else sees only themselves, if listed."`
+	FolderID      *string        `json:"folder_id" doc:"Your folder for this view: the owner's folder for their own view and inside a folder shared with you, your own placement for a view shared with you directly; null at the top level and for built-in views."`
 	Personalized  bool           `json:"personalized" doc:"Built-in views: you saved your own layout, group_by, sort, visible_fields or options (reset with reset-view-preferences)."`
 	ItemCount     int            `json:"item_count" doc:"Items matching the filter that you can see."`
 	Revision      int64          `json:"revision"`
@@ -89,7 +90,7 @@ type ViewInput struct {
 	Options       map[string]any `json:"options,omitempty"`
 	Position      *int           `json:"position,omitempty" minimum:"0"`
 	SharedWith    []string       `json:"shared_with,omitempty" maxItems:"50"`
-	FolderID      *string        `json:"folder_id,omitempty" maxLength:"64" doc:"Your folder for the view (vfd_…), \"\" for the top level; omitted keeps the view where it is. A new or moved view goes last in the folder unless a position is given. On a view shared with you it files the view for you only. Built-in views cannot be put in folders."`
+	FolderID      *string        `json:"folder_id,omitempty" maxLength:"64" doc:"Your folder for the view (vfd_…), \"\" for the top level; omitted keeps the view where it is. A new or moved view goes last in the folder unless a position is given. Moving your view into a shared folder (or a folder inside one) shares it with that folder's people; moving it out stops that. On a view shared with you it files the view for you only, in your own folders; a view inside a folder shared with you stays where its owner put it. Built-in views cannot be put in folders."`
 }
 
 // Service manages views.
@@ -99,7 +100,7 @@ type Service struct{ domain.Deps }
 func New(d domain.Deps) *Service { return &Service{Deps: d} }
 
 // cols read a view as the caller sees it: the caller's preferences (p, see
-// from) override the presentation of built-in views and the position of
+// fromFor) override the presentation of built-in views and the position of
 // views shared with them; the revision of a built-in view or a view shared
 // with the caller includes the caller's preference revision, so its ETag
 // changes with either. The caller's folder is added by selectView.
@@ -109,25 +110,22 @@ const cols = `v.id, v.owner_id, v.slug, v.name, v.icon, v.description, v.filter,
 	v.revision + CASE WHEN p.user_id IS NOT v.owner_id THEN coalesce(p.revision, 0) ELSE 0 END,
 	coalesce(p.layout IS NOT NULL OR p.group_by IS NOT NULL OR p.sort IS NOT NULL OR p.visible_fields IS NOT NULL OR p.options IS NOT NULL, 0)`
 
-// from is the FROM clause for cols; its one parameter is the caller's user id.
-const from = `views v LEFT JOIN view_prefs p ON p.view_id = v.id AND p.user_id = ?`
-
 // placement returns the caller's folder of a view (alias v, with their
-// prefs p): the view's folder for its owner (and for the system principal),
-// the caller's own preference for a view shared with them.
+// prefs p): see placementFor; the view's folder for the system principal.
 func placement(ctx context.Context) (string, []any) {
 	uid, all := domain.Viewer(ctx)
 	if all {
 		return "v.folder_id", nil
 	}
-	return placementSQL, []any{uid}
+	return placementFor(uid)
 }
 
-// selectView returns "SELECT cols, folder FROM from" and its arguments.
+// selectView returns "SELECT cols, folder FROM …" and its arguments.
 func selectView(ctx context.Context) (string, []any) {
 	uid, _ := domain.Viewer(ctx)
 	place, args := placement(ctx)
-	return `SELECT ` + cols + `, ` + place + ` FROM ` + from, append(args, uid)
+	from, fargs := fromFor(uid)
+	return `SELECT ` + cols + `, ` + place + ` FROM ` + from, append(args, fargs...)
 }
 
 func scan(sc store.Scanner) (View, error) {
@@ -158,7 +156,7 @@ func visible(ctx context.Context) (string, []any) {
 	if all {
 		return "1", nil
 	}
-	return "(v.owner_id IS NULL OR v.owner_id = ? OR EXISTS (SELECT 1 FROM json_each(v.shared_with) WHERE value = ?))", []any{uid, uid}
+	return visibleFor(uid)
 }
 
 // Env returns the filter environment for the caller.
@@ -184,7 +182,25 @@ func (s *Service) list(ctx context.Context) ([]View, error) {
 	list, err := store.Query(ctx, s.DB.R, scan, sel+` WHERE `+vis+`
 		ORDER BY v.system DESC, CASE WHEN v.system THEN v.position ELSE coalesce(p.position, v.position) END, v.name COLLATE NOCASE, v.id`,
 		append(sargs, args...)...)
+	for i := range list {
+		maskShares(ctx, &list[i])
+	}
 	return list, err
+}
+
+// maskShares keeps the other people a view is shared with from anyone but
+// its owner: a recipient (directly or through a shared folder) sees only
+// themselves in shared_with, if they are listed.
+func maskShares(ctx context.Context, v *View) {
+	uid, all := domain.Viewer(ctx)
+	if all || v.OwnerID == nil || *v.OwnerID == uid {
+		return
+	}
+	if slices.Contains(v.SharedWith, uid) {
+		v.SharedWith = []string{uid}
+	} else {
+		v.SharedWith = []string{}
+	}
 }
 
 // counts fills in the item count of each view.
@@ -227,6 +243,7 @@ func (s *Service) get(ctx context.Context, q store.Execer, idOrSlug string) (*Vi
 	if err != nil {
 		return nil, err
 	}
+	maskShares(ctx, &v)
 	return &v, nil
 }
 
@@ -361,12 +378,22 @@ func (s *Service) validate(ctx context.Context, q store.Execer, in *ViewInput, s
 	return v.Err()
 }
 
+// record appends the change row and event of a view change. The row is for
+// the household when the view is shared, directly or (read as its owner
+// reads it) through its folder, so recipients' clients refetch it.
 func record(ctx context.Context, tx *sql.Tx, now time.Time, ev *events.Recorder, kind events.Kind, action string, v *View, rev int64) error {
 	owner := ""
 	if v.OwnerID != nil {
 		owner = *v.OwnerID
 	}
-	c := changes.Change{Kind: changes.KindView, ID: v.ID, Action: action, OwnerID: owner, Household: len(v.SharedWith) > 0}
+	household := len(v.SharedWith) > 0
+	if uid, all := domain.Viewer(ctx); !household && v.FolderID != nil && owner != "" && (all || uid == owner) {
+		var err error
+		if household, err = sharedFrom(ctx, tx, *v.FolderID); err != nil {
+			return err
+		}
+	}
+	c := changes.Change{Kind: changes.KindView, ID: v.ID, Action: action, OwnerID: owner, Household: household}
 	if err := changes.Record(ctx, tx, now, c); err != nil {
 		return err
 	}
@@ -605,8 +632,10 @@ const MaxOrder = 200
 
 // Order places custom views in the given order (positions 1..n). Views the
 // caller owns get the new position for everyone who sees them; views shared
-// with the caller get it as the caller's own preference. Built-in views keep
-// their fixed place first; unlisted views keep their positions.
+// with the caller get it as the caller's own preference, except inside a
+// folder shared with them, where the owner's order stays (they are skipped).
+// Built-in views keep their fixed place first; unlisted views keep their
+// positions.
 func (s *Service) Order(ctx context.Context, list []string) ([]View, error) {
 	uid, all := domain.Viewer(ctx)
 	if all {
@@ -637,6 +666,11 @@ func (s *Service) Order(ctx context.Context, list []string) ([]View, error) {
 			seen[v.ID] = true
 			pos := i + 1
 			if v.Position == pos {
+				continue
+			}
+			if inside, err := insideShare(ctx, tx, uid, v); err != nil {
+				return err
+			} else if inside {
 				continue
 			}
 			moved = append(moved, v.ID)

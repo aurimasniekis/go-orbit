@@ -37,11 +37,13 @@ func (s *Service) checkViewFolder(ctx context.Context, q store.Execer, user, fol
 // nextViewPosition is the position after the last custom view that user
 // sees in folder ("" = top level), by their placement and order.
 func nextViewPosition(ctx context.Context, q store.Execer, user, folder string) (int, error) {
+	from, args := fromFor(user)
+	vis, vargs := visibleFor(user)
+	place, pargs := placementFor(user)
+	args = append(append(append(args, vargs...), pargs...), domain.NullString(folder))
 	var next int
-	err := q.QueryRowContext(ctx, `SELECT coalesce(max(coalesce(p.position, v.position)) + 1, 0) FROM views v
-		LEFT JOIN view_prefs p ON p.view_id = v.id AND p.user_id = ?
-		WHERE NOT v.system AND (v.owner_id = ? OR EXISTS (SELECT 1 FROM json_each(v.shared_with) WHERE value = ?)) AND `+placementSQL+` IS ?`,
-		user, user, user, user, domain.NullString(folder)).Scan(&next)
+	err := q.QueryRowContext(ctx, `SELECT coalesce(max(coalesce(p.position, v.position)) + 1, 0) FROM `+from+`
+		WHERE NOT v.system AND `+vis+` AND `+place+` IS ?`, args...).Scan(&next)
 	return next, err
 }
 
@@ -71,7 +73,8 @@ func sameContent(cur *View, in *ViewInput) bool {
 
 // placeShared applies a recipient's update of a view shared with them: only
 // folder_id and position may change, and both are saved as the recipient's
-// own preference; the owner's placement is untouched.
+// own preference; the owner's placement is untouched. A view inside a folder
+// shared with the recipient stays where the owner put it.
 func (s *Service) placeShared(ctx context.Context, tx *sql.Tx, now time.Time, uid string, cur *View, rev int64, in ViewInput) error {
 	if in.Slug == "" {
 		in.Slug = cur.Slug
@@ -88,6 +91,14 @@ func (s *Service) placeShared(ctx context.Context, tx *sql.Tx, now time.Time, ui
 	folder := deref(cur.FolderID)
 	if in.FolderID != nil {
 		folder = *in.FolderID
+	}
+	if inside, err := insideShare(ctx, tx, uid, cur); err != nil {
+		return err
+	} else if inside {
+		if folder == deref(cur.FolderID) && (in.Position == nil || *in.Position == cur.Position) {
+			return nil
+		}
+		return folderErr("folder_not_yours", "folder_id", "a view inside a folder shared with you stays where its owner put it")
 	}
 	var pos *int
 	if folder != deref(cur.FolderID) {

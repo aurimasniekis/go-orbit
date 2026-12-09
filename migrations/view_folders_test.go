@@ -30,14 +30,26 @@ func viewFoldersVersion(t *testing.T) string {
 }
 
 // TestViewFoldersMigrationKeepsViews upgrades a v0.1.0 database, and one
-// with every migration before view folders (the OAuth schema included),
-// holding custom, shared and personalised views: afterwards every view and
-// preference is at the top level (folder_id NULL) and list-views returns
-// exactly what it returns for the same rows on a new database.
+// with every migration before view folders (all of the OAuth schema), holding
+// custom, shared and personalised views: afterwards every view and
+// preference is at the top level (folder_id NULL), list-views returns
+// exactly what it returns for the same rows on a new database, and folders
+// work, shared ones included.
 func TestViewFoldersMigrationKeepsViews(t *testing.T) {
 	version := viewFoldersVersion(t)
-	if version <= "20261213010000000" {
-		t.Fatalf("view folders migration %s must be newer than the OAuth migration", version)
+	// v0.2.0 ships view folders with OAuth: the folders migration comes last,
+	// so a database that has every OAuth migration can still take it.
+	names, err := fs.Glob(migrations.Main(), "*_up.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range names {
+		if n[:17] > version && !strings.HasSuffix(n, "_create_view_folders_up.sql") {
+			t.Fatalf("migration %s is newer than view folders (%s): restamp view folders as the newest", n, version)
+		}
+	}
+	if version <= "20261217010000000" {
+		t.Fatalf("view folders migration %s must be newer than every OAuth migration", version)
 	}
 	for name, base := range map[string]string{"v0.1.0": "20261213000000000", "before view folders": version} {
 		t.Run(name, func(t *testing.T) {
@@ -93,7 +105,35 @@ func TestViewFoldersMigrationKeepsViews(t *testing.T) {
 			if views != 7 || prefs != 2 || placed != 0 || folders != 0 {
 				t.Fatalf("after upgrade: %d views, %d prefs, %d placed, %d folders", views, prefs, placed, folders)
 			}
+			checkFoldersWork(t, db)
 		})
+	}
+}
+
+// checkFoldersWork shares a folder holding a view and files a view in it on
+// an upgraded database: the recipient sees both.
+func checkFoldersWork(t *testing.T, db *store.DB) {
+	t.Helper()
+	svc := views.New(domain.Deps{DB: db, Clock: clock.NewFake(time.Date(2026, 12, 9, 9, 0, 0, 0, time.UTC)), Changes: changes.NewHub(), Loc: time.UTC})
+	ann := auth.WithPrincipal(context.Background(), &auth.Principal{Kind: auth.KindUser, UserID: "usr_ann"})
+	bob := auth.WithPrincipal(context.Background(), &auth.Principal{Kind: auth.KindUser, UserID: "usr_bob"})
+	f, err := svc.CreateFolder(ann, views.FolderInput{Name: "Family", SharedWith: []string{"usr_bob"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cur, err := svc.Get(ann, "viw_a1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Update(ann, cur.ID, cur.Revision, views.ViewInput{Name: cur.Name, Filter: cur.Filter, FolderID: &f.ID}); err != nil {
+		t.Fatal(err)
+	}
+	folders, err := svc.ListFolders(bob)
+	if err != nil || len(folders) != 1 || folders[0].ID != f.ID || !folders[0].ShareRoot || folders[0].ViewCount != 1 {
+		t.Fatalf("bob's folders: %+v %v", folders, err)
+	}
+	if v, err := svc.Get(bob, "viw_a1"); err != nil || v.FolderID == nil || *v.FolderID != f.ID {
+		t.Fatalf("bob's view: %+v %v", v, err)
 	}
 }
 

@@ -144,7 +144,7 @@ func TestViewFolderOperations(t *testing.T) {
 	if r := ann.Do(http.MethodDelete, "/view-folders/"+travel.ID, nil, "If-Match", rev(got.Revision+5)); r.Status != 412 {
 		t.Fatalf("stale delete: %d", r.Status)
 	}
-	if r := ann.Do(http.MethodDelete, "/view-folders/"+travel.ID, nil, "If-Match", rev(got.Revision)); r.Status != 204 {
+	if r := ann.Do(http.MethodDelete, "/view-folders/"+travel.ID, nil, "If-Match", rev(got.Revision)); r.Status != 200 {
 		t.Fatalf("delete: %d %s", r.Status, r.Body)
 	}
 	var moved placedView

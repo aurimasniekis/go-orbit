@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -56,18 +57,23 @@ func subtreeOf(ctx context.Context, q interface {
 	if err != nil {
 		return nil, err
 	}
-	err = q.QueryRowContext(ctx, sub+` SELECT count(*) FROM view_prefs p JOIN views v ON v.id = p.view_id
-		WHERE p.user_id = ? AND v.owner_id IS NOT ? AND p.folder_id IN (SELECT id FROM sub)
-			AND EXISTS (SELECT 1 FROM json_each(v.shared_with) WHERE value = ?)`, id, MaxFolderDepth+1, owner, owner, owner).Scan(&out.OtherViews)
+	from, args := fromFor(owner)
+	vis, vargs := visibleFor(owner)
+	place, pargs := placementFor(owner)
+	args = append(append(append(append([]any{id, MaxFolderDepth + 1}, args...), vargs...), pargs...), owner)
+	err = q.QueryRowContext(ctx, sub+` SELECT count(*) FROM `+from+`
+		WHERE NOT v.system AND `+vis+` AND `+place+` IN (SELECT id FROM sub) AND v.owner_id IS NOT ?`, args...).Scan(&out.OtherViews)
 	return out, err
 }
 
 // Arrange makes the listed folders and views the children of one folder, in
 // this order (positions 1..n for each kind), moving any that were elsewhere.
 // Siblings that are not listed follow them (n+1.. in their current order), so
-// no two siblings share a position. Your own views and
-// folders move for everyone; views shared with you move for you only. All of
-// it happens in one transaction.
+// no two siblings share a position. Your own views and folders move for
+// everyone; views shared with you and the shared folders you see at the top
+// of a share (share roots) move for you only. The target is one of your own
+// folders or the top level; what is inside a folder shared with you stays
+// where its owner put it. All of it happens in one transaction.
 func (s *Service) Arrange(ctx context.Context, a Arrangement) (*Arranged, error) {
 	uid, all := domain.Viewer(ctx)
 	if all {
@@ -136,13 +142,20 @@ func (s *Service) arrangeFolders(ctx context.Context, tx *sql.Tx, now time.Time,
 		if err != nil {
 			return nil, err
 		}
-		if f.OwnerID != uid {
-			return nil, folderErr("folder_not_yours", field("folders", i), "you can only arrange your own folders")
-		}
 		if seen[f.ID] {
 			return nil, domain.Invalid(field("folders", i), "listed twice")
 		}
 		seen[f.ID] = true
+		if f.OwnerID != uid {
+			placed, err := s.arrangeShareRoot(ctx, tx, now, uid, f.ID, a.FolderID, i)
+			if err != nil {
+				return nil, err
+			}
+			if placed {
+				moved = append(moved, f.ID)
+			}
+			continue
+		}
 		oldParent, pos := deref(f.ParentID), i+1
 		if oldParent == a.FolderID && f.Position == pos {
 			continue
@@ -172,6 +185,37 @@ func (s *Service) arrangeFolders(ctx context.Context, tx *sql.Tx, now time.Time,
 	return moved, nil
 }
 
+// arrangeShareRoot places the folder id, shared with uid, as the i-th
+// folder of parent for uid only. It must be one of uid's share roots;
+// folders inside a share keep the owner's place. It reports whether the
+// placement changed.
+func (s *Service) arrangeShareRoot(ctx context.Context, tx *sql.Tx, now time.Time, uid, id, parent string, i int) (bool, error) {
+	root, err := isShareRoot(ctx, tx, uid, id)
+	if err != nil {
+		return false, err
+	}
+	if !root {
+		return false, folderErr("folder_not_yours", field("folders", i), "a folder inside a folder shared with you stays where its owner put it")
+	}
+	pos := i + 1
+	var curParent sql.NullString
+	var curPos sql.NullInt64
+	err = tx.QueryRowContext(ctx, `SELECT parent_id, position FROM view_folder_prefs WHERE folder_id = ? AND user_id = ?`, id, uid).Scan(&curParent, &curPos)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return false, err
+	}
+	if err == nil && curParent.String == parent && curPos.Valid && int(curPos.Int64) == pos {
+		return false, nil
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO view_folder_prefs(folder_id, user_id, parent_id, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+		ON CONFLICT(folder_id, user_id) DO UPDATE SET parent_id = excluded.parent_id, position = excluded.position,
+		updated_at = excluded.updated_at, revision = view_folder_prefs.revision + 1`,
+		id, uid, domain.NullString(parent), pos, domain.MS(now), domain.MS(now)); err != nil {
+		return false, err
+	}
+	return true, changes.Record(ctx, tx, now, changes.Change{Kind: changes.KindViewFolder, ID: id, Action: changes.Updated, OwnerID: uid})
+}
+
 func (s *Service) arrangeViews(ctx context.Context, tx *sql.Tx, now time.Time, uid string, a Arrangement) ([]string, error) {
 	seen := map[string]bool{}
 	moved := []string{}
@@ -190,6 +234,11 @@ func (s *Service) arrangeViews(ctx context.Context, tx *sql.Tx, now time.Time, u
 			return nil, domain.Invalid(field("views", i), "listed twice")
 		}
 		seen[v.ID] = true
+		if inside, err := insideShare(ctx, tx, uid, v); err != nil {
+			return nil, err
+		} else if inside {
+			return nil, folderErr("folder_not_yours", field("views", i), "a view inside a folder shared with you stays where its owner put it")
+		}
 		oldFolder, pos := deref(v.FolderID), i+1
 		if oldFolder == a.FolderID && v.Position == pos {
 			continue
@@ -224,6 +273,44 @@ func (s *Service) arrangeViews(ctx context.Context, tx *sql.Tx, now time.Time, u
 		moved = append(moved, v.ID)
 	}
 	return moved, nil
+}
+
+// MaxFolderAllItems bounds the views whose filters a folder's All items
+// combines.
+const MaxFolderAllItems = 50
+
+// FolderFilters returns the filters of every custom view the caller sees in
+// folder id or any folder below it in their tree (for a folder shared with
+// them: the owner's views there; for their own: their views and the views
+// shared with them that they filed there, and the shared folders they placed
+// there). Not found when they cannot see the folder; folder_too_large above
+// MaxFolderAllItems views.
+func (s *Service) FolderFilters(ctx context.Context, id string) ([]string, error) {
+	tree, err := s.folderTree(ctx, s.DB.R)
+	if err != nil {
+		return nil, err
+	}
+	if !slices.ContainsFunc(tree, func(f Folder) bool { return f.ID == id }) {
+		return nil, domain.NotFound("view folder")
+	}
+	in := map[string]bool{}
+	for _, f := range subtreeIDs(tree, id) {
+		in[f] = true
+	}
+	list, err := s.list(ctx)
+	if err != nil {
+		return nil, err
+	}
+	filters := []string{}
+	for _, v := range list {
+		if !v.System && in[deref(v.FolderID)] {
+			filters = append(filters, v.Filter)
+		}
+	}
+	if len(filters) > MaxFolderAllItems {
+		return nil, folderErr("folder_too_large", "folder", "All items combines at most 50 views; open a folder inside this one")
+	}
+	return filters, nil
 }
 
 // ListIn returns the custom views the caller placed directly in folder (an
@@ -285,7 +372,14 @@ func (s *Service) renumberUnlisted(ctx context.Context, tx *sql.Tx, now time.Tim
 		return out, rows.Err()
 	}
 
-	fs, err := read(`SELECT id, 'own', position FROM view_folders WHERE owner_id = ? AND parent_id IS ? ORDER BY position, name COLLATE NOCASE, id`, uid, domain.NullString(a.FolderID))
+	// Folders: the caller's own, and the share roots they placed here.
+	roots, rargs := shareRootsFor(uid)
+	fs, err := read(`SELECT id, kind, pos FROM (
+			SELECT id, 'own' AS kind, position AS pos, name FROM view_folders WHERE owner_id = ? AND parent_id IS ?
+			UNION ALL
+			SELECT fp.folder_id, 'pref', fp.position, f.name FROM view_folder_prefs fp JOIN view_folders f ON f.id = fp.folder_id
+				WHERE fp.user_id = ? AND fp.parent_id IS ? AND fp.position IS NOT NULL AND fp.folder_id IN (`+roots+`))
+		ORDER BY pos, name COLLATE NOCASE, id`, append([]any{uid, domain.NullString(a.FolderID), uid, domain.NullString(a.FolderID)}, rargs...)...)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -297,6 +391,17 @@ func (s *Service) renumberUnlisted(ctx context.Context, tx *sql.Tx, now time.Tim
 		n++
 		pos := len(a.Folders) + n
 		if x.pos == pos {
+			continue
+		}
+		if x.kind == "pref" {
+			if _, err := tx.ExecContext(ctx, `UPDATE view_folder_prefs SET position = ?, updated_at = ?, revision = revision + 1 WHERE folder_id = ? AND user_id = ?`,
+				pos, domain.MS(now), x.id, uid); err != nil {
+				return nil, nil, err
+			}
+			if err := changes.Record(ctx, tx, now, changes.Change{Kind: changes.KindViewFolder, ID: x.id, Action: changes.Updated, OwnerID: uid}); err != nil {
+				return nil, nil, err
+			}
+			folders = append(folders, x.id)
 			continue
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE view_folders SET position = ?, updated_at = ?, revision = revision + 1 WHERE id = ?`, pos, domain.MS(now), x.id); err != nil {
@@ -319,10 +424,12 @@ func (s *Service) renumberUnlisted(ctx context.Context, tx *sql.Tx, now time.Tim
 	// Views: the caller's own, and the shared-in ones they filed here.
 	// Same siblings, placement and order as the list: shared-in views without
 	// a position of their own count at the owner's.
+	from, fargs := fromFor(uid)
+	vis, vargs := visibleFor(uid)
+	place, pargs := placementFor(uid)
 	vs, err := read(`SELECT v.id, CASE WHEN v.owner_id = ? THEN 'own' ELSE 'pref' END, coalesce(p.position, v.position)
-		FROM views v LEFT JOIN view_prefs p ON p.view_id = v.id AND p.user_id = ?
-		WHERE NOT v.system AND (v.owner_id = ? OR EXISTS (SELECT 1 FROM json_each(v.shared_with) WHERE value = ?)) AND `+placementSQL+` IS ?
-		ORDER BY 3, v.name COLLATE NOCASE, v.id`, uid, uid, uid, uid, uid, domain.NullString(a.FolderID))
+		FROM `+from+` WHERE NOT v.system AND `+vis+` AND `+place+` IS ?
+		ORDER BY 3, v.name COLLATE NOCASE, v.id`, append(append(append(append([]any{uid}, fargs...), vargs...), pargs...), domain.NullString(a.FolderID))...)
 	if err != nil {
 		return nil, nil, err
 	}

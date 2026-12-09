@@ -214,10 +214,10 @@ func TestFolderValidation(t *testing.T) {
 	}
 }
 
-func TestFolderAccessIsOwnerOnly(t *testing.T) {
+func TestUnsharedFolderIsOwnerOnly(t *testing.T) {
 	e := newFolderEnv(t)
-	// Sharing is stored, but grants no access until folder sharing is enabled.
-	f, err := e.svc.CreateFolder(e.ann, FolderInput{Name: "Family", SharedWith: []string{"usr_bob"}})
+	// A folder nobody shares with bob does not exist for him.
+	f, err := e.svc.CreateFolder(e.ann, FolderInput{Name: "Family", SharedWith: []string{"usr_cid"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -230,7 +230,7 @@ func TestFolderAccessIsOwnerOnly(t *testing.T) {
 	if _, err := e.svc.UpdateFolder(e.bob, f.ID, 0, FolderInput{Name: "x"}); errCode(err) != "not_found" {
 		t.Fatalf("bob update: %v", err)
 	}
-	if _, err := e.svc.DeleteFolder(e.bob, f.ID, 0); errCode(err) != "not_found" {
+	if _, err := e.svc.DeleteFolder(e.bob, f.ID, 0, false); errCode(err) != "not_found" {
 		t.Fatalf("bob delete: %v", err)
 	}
 	// Another user's folder as a parent: not found, never "not yours".
@@ -374,10 +374,10 @@ func TestDeleteFolderMovesContentUp(t *testing.T) {
 	// Bob's own view and preferences are not ann's to move.
 	bobsView := e.view(t, e.bob, "Bob's")
 
-	if _, err := e.svc.DeleteFolder(e.ann, doomed.ID, doomed.Revision+5); errCode(err) != "revision" {
+	if _, err := e.svc.DeleteFolder(e.ann, doomed.ID, doomed.Revision+5, false); errCode(err) != "revision" {
 		t.Fatalf("stale delete: %v", err)
 	}
-	res, err := e.svc.DeleteFolder(e.ann, doomed.ID, doomed.Revision)
+	res, err := e.svc.DeleteFolder(e.ann, doomed.ID, doomed.Revision, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -409,7 +409,7 @@ func TestDeleteFolderMovesContentUp(t *testing.T) {
 			t.Errorf("%s [%s]: got %s, want %s", tc.q, tc.id, got, tc.want)
 		}
 	}
-	if got := e.scalar(t, `SELECT details FROM audit_log WHERE action = 'view_folder.delete'`); got != `{"moved_folders":2,"moved_views":3}` {
+	if got := e.scalar(t, `SELECT details FROM audit_log WHERE action = 'view_folder.delete'`); got != `{"deleted_folders":1,"deleted_views":0,"mode":"move","moved_folders":2,"moved_views":3}` {
 		t.Errorf("audit %s", got)
 	}
 	for typ, want := range map[string]string{"orbit.view_folder.deleted.v1": "1", "orbit.view.updated.v1": "2"} {
@@ -419,7 +419,7 @@ func TestDeleteFolderMovesContentUp(t *testing.T) {
 	}
 	// Deleting a top-level folder moves its content to the top level.
 	top, _ = e.svc.GetFolder(e.ann, top.ID)
-	if _, err := e.svc.DeleteFolder(e.ann, top.ID, top.Revision); err != nil {
+	if _, err := e.svc.DeleteFolder(e.ann, top.ID, top.Revision, false); err != nil {
 		t.Fatal(err)
 	}
 	if n := e.scalar(t, `SELECT count(*) FROM views WHERE folder_id IS NOT NULL`); n != "0" {
@@ -440,11 +440,14 @@ func TestDeleteFolderMovesPlacedSharedFolders(t *testing.T) {
 	mine := e.folder(t, e.bob, "Mine", "")
 	parent := e.folder(t, e.bob, "Parent", "")
 	e.exec(t, `UPDATE view_folders SET parent_id = ? WHERE id = ?`, parent.ID, mine.ID)
-	theirs := e.folder(t, e.ann, "Theirs", "")
+	theirs, err := e.svc.CreateFolder(e.ann, FolderInput{Name: "Theirs", SharedWith: []string{"usr_bob"}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	e.exec(t, `INSERT INTO view_folder_prefs (folder_id, user_id, parent_id, position, created_at, updated_at) VALUES (?, 'usr_bob', ?, 0, 1, 1)`,
 		theirs.ID, mine.ID)
 	mine, _ = e.svc.GetFolder(e.bob, mine.ID)
-	res, err := e.svc.DeleteFolder(e.bob, mine.ID, mine.Revision)
+	res, err := e.svc.DeleteFolder(e.bob, mine.ID, mine.Revision, false)
 	if err != nil || !slices.Equal(res.MovedFolders, []string{theirs.ID}) {
 		t.Fatalf("delete %+v %v", res, err)
 	}
