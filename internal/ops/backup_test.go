@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/aurimasniekis/go-orbit/internal/store"
@@ -57,6 +58,70 @@ func TestBackupRestoreRoundTrip(t *testing.T) {
 	var v string
 	if err := db.R.QueryRowContext(ctx, `SELECT value FROM settings WHERE key='k'`).Scan(&v); err != nil || v != "before" {
 		t.Fatalf("restored value %q %v", v, err)
+	}
+}
+
+// TestBackupRestoreKeepsViewFolders: a backup holds view folders with their
+// sharing, a recipient's placement of a shared folder and the folders of
+// views and of a recipient's view preferences; a restore brings back
+// exactly those rows.
+func TestBackupRestoreKeepsViewFolders(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "orbit.db")
+	db, err := store.Open(ctx, store.Options{Path: path, Migrations: migrations.Main()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{
+		`INSERT INTO users (id, username, role, created_at, updated_at) VALUES ('usr_ann', 'ann', 'admin', 1, 1), ('usr_bob', 'bob', 'member', 1, 1)`,
+		`INSERT INTO view_folders (id, owner_id, parent_id, name, icon, position, shared_with, created_at, updated_at, revision) VALUES
+			('vfd_family', 'usr_ann', NULL, 'Family', 'house', 0, '["usr_bob"]', 1, 2, 3),
+			('vfd_trips', 'usr_ann', 'vfd_family', 'Trips', '', 1, '[]', 1, 1, 1),
+			('vfd_bobs', 'usr_bob', NULL, 'Bob''s', '', 0, '[]', 1, 1, 1)`,
+		`INSERT INTO view_folder_prefs (folder_id, user_id, parent_id, position, created_at, updated_at, revision) VALUES ('vfd_family', 'usr_bob', 'vfd_bobs', 2, 1, 1, 4)`,
+		`INSERT INTO views (id, owner_id, slug, name, folder_id, shared_with, created_at, updated_at) VALUES
+			('viw_flights', 'usr_ann', 'flights', 'Flights', 'vfd_trips', '[]', 1, 1),
+			('viw_direct', 'usr_ann', 'direct', 'Direct', NULL, '["usr_bob"]', 1, 1)`,
+		`INSERT INTO view_prefs (view_id, user_id, folder_id, position, created_at, updated_at) VALUES ('viw_direct', 'usr_bob', 'vfd_bobs', 1, 1, 1)`,
+	} {
+		if _, err := db.W.ExecContext(ctx, q); err != nil {
+			t.Fatalf("%s: %v", q, err)
+		}
+	}
+	const dump = `SELECT (SELECT group_concat(id || ':' || owner_id || ':' || coalesce(parent_id, '-') || ':' || name || ':' || position || ':' || shared_with || ':' || revision, ' ')
+			FROM (SELECT * FROM view_folders ORDER BY id)) || ' | ' ||
+		(SELECT group_concat(folder_id || ':' || user_id || ':' || coalesce(parent_id, '-') || ':' || position || ':' || revision, ' ') FROM view_folder_prefs) || ' | ' ||
+		(SELECT group_concat(id || ':' || coalesce(folder_id, '-'), ' ') FROM (SELECT * FROM views WHERE NOT system ORDER BY id)) || ' | ' ||
+		(SELECT group_concat(view_id || ':' || user_id || ':' || coalesce(folder_id, '-'), ' ') FROM view_prefs WHERE folder_id IS NOT NULL)`
+	var before string
+	if err := db.R.QueryRowContext(ctx, dump).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	bak := filepath.Join(dir, "b.db")
+	if _, err := Backup(ctx, path, bak, "test"); err != nil {
+		t.Fatal(err)
+	}
+	for _, q := range []string{`DELETE FROM view_folders WHERE id = 'vfd_family'`, `UPDATE view_prefs SET folder_id = NULL`} {
+		if _, err := db.W.ExecContext(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+	if _, err := Restore(ctx, bak, path); err != nil {
+		t.Fatal(err)
+	}
+	db, err = store.Open(ctx, store.Options{Path: path, Migrations: migrations.Main()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var after string
+	if err := db.R.QueryRowContext(ctx, dump).Scan(&after); err != nil {
+		t.Fatal(err)
+	}
+	if after != before || !strings.Contains(after, "vfd_family:usr_bob:vfd_bobs:2:4") {
+		t.Fatalf("restored folders differ:\nbefore %s\nafter  %s", before, after)
 	}
 }
 
