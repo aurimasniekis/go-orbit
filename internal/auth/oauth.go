@@ -208,6 +208,9 @@ func (s *Service) ValidRedirectURI(raw string) error {
 	if u.User != nil {
 		return bad("must not contain user information")
 	}
+	if !hostOK(u.Hostname()) {
+		return bad("must name a plain host (no wildcards)")
+	}
 	switch u.Scheme {
 	case "https":
 	case "http":

@@ -155,6 +155,7 @@ func (a *App) buildHandler() http.Handler {
 			r.Handle("/mcp", srv.HTTPHandler(func(r *http.Request) bool { return auth.FromContext(r.Context()).Kind == auth.KindToken }))
 		}
 	})
+	a.mountOAuthRegistration(r)
 	a.mountOAuthDiscovery(r)
 	a.Svc.AuthAPI.MountOAuthRoutes(r)
 	ui := webui.Handler()
