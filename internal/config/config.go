@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -38,6 +39,12 @@ type Config struct {
 	Telegram Telegram `yaml:"telegram"`
 	Calendar Calendar `yaml:"calendar"`
 	Links    Links    `yaml:"links"`
+	Trash    Trash    `yaml:"trash"`
+}
+
+// Trash configures the trash deleted items land in.
+type Trash struct {
+	Retention time.Duration `yaml:"retention" desc:"How long a deleted item stays in its owner's trash before it is deleted for good, with its attachments. At least 1h."`
 }
 
 // Links configures link previews (POST /links/preview).
@@ -137,7 +144,24 @@ type OIDC struct {
 
 // MCP configures the Model Context Protocol server.
 type MCP struct {
-	Enabled bool `yaml:"enabled" desc:"Serve MCP over streamable HTTP at /api/v1/mcp."`
+	Enabled bool  `yaml:"enabled" desc:"Serve MCP over streamable HTTP at /api/v1/mcp."`
+	OAuth   OAuth `yaml:"oauth"`
+}
+
+// OAuth configures OAuth 2.1 authorization for the MCP server, so assistants
+// such as ChatGPT can connect with a sign-in and a consent page instead of a
+// pasted API token. Orbit is both the authorization server and the resource.
+type OAuth struct {
+	Enabled                 bool          `yaml:"enabled" desc:"Let MCP clients connect with OAuth 2.1 (authorization code with PKCE). Needs mcp.enabled and an https http.public_url with no path, query or fragment (plain http only on a loopback address). API tokens keep working."`
+	Scopes                  []string      `yaml:"scopes" desc:"Permissions an OAuth app may be granted; the user picks among them on the consent page. users.manage, tokens.manage, audit.read and settings.write can never be granted to an app."`
+	ClientMetadataDocuments bool          `yaml:"client_metadata_documents" desc:"Accept OAuth client ID metadata documents (an https client_id that Orbit fetches from public addresses). ChatGPT uses this."`
+	DynamicRegistration     bool          `yaml:"dynamic_registration" desc:"Accept dynamic client registration (POST /oauth/register) for public clients. Deprecated by the MCP specification but still needed by many clients."`
+	RedirectHosts           []string      `yaml:"redirect_hosts" desc:"Host names clients may redirect to, e.g. chatgpt.com or *.example.com. Empty accepts any https host (and loopback for local clients)."`
+	AccessTokenTTL          time.Duration `yaml:"access_token_ttl" desc:"Lifetime of an OAuth access token (5m to 24h)."`
+	RefreshTokenTTL         time.Duration `yaml:"refresh_token_ttl" desc:"How long an unused refresh token stays valid (1h to 8760h); each use issues a new one."`
+	GrantMaxAge             time.Duration `yaml:"grant_max_age" desc:"Longest a connected app stays connected before the user must approve it again (0 = no limit)."`
+	RegistrationRateLimit   int           `yaml:"registration_rate_limit" desc:"Dynamic client registrations allowed per client address per hour."`
+	UnusedClientTTL         time.Duration `yaml:"unused_client_ttl" desc:"How long a registered client that nobody has approved is kept."`
 }
 
 // Events configures event publishing.
@@ -205,7 +229,16 @@ func Defaults() Config {
 				DisplayName: "Single sign-on",
 			},
 		},
-		MCP: MCP{Enabled: true},
+		MCP: MCP{Enabled: true, OAuth: OAuth{
+			Scopes:                  []string{"items.read", "items.write", "settings.read"},
+			ClientMetadataDocuments: true,
+			DynamicRegistration:     true,
+			AccessTokenTTL:          time.Hour,
+			RefreshTokenTTL:         30 * 24 * time.Hour,
+			GrantMaxAge:             90 * 24 * time.Hour,
+			RegistrationRateLimit:   10,
+			UnusedClientTTL:         24 * time.Hour,
+		}},
 		Events: Events{Pulse: Pulse{
 			Source:       "orbit",
 			PollInterval: 2 * time.Second,
@@ -220,6 +253,7 @@ func Defaults() Config {
 		Telegram: Telegram{Mode: "polling", APIBaseURL: "https://api.telegram.org", PollTimeout: 25 * time.Second},
 		Calendar: calendarDefaults(),
 		Links:    Links{Previews: true, PerMinute: 20},
+		Trash:    Trash{Retention: 30 * 24 * time.Hour},
 	}
 }
 
@@ -324,6 +358,9 @@ func (c *Config) Validate() error {
 	if c.Secrets.Key != "" && !validSecretKey(c.Secrets.Key) {
 		add("secrets.key", "must be 32 bytes encoded as base64 or hex")
 	}
+	if c.Trash.Retention < time.Hour {
+		add("trash.retention", "must be at least 1h")
+	}
 	if w := c.Webhooks; w.PollInterval <= 0 || w.Retention <= 0 {
 		add("webhooks", "poll_interval and retention must be positive durations")
 	}
@@ -350,9 +387,118 @@ func (c *Config) Validate() error {
 	if w := c.Webhooks; w.MaxAttempts < 1 || w.MaxAttempts > 50 {
 		add("webhooks.max_attempts", "must be between 1 and 50")
 	}
+	errs = append(errs, c.validateOAuth()...)
 	errs = append(errs, c.validateNotify()...)
 	errs = append(errs, c.validateCalendar()...)
 	return joinSorted(errs)
+}
+
+// oauthGrantable lists the permissions mcp.oauth.scopes may name; oauthNever
+// are known permissions an app can never hold (they would let it mint API
+// tokens that escape OAuth revocation, manage users or read the audit log).
+var (
+	oauthGrantable = []string{"items.read", "items.write", "automations.manage", "settings.read"}
+	oauthNever     = []string{"users.manage", "tokens.manage", "audit.read", "settings.write", "root"}
+)
+
+// validateOAuth checks mcp.oauth.
+func (c *Config) validateOAuth() []error {
+	var errs []error
+	add := func(key, format string, a ...any) {
+		errs = append(errs, fmt.Errorf("%s: %s", key, fmt.Sprintf(format, a...)))
+	}
+	o := c.MCP.OAuth
+	if o.Enabled {
+		if !c.MCP.Enabled {
+			add("mcp.oauth.enabled", "needs mcp.enabled")
+		}
+		if !httpsOrLoopback(c.HTTP.PublicURL) {
+			add("mcp.oauth.enabled", "needs an https http.public_url (plain http is allowed only for localhost, 127.0.0.1 and [::1])")
+		} else if p, err := url.Parse(c.HTTP.PublicURL); err == nil && (strings.Trim(p.EscapedPath(), "/") != "" || p.RawQuery != "" || p.ForceQuery || p.Fragment != "" || strings.Contains(c.HTTP.PublicURL, "#")) {
+			// RFC 8414 discovery inserts /.well-known/ before the issuer's path, so a path issuer can't be found.
+			add("mcp.oauth.enabled", "needs an http.public_url with no path, query or fragment (the OAuth issuer is the origin)")
+		}
+	}
+	if len(o.Scopes) == 0 || !containsString(o.Scopes, "items.read") {
+		add("mcp.oauth.scopes", "must include items.read")
+	}
+	seenScope := map[string]bool{}
+	for _, s := range o.Scopes {
+		switch {
+		case seenScope[s]:
+			add("mcp.oauth.scopes", "%q is listed twice", s)
+		case containsString(oauthNever, s):
+			add("mcp.oauth.scopes", "%q can never be granted to an app", s)
+		case !containsString(oauthGrantable, s):
+			add("mcp.oauth.scopes", "unknown permission %q (allowed: %s)", s, strings.Join(oauthGrantable, ", "))
+		}
+		seenScope[s] = true
+	}
+	seenHost := map[string]bool{}
+	for _, h := range o.RedirectHosts {
+		switch {
+		case !validRedirectHost(h):
+			add("mcp.oauth.redirect_hosts", "invalid host %q: use a host name such as chatgpt.com, or *.example.com for its subdomains", h)
+		case seenHost[strings.ToLower(h)]:
+			add("mcp.oauth.redirect_hosts", "%q is listed twice", h)
+		}
+		seenHost[strings.ToLower(h)] = true
+	}
+	if o.AccessTokenTTL < 5*time.Minute || o.AccessTokenTTL > 24*time.Hour {
+		add("mcp.oauth.access_token_ttl", "must be between 5m and 24h")
+	}
+	if o.RefreshTokenTTL < time.Hour || o.RefreshTokenTTL > 8760*time.Hour {
+		add("mcp.oauth.refresh_token_ttl", "must be between 1h and 8760h")
+	}
+	if o.GrantMaxAge < 0 {
+		add("mcp.oauth.grant_max_age", "must be 0 (no limit) or a positive duration")
+	}
+	if o.RegistrationRateLimit < 1 || o.RegistrationRateLimit > 1000 {
+		add("mcp.oauth.registration_rate_limit", "must be between 1 and 1000")
+	}
+	if o.UnusedClientTTL < time.Hour {
+		add("mcp.oauth.unused_client_ttl", "must be at least 1h")
+	}
+	return errs
+}
+
+var hostLabelRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// validRedirectHost accepts a DNS host name (chatgpt.com) or a wildcard for
+// the subdomains of a name with at least two labels (*.example.com, not
+// *.com). Labels are 1-63 letters, digits and inner hyphens.
+func validRedirectHost(h string) bool {
+	name, wildcard := strings.CutPrefix(strings.ToLower(h), "*.")
+	if name == "" || len(name) > 253 {
+		return false
+	}
+	labels := strings.Split(name, ".")
+	if wildcard && len(labels) < 2 {
+		return false
+	}
+	for _, l := range labels {
+		if !hostLabelRE.MatchString(l) {
+			return false
+		}
+	}
+	return true
+}
+
+// httpsOrLoopback reports whether u is an https URL with a host, or an http
+// URL whose host is a loopback name or address.
+func httpsOrLoopback(u string) bool {
+	p, err := url.Parse(u)
+	if err != nil || p.User != nil || p.Hostname() == "" {
+		return false
+	}
+	switch p.Scheme {
+	case "https":
+		return true
+	case "http":
+		h := p.Hostname()
+		return h == "localhost" || h == "127.0.0.1" || h == "::1"
+	}
+	return false
 }
 
 var telegramSecretRE = regexp.MustCompile(`^[A-Za-z0-9_-]{1,256}$`)

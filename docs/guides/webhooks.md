@@ -87,6 +87,11 @@ because a delivery contains the whole item.
 
 ![The Webhooks screen: a table of deliveries to Home bot, one dead after three attempts and one delivered with response 200](../../site/public/screenshots/webhook-deliveries.png "The Webhooks screen: the delivery log")
 
+A delivery about an item that is in the trash is never sent: it is marked `dead` with the error "the item is in
+the trash", and restoring the item does not revive it (use `redeliver-webhook-delivery`). A delivery whose
+attempt is already in flight when the item is trashed finishes that attempt; if the attempt would be retried, it is
+marked `dead` instead. Both changes appear in the change feed like any other delivery update.
+
 Delivery is at least once. A crash between sending and recording the result sends the same envelope again, with the
 same `id`.
 

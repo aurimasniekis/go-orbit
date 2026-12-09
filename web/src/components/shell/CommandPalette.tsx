@@ -8,6 +8,7 @@ import { openComposer } from '@/features/composer/composer-store'
 import { useQuickCapture } from '@/features/composer/useAfterCreate'
 import { useSignOut } from '@/features/auth/useSignOut'
 import { useViews } from '@/features/views/useViews'
+import { useViewTree } from '@/features/views/useViewTree'
 import { announce } from '@/lib/announce'
 import { useOverlayEscape } from '@/lib/overlay-stack'
 import { useIsMobile, useLayoutMode } from '@/lib/platform'
@@ -41,6 +42,7 @@ export function CommandPalette() {
   const layout = useLayoutMode()
   const { data: session } = useSession()
   const views = useViews()
+  const tree = useViewTree()
   const providers = usePaletteProviders()
   const navigate = useNavigate()
   const signOut = useSignOut()
@@ -51,7 +53,7 @@ export function CommandPalette() {
     if (open) setQuery('')
   }, [open])
 
-  const env = React.useMemo(() => ({ session, views, layout }), [session, views, layout])
+  const env = React.useMemo(() => ({ session, views, layout, tree }), [session, views, layout, tree])
   const asyncEntries = useAsyncPaletteEntries(query, env, open)
   const groups = React.useMemo(() => groupEntries([...collectPaletteEntries(env, providers), ...asyncEntries]), [env, providers, asyncEntries])
 

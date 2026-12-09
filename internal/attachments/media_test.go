@@ -75,3 +75,40 @@ func TestThumbnailsAreBounded(t *testing.T) {
 	r()
 	releases[1]()
 }
+
+// TestTIFFNeverReachesThumbnails pins why the imaging TIFF advisory
+// (GHSA-q7pp-wcgr-pffx, no patched release) is not reachable from uploads:
+// the MIME type comes from the leading bytes, a TIFF header sniffs as a
+// generic file, and only the thumbnailable types reach imaging.Decode.
+func TestTIFFNeverReachesThumbnails(t *testing.T) {
+	tiffHeaders := map[string][]byte{
+		"little-endian": {'I', 'I', '*', 0, 8, 0, 0, 0},
+		"big-endian":    {'M', 'M', 0, '*', 0, 0, 0, 8},
+	}
+	for name, head := range tiffHeaders {
+		t.Run(name, func(t *testing.T) {
+			mimeType := Sniff(head, "image/jpeg") // a declared image type must not matter
+			if mimeType == "image/tiff" || KindOf(mimeType) != KindFile {
+				t.Fatalf("TIFF sniffed as %q (kind %q)", mimeType, KindOf(mimeType))
+			}
+			if thumbnailable(mimeType) {
+				t.Fatalf("TIFF (%q) is thumbnailable", mimeType)
+			}
+		})
+	}
+}
+
+// panicReader stands in for a decoder that panics on hostile input.
+type panicReader struct{}
+
+func (panicReader) Read([]byte) (int, error)       { panic("boom") }
+func (panicReader) Seek(int64, int) (int64, error) { return 0, nil }
+
+// TestMakeThumbRecoversFromPanics: a panic while decoding comes back as an
+// error (logged and skipped by Upload), not a crash of the caller.
+func TestMakeThumbRecoversFromPanics(t *testing.T) {
+	info, err := makeThumb(panicReader{})
+	if err == nil || info != nil || !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("got %+v, %v", info, err)
+	}
+}

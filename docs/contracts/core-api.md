@@ -2,7 +2,7 @@
 
 The shapes the backend serves and the web UI, MCP tools and Terraform provider consume. All paths are under
 `/api/v1`. Times are RFC 3339 UTC strings, or `null`. Lists return `{ "items": [...], "next_cursor": "..." }`.
-Updates need `If-Match: "r<revision>"` (or `*`).
+Updates need `If-Match: "r<revision>"` (or `*`). The quotes are optional: `r3` and `"r3"` are the same, and a weak `W/"r3"` is accepted. This is lenient on purpose (RFC 9110 requires quotes) so MCP agents that send the bare revision still work; anything else is `422` with the expected form.
 
 ## Item
 
@@ -23,6 +23,9 @@ Updates need `If-Match: "r<revision>"` (or `*`).
   "sort_key": "",                         // manual order key (lexicographic) for drag and drop
   "attachments": [ Attachment ], "reminders": [ Reminder ], "calendar": null,
   "links": [ { "url": "https://example.com/tap", "title": "Kitchen tap repair", "site": "Example", "image": "https://…" } ],
+  "trashed_at": null,                     // set while the item is in the trash (see "Trash")
+  "trashed_by": "usr_01…",                // who trashed it; omitted when not trashed
+  "purge_at": "…",                        // trashed_at + trash.retention; omitted when not trashed
   "created_at": "…", "updated_at": "…", "revision": 3
 }
 ```
@@ -36,7 +39,7 @@ Updates need `If-Match: "r<revision>"` (or `*`).
   `telegram` start untriaged (`triaged_at: null`), items created by `user` start triaged.
 - Visibility: a user sees their own items, every `household` item and every item that mentions them (by `@handle`
   in the title or notes, or in `mentions`; see `people.md`), and may change and delete all of these. Other users'
-  `private` items answer 404.
+  `private` items answer 404. Items in the trash are hidden from everyone but their owner (see "Trash").
 - `reminders` are the item's reminders (shape and rules in `notifications.md`); create-item accepts
   `reminders: [{ at | offset, anchor?, channels? }]` and update-item replaces them (entries with `id` are kept,
   others added, the rest deleted). Completing or archiving an item cancels its reminders; moving `due_at` /
@@ -48,18 +51,18 @@ Updates need `If-Match: "r<revision>"` (or `*`).
   the item has no URLs.
 - Writes are atomic: the item row, the label/tag/mention index rows, the search index, new label keys, the audit
   entry, the change-feed row and the outbox events (`item.created`, `item.updated`, `item.completed`,
-  `item.deleted`; see `events.md`) commit together.
+  `item.trashed`, `item.restored`, `item.deleted`; see `events.md`) commit together.
 
 | Operation | Method and path | Notes |
 |---|---|---|
-| list-items | `GET /items` | `filter` (expression), `q` (full-text, every word must match as a prefix; accents ignored), `view` (id or slug: applies its filter, and its sort unless `sort` is given), `near` (`lat,lng,radius_m`, radius 1–100000, wrapping at ±180° longitude; sorts nearest first unless `sort` is given), `sort` (`field:asc|desc`, field = created_at, updated_at, due_at, start_at, title, sort_key, `labels.<key>` (enum keys by value order, numbers numerically), `distance` with `near`, or `relevance` with `q`), `cursor`, `limit`. With `q` and no `sort`, results are ranked by `relevance:desc` (SQLite FTS5 bm25; a title match weighs 10× a notes match; ties by id), also over a view's own sort and the `near` distance default. `relevance` without `q` is 422. A filter that does not compile is 422 `invalid_filter` with `details.position`; a cursor from another sort order is 422 (relevance cursors are stable while the matching items do not change). |
+| list-items | `GET /items` | `filter` (expression), `q` (full-text, every word must match as a prefix; accents ignored), `view` (id or slug: applies its filter, and its sort unless `sort` is given), `folder` (a view folder id, not with `view`: items matching any of the caller's views in that folder or below, each once; see View folders), `near` (`lat,lng,radius_m`, radius 1–100000, wrapping at ±180° longitude; sorts nearest first unless `sort` is given), `sort` (`field:asc|desc`, field = created_at, updated_at, due_at, start_at, title, sort_key, `labels.<key>` (enum keys by value order, numbers numerically), `distance` with `near`, or `relevance` with `q`), `cursor`, `limit`. With `q` and no `sort`, results are ranked by `relevance:desc` (SQLite FTS5 bm25; a title match weighs 10× a notes match; ties by id), also over a view's own sort and the `near` distance default. `relevance` without `q` is 422. A filter that does not compile is 422 `invalid_filter` with `details.position`; a cursor from another sort order is 422 (relevance cursors are stable while the matching items do not change). |
 | create-item | `POST /items` | body: any writable Item field, plus `attachment_ids` (the caller's own unlinked uploads). Optional `Idempotency-Key` header (see below). 201, or 200 on a replay. |
 | capture-item | `POST /items/capture` | `{ "text": "…", "attachment_ids": [] }` — first line is the title; `key=value`, `#tag`, `@mention` tokens are extracted and removed from the title (grammar: `parse.md`). 422 when nothing but tokens is left for the title. Optional `Idempotency-Key` header. 201, or 200 on a replay. |
 | parse-text | `POST /items/parse` | `{ "text" }` → `{ title, body_md, labels, tags, mentions, urls, tokens: [{kind, start, end, text, key, value}] }`, no write; offsets in UTF-16 code units |
 | get-item | `GET /items/{id}` | |
 | update-item | `PATCH /items/{id}` | partial: only present fields change; `labels`, `tags`, `mentions` replace the whole set; `set_labels` / `unset_labels`, `add_tags` / `remove_tags` change parts; `null` clears `due_at`, `start_at`, `end_at`, `place`; `triaged: true/false` moves the item out of / back into the Inbox. If-Match required. |
 | complete-item | `POST /items/{id}/complete` | status `done` (same as update-item with `status: "done"`); If-Match optional |
-| delete-item | `DELETE /items/{id}` | also deletes its attachments; If-Match optional |
+| delete-item | `DELETE /items/{id}` | moves the item to its owner's trash (see "Trash"); `409 item_trashed` when it is there already; If-Match optional |
 | triage-item | `POST /items/{id}/triage` | marks triaged (leaves Inbox); no change when already triaged; If-Match optional |
 | reopen-item | `POST /items/{id}/reopen` | status `open` from `done` or `archived` (same as update-item with `status: "open"`): clears `completed_at`, re-arms reminders that have not fired, audits `item.reopen`, emits `item.updated`. An `open` or `in_progress` item is returned unchanged (same revision). If-Match optional. MCP `reopen_item`. |
 
@@ -68,8 +71,37 @@ Updates need `If-Match: "r<revision>"` (or `*`).
 user's key covers all their sessions, a token's key only that token. Within 24 hours, the same key with the same
 operation and body returns the item it created with **200**, `ETag` and `Idempotent-Replayed: true` (the item as it
 is now; nothing is written, audited or emitted); a first request answers **201**. The same key with another body
-or the other operation is **409 `idempotency_key_reused`**; a key whose item was deleted is 409 too. A malformed key
+or the other operation is **409 `idempotency_key_reused`**; a key whose item was deleted (or is in the trash) is 409 too. A malformed key
 is 422. Keys expire after 24 hours (pruned hourly) and may then be reused.
+
+### Trash
+
+Deleting an item moves it to its owner's trash; nothing is lost until the purge. While an item is in the trash:
+
+- It is absent from every read path except get-item and the trash operations: list-items (filters, `q`, views,
+  `near`), view and label counts, tags and mentions, reminders (they do not fire), notifications (pending ones are
+  never sent), calendar events (the event is removed), webhook deliveries (`item_title` is `null`, redelivery is
+  409, and a pending delivery is marked dead when the worker claims it), MCP tools and resources. People it was shared with (household, mentions) get 404, and so do its
+  attachments and reminders. `internal/acceptance/trash_leak_test.go` checks every operation.
+- get-item returns it to its owner and to whoever deleted it, with `trashed_at`, `trashed_by` and `purge_at`. Every change to it, by its owner,
+  is `409 item_trashed`.
+- The change feed reports it `deleted` when trashed and `created` when restored.
+
+The purge (`items.trash.purge`, hourly) deletes items trashed more than `trash.retention` (default `720h`) ago for
+good, with their attachments (their files go with the next `attachments.purge`), index and full-text rows, in
+batches of 100; it audits `item.purge` and emits `item.deleted`. Orbit has no sub-items, so nothing else moves
+with an item.
+
+| Operation | Method and path | Notes |
+|---|---|---|
+| list-trash | `GET /trash` | the trashed items the caller owns or deleted, most recently trashed first; `cursor`, `limit`; the page also carries `total` (the whole trash) and `owned` (what empty-trash deletes) |
+| restore-item | `POST /items/{id}/restore` | puts the item back as it was; reminders whose time passed meanwhile become `fired` without a notification; the calendar event comes back if its account still exists. `409 item_not_trashed` for a live item. Audits `item.restore`, emits `item.restored`. If-Match optional. |
+| delete-forever | `DELETE /trash/{id}` | deletes a trashed item for good; `409 item_not_trashed` for a live item. Audits `item.delete`, emits `item.deleted`. If-Match optional. |
+| empty-trash | `DELETE /trash` | deletes every item the caller has in the trash for good → `{ "deleted": n }`. Audits `item.delete` per item and `trash.empty`. |
+
+The owner sees a trashed item, restores it and deletes it for good. A household member who deleted it sees it in
+list-trash and get-item and can restore it (so Undo works), but delete-forever and empty-trash only act on items
+they own (delete-forever on someone else's item is 404). delete-item audits `item.trash` and emits `item.trashed`.
 
 ## Attachment
 
@@ -85,7 +117,8 @@ is 422. Keys expire after 24 hours (pruned hourly) and may then be reused.
 the declared type only tells audio from video in shared containers. `thumb_url` is null when there is none
 (images get a JPEG or PNG thumbnail, at most 640 px, EXIF orientation applied; images over 24 megapixels get none,
 and at most two images are decoded at a time).
-An attachment is visible to whoever can see its item; an unlinked upload only to its uploader.
+An attachment is visible to whoever can see its item; an unlinked upload only to its uploader; the attachments of a
+trashed item only to the item's owner, read-only.
 
 | Operation | Method and path | Notes |
 |---|---|---|
@@ -156,6 +189,72 @@ they get positions 1..n — the caller's own views for everyone who sees them, s
 built-in, unknown, invisible or repeated ids are 422; returns `{ items }` as list-views), `reset-view-preferences`,
 and `validate-filter`: `POST /filters/validate` `{ "filter" }` → `{ "ok": true }` or
 `{ "ok": false, "message", "position" }`.
+
+### View folders
+
+```json
+{ "id": "vfd_01…", "owner_id": "usr_01…", "parent_id": null,   // null at the top level
+  "name": "Travel", "icon": "plane", "description": "", "position": 0,
+  "shared_with": [], "share_root": false, "depth": 1,          // shared_with: owner only
+  "view_count": 3,                                             // views directly inside that the caller sees
+  "path": [], "subtree": { "folders": 2, "own_views": 5, "other_views": 1, "shared_out_views": 2 },
+  "revision": 1, "created_at": "…", "updated_at": "…" }
+```
+
+Folders organise the views in the sidebar: a tree up to 4 levels deep (a top-level folder has `depth` 1), at most 200
+folders per user, names 1–80 characters (not unique). A view's `folder_id` is the caller's own placement (null at the top
+level and for built-in views, which cannot be filed). `path` (the folders above, top level first) and `subtree` (counts at
+any depth: `folders`, the caller's `own_views`, `other_views` shared with the caller and filed there, and
+`shared_out_views`, the own views shared with others) come with `get-view-folder` only; `subtree` only for the owner.
+Operations (`items.read`; the rest `items.write`):
+`list-view-folders` (→ `{ items }` flat, in tree order), `get-view-folder`, `create-view-folder` (last among its
+siblings, 201), `update-view-folder` (PUT, `If-Match` required), `delete-view-folder` (`If-Match`, 200, MCP
+destructive) and `arrange-views`. Update replaces name, icon, description and `shared_with`; an omitted `parent_id` or
+`position` keeps the place, `parent_id: ""` moves to the top level, and a move puts the folder last in its new parent
+unless it sends a `position` that differs from the current one (a full PUT that sends the current position back does not
+undo the move; the same holds for `update-view` and `folder_id`). Errors: 422 `folder_cycle` (into itself or below),
+`folder_too_deep`, `too_many_folders`, `folder_not_yours`; 404 for a folder or parent that does not exist or is
+not visible. By default deleting never deletes views: the subfolders and views (including views shared with the owner that
+they filed there, and shared folders they placed there) move to the parent, after what is there, each with a revision
+bump, change row and event. With `?delete_views=true` the folder, every folder below it and the owner's views in any of
+them are deleted (each view with its own `view.delete` audit row, change row and `view.deleted` event; more than 200
+views is 422 `folder_too_large` and changes nothing); views shared with the owner and shared folders they placed inside
+are only moved to the parent. The response is `{ "deleted_folders", "deleted_views", "moved_folders", "moved_views" }`
+(ids only, all of them ones the caller could see); the audit row `view_folder.delete` has the `mode` and the counts.
+
+**Sharing.** A folder's `shared_with` (owner only, validated like a view's: existing users, not the owner, at most 50)
+shares it with everything inside: user U sees a folder they own or one whose `shared_with`, or an ancestor's, lists
+them; U sees a custom view they own, one whose `shared_with` lists them, or one whose owner filed it (`views.folder_id`)
+in a folder U sees. Views a third person shared with the owner and the owner filed in the folder are the owner's own
+placement and are never passed on. Moving a view or folder into a shared folder shares it; moving it out stops that.
+Recipients are readers: inside a share every change is 409 (only the owner) or 422 `folder_not_yours` (filing a view,
+creating a folder, arranging), and a folder they cannot see is 404. A recipient's `share_root` (a shared folder whose
+parent they cannot see) is listed where they placed it — `parent_id` is their own folder or null, never the owner's —
+and they may change only its `parent_id` (one of their folders, or `""`) and `position`, for themselves, through
+`update-view-folder` or `arrange-views`; its ETag is the folder revision plus their placement's. Inside a share they see
+the owner's structure and order, `path` stops at their own folders, `depth` counts in their tree (it can pass 4),
+`shared_with` is empty and `subtree` absent. A view both shared directly and inside a share is shown once, inside it.
+Changes to a shared folder, and to views inside one, are recorded with household visibility so recipients' clients
+refetch; household members who are not recipients see only the id and the action, as for shared views.
+
+**All items.** `list-items` with `folder` returns the items the caller can see that match the filter of at least one
+custom view they see in that folder or any folder below it in their tree (for a recipient: the owner's views in the
+share; for the owner: their views and the views shared with them that they filed there), each item once. Every filter
+is compiled as the caller's (`me()` is the caller), a filter that no longer compiles is skipped, and a folder with no
+views lists nothing. More than 50 views is 422 `folder_too_large`; `folder` with `view` is 422. It combines with
+`filter`, `q`, `near`, `sort` and the cursor; the default sort is `created_at:desc` (never a view's).
+
+`arrange-views` (`PUT /views/arrange`) takes `{ "folder_id": "" | "vfd_…", "folders": [ids], "views": [ids or slugs] }`
+(at most 200 of each, at least one in all) and makes them the children of that folder in this order, with positions 1..n
+per kind, moving any that were elsewhere, in one transaction with one `view.arrange` audit row. The caller's other
+siblings in the target (their own folders and views, and views shared with them that they see there) follow the listed
+ones at n+1.. in the order the lists show them (position, then name, then id); only rows whose position changes are
+written. Built-in, unknown or repeated ids are 422, and the target must be one of the caller's own folders. Own views
+and folders move for everyone; views shared with the caller and their share roots are filed and positioned for the
+caller only; anything inside a folder shared with the caller is 422 `folder_not_yours`. It returns
+`{ views, folders }` as the two list operations. `list-views` takes `folder` (a folder id, or `root`) to list the views
+directly in one folder. `order-views` keeps working: positions only matter among siblings (it skips views inside a
+folder shared with the caller, which keep the owner's order).
 
 ### Filter language
 

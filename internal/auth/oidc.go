@@ -71,9 +71,10 @@ func (c *oidcClient) init(ctx context.Context) error {
 }
 
 // OIDCStart begins an authorisation-code flow with PKCE, state and nonce.
-// purpose is "login" or "link" (userID required for link). It returns the
+// purpose is "login" or "link" (userID required for link). next is the path
+// a login returns to; it is kept only when SafeNext accepts it. It returns the
 // provider URL and the raw state, which the caller binds to a cookie.
-func (s *Service) OIDCStart(ctx context.Context, purpose, userID string) (redirect, state string, err error) {
+func (s *Service) OIDCStart(ctx context.Context, purpose, userID, next string) (redirect, state string, err error) {
 	if s.oidc == nil {
 		return "", "", ErrOIDCDisabled
 	}
@@ -87,8 +88,12 @@ func (s *Service) OIDCStart(ctx context.Context, purpose, userID string) (redire
 	if purpose == "link" {
 		uid = userID
 	}
-	if _, err := s.db.W.ExecContext(ctx, `INSERT INTO oidc_flows(state_hash, nonce, verifier, purpose, user_id, expires_at) VALUES (?, ?, ?, ?, ?, ?)`,
-		sha256Hex(state), nonce, verifier, purpose, uid, ms(s.now().Add(10*time.Minute))); err != nil {
+	var nx any
+	if safe, ok := SafeNext(next); ok && purpose == "login" {
+		nx = safe
+	}
+	if _, err := s.db.W.ExecContext(ctx, `INSERT INTO oidc_flows(state_hash, nonce, verifier, purpose, user_id, next, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		sha256Hex(state), nonce, verifier, purpose, uid, nx, ms(s.now().Add(10*time.Minute))); err != nil {
 		return "", "", err
 	}
 	u := s.oidc.conf.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier))
@@ -101,6 +106,7 @@ type OIDCResult struct {
 	Token   string // new session token for login
 	Session *SessionInfo
 	UserID  string
+	Next    string // validated same-origin path to continue to after a login; empty means the default
 }
 
 // OIDCCallback completes the flow: it checks the state (and that it matches
@@ -119,11 +125,11 @@ func (s *Service) OIDCCallback(ctx context.Context, state, cookieState, code str
 		return nil, ErrOIDCState
 	}
 	var nonce, verifier, purpose string
-	var userID sql.NullString
+	var userID, next sql.NullString
 	var exp int64
 	err := s.tx(ctx, func(tx *sql.Tx) error {
-		if err := tx.QueryRowContext(ctx, `SELECT nonce, verifier, purpose, user_id, expires_at FROM oidc_flows WHERE state_hash = ?`, sha256Hex(state)).
-			Scan(&nonce, &verifier, &purpose, &userID, &exp); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT nonce, verifier, purpose, user_id, next, expires_at FROM oidc_flows WHERE state_hash = ?`, sha256Hex(state)).
+			Scan(&nonce, &verifier, &purpose, &userID, &next, &exp); err != nil {
 			return ErrOIDCState
 		}
 		_, err := tx.ExecContext(ctx, `DELETE FROM oidc_flows WHERE state_hash = ?`, sha256Hex(state))
@@ -159,7 +165,15 @@ func (s *Service) OIDCCallback(ctx context.Context, state, cookieState, code str
 		}
 		return &OIDCResult{Purpose: "link", UserID: userID.String}, nil
 	default:
-		return s.oidcLogin(ctx, idt.Issuer, idt.Subject, claims.Email, claims.PreferredUsername, claims.Name)
+		res, err := s.oidcLogin(ctx, idt.Issuer, idt.Subject, claims.Email, claims.PreferredUsername, claims.Name)
+		if err != nil {
+			return nil, err
+		}
+		// Checked again on the way out: the stored value is only trusted once SafeNext agrees.
+		if safe, ok := SafeNext(next.String); ok {
+			res.Next = safe
+		}
+		return res, nil
 	}
 }
 

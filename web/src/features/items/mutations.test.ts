@@ -139,39 +139,42 @@ describe('triage', () => {
 })
 
 describe('remove', () => {
-  it('hides the item at once and only deletes after the undo window', async () => {
-    vi.useFakeTimers()
+  it('hides the item at once and moves it to the trash', async () => {
     const { item, ids, actions } = setup()
     respond = () => new Response(null, { status: 204 })
     actions.remove(item)
     expect(ids('inbox')).toEqual(['itm_b'])
     expect(pendingDeletes.state.has('itm_a')).toBe(true)
-    expect(calls).toHaveLength(0)
-    await vi.advanceTimersByTimeAsync(5000)
+    await vi.waitFor(() => expect(pendingDeletes.state.has('itm_a')).toBe(false))
     expect(calls[0]).toMatchObject({ method: 'DELETE', path: '/items/itm_a', ifMatch: '"r4"' })
-    expect(pendingDeletes.state.has('itm_a')).toBe(false)
+    expect(ids('inbox')).toEqual(['itm_b'])
+    expect(toastMock).toHaveBeenCalledWith('Moved to trash', expect.objectContaining({ description: item.title }))
   })
 
-  it('Undo restores the item and never sends the delete', async () => {
-    vi.useFakeTimers()
-    const { item, ids, actions } = setup()
-    respond = () => new Response(null, { status: 204 })
+  it('Undo restores the item from the trash', async () => {
+    const { qc, item, actions } = setup()
+    respond = (c) => (c.method === 'DELETE' ? new Response(null, { status: 204 }) : jsonResponse(200, { ...item, revision: 6 }))
     actions.remove(item)
-    const undo = toastMock.mock.calls.find((c) => c[0] === 'Deleted')![1].action.onClick as () => void
+    await vi.waitFor(() => expect(toastMock).toHaveBeenCalledWith('Moved to trash', expect.anything()))
+    const undo = toastMock.mock.calls.find((c) => c[0] === 'Moved to trash')![1].action.onClick as () => void
     undo()
-    expect(ids('inbox')).toEqual(['itm_a', 'itm_b'])
-    await vi.advanceTimersByTimeAsync(6000)
-    expect(calls).toHaveLength(0)
-    expect(pendingDeletes.state.has('itm_a')).toBe(false)
+    await vi.waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/items/itm_a/restore')).toBe(true))
+    await vi.waitFor(() => expect(qc.getQueryData<Item>(qk.item('itm_a'))).toMatchObject({ id: 'itm_a', revision: 6 }))
   })
 
   it('puts the item back when the delete conflicts', async () => {
-    vi.useFakeTimers()
     const { item, ids, actions } = setup()
     respond = () => jsonResponse(412, { error: { code: 'revision_mismatch', message: 'changed' } })
     actions.remove(item)
-    await vi.advanceTimersByTimeAsync(5000)
+    await vi.waitFor(() => expect(toastMock).toHaveBeenCalledWith(expect.stringContaining('was not deleted'), expect.anything()))
     expect(ids('inbox')).toEqual(['itm_a', 'itm_b'])
-    expect(toastMock).toHaveBeenCalledWith(expect.stringContaining('was not deleted'), expect.anything())
+  })
+
+  it('leaves the item out when it was already deleted elsewhere', async () => {
+    const { item, ids, actions } = setup()
+    respond = () => jsonResponse(409, { error: { code: 'item_trashed', message: 'in the trash' } })
+    actions.remove(item)
+    await vi.waitFor(() => expect(pendingDeletes.state.has('itm_a')).toBe(false))
+    expect(ids('inbox')).toEqual(['itm_b'])
   })
 })

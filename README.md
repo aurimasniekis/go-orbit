@@ -28,9 +28,10 @@ Orbit keeps one kind of thing, an **item**, and gives you many ways to put items
   Attach images, audio and files by paste, drop or picker ([composer](docs/guides/composer.md)).
 - **Labels are your custom fields.** `urgency=high` or `aisle=dairy` works the moment you type it. Define the key
   and it gets a display name, a type, ordered values and colours ([views](docs/guides/views.md)).
-- **Views instead of folders.** Inbox, Today, Upcoming and Anytime are built in. Your own views are saved filters
+- **Views, kept in folders.** Inbox, Today, Upcoming and Anytime are built in. Your own views are saved filters
   in one [filter language](docs/guides/filters.md), shown as a list, board, table, gallery, timeline, shopping
-  aisle or grid.
+  aisle or grid. File them in nested folders with icons, open a folder to see every item its views match, and
+  share a whole folder with the household ([folders](docs/guides/views.md#folders)).
 - **Assistants are first-class.** Every API operation is also an MCP tool, over streamable HTTP and stdio, with the
   same validation, permissions and audit log as the UI. What an assistant saves lands in your Inbox for review
   ([MCP](docs/guides/mcp.md)).
@@ -164,6 +165,11 @@ is also readable here. The full index is [docs/README.md](docs/README.md).
 - Natural-language dates are read in the browser composer only. API, MCP, Telegram and Pulse callers send
   structured times.
 - No recurring items and no sub-items (use Markdown task lists in the notes).
+- OAuth for MCP apps (ChatGPT) is tested with a fake OAuth client only; a connection from ChatGPT itself has not been
+  verified yet. The Terraform provider does not manage OAuth clients.
+- Folders: dragging a view or folder into another folder is not supported (use Move to…). A folder shared with you
+  is read-only: no editor roles, and you cannot hide it. A folder's All items is a plain list without grouping or a
+  count, and combines at most 50 views.
 - Dark theme only.
 - Link previews show the title and site only. Preview images and favicons are not shown, because the content
   security policy allows images from Orbit itself only.

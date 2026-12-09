@@ -15,6 +15,8 @@ export function etagFor(revision: number): string {
 export interface ListParams {
   /** View id or slug: applies its filter and (unless sort is given) its sort. */
   view?: string
+  /** View folder id: items matching any view in it or below (not with view). */
+  folder?: string
   filter?: string
   q?: string
   near?: string
@@ -54,6 +56,11 @@ export function triageItem(id: string, ifMatch?: string): Promise<Item> {
 
 export function deleteItem(id: string, ifMatch?: string): Promise<void> {
   return api<void>(`/items/${encodeURIComponent(id)}`, { method: 'DELETE', ifMatch })
+}
+
+/** untrashItem takes an item out of the trash (restore-item). Allowed for its owner and for whoever deleted it. */
+export function untrashItem(id: string, ifMatch?: string): Promise<Item> {
+  return api<Item>(`/items/${encodeURIComponent(id)}/restore`, { method: 'POST', ifMatch })
 }
 
 export function listLabelKeys(signal?: AbortSignal): Promise<LabelKey[]> {

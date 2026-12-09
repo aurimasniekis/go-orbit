@@ -224,7 +224,7 @@ attempts is marked failed and skipped).
 ## `orbit.item.deleted.v1`
 
 - Subject: `evt.orbit.item.deleted.<id>`
-- Sent when: An item is deleted (the payload is its last state).
+- Sent when: An item is deleted for good: from the trash (delete-forever, empty-trash) or by the purge trash.retention after it was trashed (the payload is its last state).
 
 ```json
 {
@@ -316,6 +316,126 @@ attempts is marked failed and skipped).
     "person_id",
     "handle",
     "kind"
+  ],
+  "type": "object"
+}
+```
+
+## `orbit.item.restored.v1`
+
+- Subject: `evt.orbit.item.restored.<id>`
+- Sent when: An item comes back from the trash (restore-item).
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "body_md": {
+      "description": "The item's notes; only when events.pulse.include_body is true.",
+      "type": "string"
+    },
+    "due_at": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "labels": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "source": {
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "open",
+        "in_progress",
+        "done",
+        "archived"
+      ],
+      "type": "string"
+    },
+    "tags": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "title": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "title",
+    "status",
+    "labels",
+    "tags",
+    "source"
+  ],
+  "type": "object"
+}
+```
+
+## `orbit.item.trashed.v1`
+
+- Subject: `evt.orbit.item.trashed.<id>`
+- Sent when: An item is moved to the trash (delete-item). It is hidden everywhere until it is restored (item.restored) or deleted for good (item.deleted).
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "body_md": {
+      "description": "The item's notes; only when events.pulse.include_body is true.",
+      "type": "string"
+    },
+    "due_at": {
+      "format": "date-time",
+      "type": "string"
+    },
+    "id": {
+      "type": "string"
+    },
+    "labels": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "type": "object"
+    },
+    "source": {
+      "type": "string"
+    },
+    "status": {
+      "enum": [
+        "open",
+        "in_progress",
+        "done",
+        "archived"
+      ],
+      "type": "string"
+    },
+    "tags": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "title": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "id",
+    "title",
+    "status",
+    "labels",
+    "tags",
+    "source"
   ],
   "type": "object"
 }
@@ -739,6 +859,78 @@ attempts is marked failed and skipped).
   "required": [
     "id",
     "slug"
+  ],
+  "type": "object"
+}
+```
+
+## `orbit.view_folder.created.v1`
+
+- Subject: `evt.orbit.view_folder.created.<id>`
+- Sent when: A view folder is created.
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "revision": {
+      "format": "int64",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "type": "object"
+}
+```
+
+## `orbit.view_folder.deleted.v1`
+
+- Subject: `evt.orbit.view_folder.deleted.<id>`
+- Sent when: A view folder is deleted.
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "revision": {
+      "format": "int64",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id"
+  ],
+  "type": "object"
+}
+```
+
+## `orbit.view_folder.updated.v1`
+
+- Subject: `evt.orbit.view_folder.updated.<id>`
+- Sent when: A view folder is renamed, moved, reordered or shared, or moves up because its parent was deleted.
+
+```json
+{
+  "additionalProperties": false,
+  "properties": {
+    "id": {
+      "type": "string"
+    },
+    "revision": {
+      "format": "int64",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "id"
   ],
   "type": "object"
 }

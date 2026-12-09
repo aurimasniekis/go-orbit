@@ -78,7 +78,7 @@ func (h *Calendar) Register(a *api.API) {
 	}
 	api.Register(a, api.Op{ID: "update-calendar-account", Method: http.MethodPatch, Path: "/calendar/accounts/{id}", Summary: "Change a calendar account",
 		Description: "Renames the account, changes its default calendar, or (CalDAV) changes the server URL, user name or password. New " +
-			"credentials are checked first; then the account is active again and its queued event changes are retried. Send the ETag as If-Match (or *).",
+			"credentials are checked first; then the account is active again and its queued event changes are retried. Send the revision as If-Match, quoted or not (r3 or \"r3\"), or * to overwrite.",
 		Tags: tags, Permission: auth.PermItemsWrite, MCP: api.MCPWrite},
 		func(ctx context.Context, in *patchIn) (*calAccountOut, error) {
 			rev, err := in.Revision(true)

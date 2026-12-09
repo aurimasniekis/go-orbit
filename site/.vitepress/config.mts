@@ -17,6 +17,7 @@ const guidePages: Record<string, string> = {
   webhooks: '/guide/people-and-bots',
   pulse: '/guide/pulse',
   calendar: '/guide/calendar',
+  trash: '/guide/trash',
   telegram: '/guide/telegram',
   'pwa-ios': '/guide/ios',
   install: '/operators/install',
@@ -33,6 +34,7 @@ const contractPages: Record<string, string> = {
   people: '/reference/contracts/people',
   pulse: '/reference/contracts/pulse',
   calendar: '/reference/contracts/calendar',
+  oauth: '/reference/contracts/oauth',
   events: '/reference/events',
 };
 const referencePages: Record<string, string> = {
@@ -217,6 +219,7 @@ export default withMermaid(
             { text: 'People and webhook bots', link: '/guide/people-and-bots' },
             { text: 'Pulse events and rules', link: '/guide/pulse' },
             { text: 'Calendar', link: '/guide/calendar' },
+            { text: 'Trash', link: '/guide/trash' },
             { text: 'Telegram', link: '/guide/telegram' },
             { text: 'Orbit on an iPhone', link: '/guide/ios' },
           ],
@@ -252,6 +255,7 @@ export default withMermaid(
                 { text: 'People and webhooks', link: '/reference/contracts/people' },
                 { text: 'Pulse rules', link: '/reference/contracts/pulse' },
                 { text: 'Calendar', link: '/reference/contracts/calendar' },
+                { text: 'OAuth for MCP apps', link: '/reference/contracts/oauth' },
               ],
             },
           ],

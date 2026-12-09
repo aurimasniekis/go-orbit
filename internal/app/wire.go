@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"github.com/aurimasniekis/go-orbit/internal/authapi"
 	"github.com/aurimasniekis/go-orbit/internal/calendar"
 	"github.com/aurimasniekis/go-orbit/internal/changes"
+	"github.com/aurimasniekis/go-orbit/internal/config"
 	"github.com/aurimasniekis/go-orbit/internal/domain"
 	"github.com/aurimasniekis/go-orbit/internal/events"
 	"github.com/aurimasniekis/go-orbit/internal/items"
@@ -152,6 +154,8 @@ func (a *App) wire(o Options) error {
 		ao.OIDC = &auth.OIDCOptions{Issuer: c.Auth.OIDC.Issuer, ClientID: c.Auth.OIDC.ClientID, ClientSecret: c.Auth.OIDC.ClientSecret,
 			Scopes: c.Auth.OIDC.Scopes, RedirectURL: redirect, DisplayName: c.Auth.OIDC.DisplayName, AllowProvisioning: c.Auth.OIDC.AllowProvisioning}
 	}
+	ao.OAuth = oauthOptions(c)
+	ao.OAuth.MetadataFetcher = &auth.MetadataFetcher{Policy: a.fetchPolicy, RootCAs: o.OAuthMetadataRootCAs}
 	a.Auth = auth.New(a.DB, a.Clock, ao, a.Log, a.Metrics)
 	authapi.SetAuditDB(a.DB)
 	loc, err := time.LoadLocation(c.Locale.Timezone)
@@ -159,7 +163,8 @@ func (a *App) wire(o Options) error {
 		return err
 	}
 	rec := &events.Recorder{Enabled: c.Events.Pulse.Enabled, Source: c.Events.Pulse.Source, IncludeBody: c.Events.Pulse.IncludeBody}
-	s := &Services{AuthAPI: &authapi.Handlers{Auth: a.Auth, Now: a.Clock.Now}, Events: rec, Loc: loc,
+	s := &Services{AuthAPI: &authapi.Handlers{Auth: a.Auth, Now: a.Clock.Now, Log: a.Log,
+		OAuth: authapi.OAuthConfig{Enabled: c.MCP.Enabled && c.MCP.OAuth.Enabled, Issuer: strings.TrimRight(c.HTTP.PublicURL, "/")}}, Events: rec, Loc: loc,
 		Deps: domain.Deps{DB: a.DB, Clock: a.Clock, Events: rec, Changes: changes.NewHub(), Loc: loc}}
 	a.Svc = s
 	if err := checkFeatureOrder(features); err != nil {
@@ -172,7 +177,21 @@ func (a *App) wire(o Options) error {
 	}
 	a.wireEvents(s)
 	a.RegisterJob(Job{Name: "auth.purge", Interval: time.Hour, RunAtStart: true, Run: a.Auth.PurgeSessions})
+	a.RegisterJob(Job{Name: "oauth.purge", Interval: time.Hour, RunAtStart: true, Run: a.Auth.PurgeOAuth})
 	return nil
+}
+
+// oauthOptions maps mcp.oauth onto the auth service. The resource every
+// OAuth token is bound to is derived from http.public_url only.
+func oauthOptions(c config.Config) *auth.OAuthOptions {
+	o := c.MCP.OAuth
+	resource, _ := url.JoinPath(c.HTTP.PublicURL, api.Prefix, "mcp")
+	scopes := make([]auth.Permission, len(o.Scopes))
+	for i, s := range o.Scopes {
+		scopes[i] = auth.Permission(s)
+	}
+	return &auth.OAuthOptions{Enabled: o.Enabled && c.MCP.Enabled, Resource: resource, Scopes: scopes, RedirectHosts: o.RedirectHosts,
+		ClientMetadataDocuments: o.ClientMetadataDocuments, AccessTTL: o.AccessTokenTTL, RefreshTTL: o.RefreshTokenTTL, GrantMaxAge: o.GrantMaxAge, UnusedClientTTL: o.UnusedClientTTL}
 }
 
 // OpenAPI returns the API document without opening a database.

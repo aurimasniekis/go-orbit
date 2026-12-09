@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
-import { Bot, Keyboard, LogOut, PanelLeft, Plus, SlidersHorizontal, Webhook } from 'lucide-react'
+import { Bot, FolderPlus, Keyboard, LogOut, PanelLeft, Plus, SlidersHorizontal, Webhook } from 'lucide-react'
 import * as React from 'react'
 import { Store, useSelector } from '@tanstack/react-store'
 import type { Permission, SessionInfo } from '@/lib/session'
@@ -7,6 +7,8 @@ import { can } from '@/lib/session'
 import type { LayoutMode } from '@/lib/platform'
 import { resolveIcon } from '@/lib/icons'
 import type { NavViews } from '@/features/views/useViews'
+import { openNewFolder } from '@/features/views/folder-dialogs'
+import { pathLabel, type ViewTree } from '@/features/views/tree'
 import { openComposer } from '@/features/composer/composer-store'
 import { openNewView } from '@/features/views/new-view'
 import { searchItemEntries } from '@/features/search/palette-items'
@@ -57,6 +59,8 @@ export interface PaletteEntry {
 export interface PaletteEnv {
   session: SessionInfo | undefined
   views: NavViews
+  /** Your folders and views as a tree (folders in the palette, a view's path as its description). */
+  tree?: ViewTree
   /** Current shell layout, so providers can hide entries that do nothing there. */
   layout: LayoutMode
 }
@@ -192,7 +196,21 @@ export const usePaletteOpen = () => useSelector(paletteStore, (s) => s.open)
 
 registerAsyncPaletteEntries('core.items', (query, signal) => searchItemEntries(query, signal))
 
-registerPaletteEntries('core.views', ({ views }) => [
+registerPaletteEntries('core.folders', ({ tree }) =>
+  (tree?.flat ?? []).map(
+    (f): PaletteEntry => ({
+      id: `folder.${f.id}`,
+      group: 'Views',
+      label: `Open folder ${f.folder.name}`,
+      icon: resolveIcon(f.folder.icon || 'folder'),
+      description: pathLabel(tree!, f) || undefined,
+      keywords: ['folder', f.folder.name],
+      perform: (ctx) => ctx.navigate(`/folders/${encodeURIComponent(f.id)}`),
+    }),
+  ),
+)
+
+registerPaletteEntries('core.views', ({ views, tree }) => [
   ...views.smart.map(
     (v): PaletteEntry => ({
       id: `view.${v.slug}`,
@@ -210,6 +228,7 @@ registerPaletteEntries('core.views', ({ views }) => [
       group: 'Views',
       label: v.name,
       icon: resolveIcon(v.icon),
+      description: tree?.views.get(v.id) ? pathLabel(tree, tree.views.get(v.id)!) || undefined : undefined,
       keywords: ['view', v.slug],
       perform: (ctx) => ctx.navigate(`/views/${encodeURIComponent(v.slug)}`),
     }),
@@ -245,6 +264,7 @@ registerPaletteEntries('core.navigation', () => [
 
 registerPaletteEntries('core.actions', ({ layout }) => [
   { id: 'action.new-item', group: 'Actions', label: 'New item', icon: Plus, shortcut: 'c', keywords: ['capture', 'create', 'add', 'task', 'note'], perform: () => openComposer() },
+  { id: 'action.new-folder', group: 'Actions', label: 'New folder', icon: FolderPlus, keywords: ['create', 'group', 'organise'], perform: () => openNewFolder() },
   { id: 'action.new-view', group: 'Actions', label: 'New view', icon: SlidersHorizontal, keywords: ['create', 'filter', 'board'], perform: () => openNewView() },
   ...(layout === 'desktop'
     ? [{ id: 'action.toggle-sidebar', group: 'Actions', label: 'Toggle sidebar', icon: PanelLeft, shortcut: '[', keywords: ['collapse', 'expand', 'rail'], perform: () => toggleSidebar() }]

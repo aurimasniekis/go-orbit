@@ -10,7 +10,7 @@ import { Spinner } from '@/components/ui/feedback'
 import { TOTPEnrollment } from '@/features/auth/TOTPEnrollment'
 import { api, ApiError, setCSRFToken } from '@/lib/api/client'
 import { sessionQuery, type SessionInfo } from '@/lib/session'
-import { safeNext, signInErrorText, stepFor, type SignInStep } from '@/lib/signin'
+import { oidcStartHref, safeNext, signInErrorText, stepFor, type SignInStep } from '@/lib/signin'
 
 export const Route = createFileRoute('/sign-in')({
   validateSearch: (s: Record<string, unknown>): { error?: string; next?: string } => ({
@@ -194,7 +194,7 @@ function SignIn() {
                     </div>
                   )}
                   <Button asChild variant={passwordAllowed ? 'secondary' : 'primary'} size="lg" block>
-                    <a href="/api/v1/auth/oidc/start?purpose=login">
+                    <a href={oidcStartHref(next)}>
                       <KeyRound aria-hidden="true" />
                       Continue with {cfg.oidc_display_name || 'single sign-on'}
                     </a>

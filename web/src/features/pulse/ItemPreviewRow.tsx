@@ -8,7 +8,7 @@ import type { ItemPreview } from './api'
 
 const STATUSES: ItemStatus[] = ['open', 'in_progress', 'done', 'archived']
 const noop = async () => {}
-const NO_ACTIONS: ItemActions = { toggleDone: noop, complete: noop, reopen: noop, triage: noop, untriage: noop, update: noop, remove: () => {} }
+const NO_ACTIONS: ItemActions = { toggleDone: noop, complete: noop, reopen: noop, triage: noop, untriage: noop, update: noop, remove: () => {}, restore: async () => undefined }
 const FIELDS = { labels: true as const, tags: true, source: true, attachments: true }
 
 /** previewItem turns a dry-run item into the Item shape the list row renders. */
@@ -34,6 +34,7 @@ export function previewItem(p: ItemPreview, now: Date): Item {
     reminders: [],
     calendar: null,
     links: [],
+    trashed_at: null,
     completed_at: null,
     created_at: at,
     updated_at: at,

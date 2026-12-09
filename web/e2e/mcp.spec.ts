@@ -43,7 +43,7 @@ test('connect an assistant: create a token, see it in the snippets, revoke it', 
 
   await page.goto('/mcp')
   await expect(page.getByRole('heading', { level: 1, name: 'MCP' })).toBeVisible()
-  await expect(page.getByLabel('Server URL')).toHaveText(`${new URL(page.url()).origin}/api/v1/mcp`)
+  await expect(page.getByLabel('Server URL', { exact: true })).toHaveText(`${new URL(page.url()).origin}/api/v1/mcp`)
 
   // Snippets start with a placeholder.
   const code = page.locator('[role=tabpanel]:visible pre')

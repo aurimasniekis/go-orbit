@@ -127,18 +127,25 @@ func scan(sc store.Scanner) (Attachment, error) {
 }
 
 // visible returns the readability predicate for attachments aliased a with
-// items left-joined as i.
-func visible(ctx context.Context) (string, []any) {
+// items left-joined as i. Attachments of trashed items are hidden, except
+// that with trashed the owner of a trashed item may still read them
+// (get-item shows a trashed item to its owner).
+func visible(ctx context.Context, trashed bool) (string, []any) {
 	uid, all := domain.Viewer(ctx)
-	if all {
-		return "1", nil
+	item, args := domain.VisibleItems(ctx, "i")
+	if trashed {
+		item, args = domain.ReadableItems(ctx, "i")
 	}
-	return "((a.item_id IS NULL AND a.uploader_id = ?) OR (a.item_id IS NOT NULL AND (i.owner_id = ? OR i.visibility = 'household' OR " +
-		domain.MentionedSQL("a.item_id") + ")))", []any{uid, uid, uid}
+	if all {
+		return "(a.item_id IS NULL OR " + item + ")", args
+	}
+	return "((a.item_id IS NULL AND a.uploader_id = ?) OR (a.item_id IS NOT NULL AND " + item + "))", append([]any{uid}, args...)
 }
 
-func (s *Service) get(ctx context.Context, q store.Execer, id string) (*Attachment, error) {
-	vis, args := visible(ctx)
+// get returns an attachment the caller may change (read, with readTrashed:
+// also one of their own trashed items).
+func (s *Service) get(ctx context.Context, q store.Execer, id string, readTrashed bool) (*Attachment, error) {
+	vis, args := visible(ctx, readTrashed)
 	a, err := scan(q.QueryRowContext(ctx, `SELECT `+cols+` FROM attachments a LEFT JOIN items i ON i.id = a.item_id
 		WHERE a.id = ? AND a.deleted_at IS NULL AND `+vis, append([]any{id}, args...)...))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -152,13 +159,13 @@ func (s *Service) get(ctx context.Context, q store.Execer, id string) (*Attachme
 
 // Get returns one attachment the caller may read.
 func (s *Service) Get(ctx context.Context, id string) (*Attachment, error) {
-	return s.get(ctx, s.DB.R, id)
+	return s.get(ctx, s.DB.R, id, true)
 }
 
 // List returns the attachments of a visible item, or the caller's unlinked
 // uploads when itemID is empty.
 func (s *Service) List(ctx context.Context, itemID string) ([]Attachment, error) {
-	vis, args := visible(ctx)
+	vis, args := visible(ctx, false)
 	if itemID == "" {
 		uid, _ := domain.Viewer(ctx)
 		return store.Query(ctx, s.DB.R, scan, `SELECT `+cols+` FROM attachments a LEFT JOIN items i ON i.id = a.item_id
@@ -438,7 +445,7 @@ func (s *Service) UpdateMeta(ctx context.Context, id string, rev int64, meta map
 		return nil, err
 	}
 	err := s.Tx(ctx, func(tx *sql.Tx, now time.Time) error {
-		cur, err := s.get(ctx, tx, id)
+		cur, err := s.get(ctx, tx, id, false)
 		if err != nil {
 			return err
 		}
@@ -519,7 +526,7 @@ func (s *Service) recordChange(ctx context.Context, tx *sql.Tx, now time.Time, a
 // Delete marks an attachment deleted; the purge job removes its bytes.
 func (s *Service) Delete(ctx context.Context, id string, rev int64) error {
 	return s.Tx(ctx, func(tx *sql.Tx, now time.Time) error {
-		cur, err := s.get(ctx, tx, id)
+		cur, err := s.get(ctx, tx, id, false)
 		if err != nil {
 			return err
 		}

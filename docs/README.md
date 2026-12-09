@@ -38,6 +38,7 @@ Integrations:
 | [pulse.md](guides/pulse.md) | Connecting to Pulse: client grants, configuration, status, rules. |
 | [webhooks.md](guides/webhooks.md) | Webhook personas: what is sent, retries, verifying the signature. |
 | [calendar.md](guides/calendar.md) | CalDAV and Google Calendar accounts, and what a promoted event looks like. |
+| [trash.md](guides/trash.md) | Deleting, undoing, the Trash screen, restoring, deleting for good, retention, who sees a trashed item. |
 | [terraform.md](guides/terraform.md) | The Terraform provider, with the household example. |
 
 ## Reference
@@ -61,6 +62,7 @@ The shapes that the server, the web UI, the MCP tools and the Terraform provider
 | [contracts/people.md](contracts/people.md) | People, mentions, webhook personas and deliveries. |
 | [contracts/pulse.md](contracts/pulse.md) | Pulse rules, the rule expression language, the event log and status. |
 | [contracts/calendar.md](contracts/calendar.md) | Calendar accounts, promotion and sync states. |
+| [contracts/oauth.md](contracts/oauth.md) | OAuth for MCP apps: endpoints, metadata, clients, consent, connections, static client administration. |
 | [contracts/events.md](contracts/events.md) | The catalog of events Orbit publishes, with payload schemas. Generated. |
 
 ## Design and decisions

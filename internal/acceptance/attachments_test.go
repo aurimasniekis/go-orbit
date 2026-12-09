@@ -195,8 +195,15 @@ func TestBrowserUploadServingAndThumbnails(t *testing.T) {
 	if after := blobCount(t, e); after != before-2 { // file and thumbnail
 		t.Fatalf("blobs %d -> %d", before, after)
 	}
-	// Deleting the item deletes the rest.
+	// Deleting the item for good deletes the rest; the trash keeps them.
 	e.Admin.MustDo(http.MethodDelete, "/items/"+it.ID, nil, 204, nil)
+	if err := e.App.RunJob(context.Background(), "attachments.purge"); err != nil {
+		t.Fatal(err)
+	}
+	if n := blobCount(t, e); n == 0 {
+		t.Fatal("trashing the item deleted its files")
+	}
+	e.Admin.MustDo(http.MethodDelete, "/trash/"+it.ID, nil, 204, nil)
 	if err := e.App.RunJob(context.Background(), "attachments.purge"); err != nil {
 		t.Fatal(err)
 	}
@@ -282,5 +289,25 @@ func TestURLUploadSSRFGuard(t *testing.T) {
 	e2.Admin.MustDo(http.MethodPost, "/attachments/upload", map[string]any{"url": srv.URL + "/photos/a.png"}, 201, &at)
 	if at.Filename != "a.png" || at.MimeType != "image/png" || at.SizeBytes != int64(len(img)) {
 		t.Fatalf("fetched %+v", at)
+	}
+}
+
+// TestTIFFUploadGetsNoThumbnail: end to end, a TIFF declared as a JPEG is
+// stored as a plain file and never reaches the image decoder.
+func TestTIFFUploadGetsNoThumbnail(t *testing.T) {
+	e := apptest.Start(t)
+	it := createItem(t, e.Admin, map[string]any{"title": "Scan"})
+	heads := map[string][]byte{
+		"little-endian": {'I', 'I', '*', 0, 8, 0, 0, 0, 0, 0},
+		"big-endian":    {'M', 'M', 0, '*', 0, 0, 0, 8, 0, 0},
+	}
+	for name, head := range heads {
+		t.Run(name, func(t *testing.T) {
+			st, at, body := rawUpload(t, e.Admin, url.Values{"item_id": {it.ID}, "filename": {"scan.jpg"}}, "image/jpeg", head)
+			if st != 201 || at.Kind != "file" || at.MimeType == "image/tiff" || strings.HasPrefix(at.MimeType, "image/") ||
+				at.ThumbURL != nil || at.Meta["width"] != nil {
+				t.Fatalf("upload %d %s", st, body)
+			}
+		})
 	}
 }

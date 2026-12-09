@@ -56,7 +56,7 @@ shapes are in the document itself and are explained in the [contracts](/referenc
 - **Errors** are \`{"error": {"code", "message", "request_id", "details"}}\` with a stable \`code\`, for example
   \`invalid_filter\`, \`forbidden\`, \`rate_limited\` or \`idempotency_key_reused\`.
 - **Times** are RFC 3339 UTC strings, or \`null\`.
-- **Updates** send \`If-Match: "r<revision>"\` with the revision the change was based on, or \`*\` to overwrite. Reads
+- **Updates** send \`If-Match: "r<revision>"\` (the quotes are optional) with the revision the change was based on, or \`*\` to overwrite. Reads
   return the revision as the \`ETag\`.
 - **Lists** return \`{"items": [...], "next_cursor": "..."}\`; pass \`cursor\` and \`limit\` for the next page.
 - **Creating items** (\`create-item\`, \`capture-item\`) accepts an \`Idempotency-Key\` header of 1 to 255 printable

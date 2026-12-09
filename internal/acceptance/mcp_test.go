@@ -154,3 +154,42 @@ func TestMCPReadOnlyTokenCannotWrite(t *testing.T) {
 		t.Fatal("item created")
 	}
 }
+
+// TestMCPIfMatchAcceptsUnquotedRevision: if_match takes r1 and "r1" alike; a
+// stale revision is still a precondition failure.
+func TestMCPIfMatchAcceptsUnquotedRevision(t *testing.T) {
+	e := apptest.Start(t)
+	ctx := context.Background()
+	cs := mcpSession(t, e, e.CreateToken("assistant", false, auth.PermItemsRead, auth.PermItemsWrite))
+
+	var v view
+	callTool(t, cs, "create_view", map[string]any{"body": map[string]any{"name": "Quoting"}}, &v)
+	rev := v.Revision
+	for _, form := range []func(int64) string{
+		func(r int64) string { return "r" + itoa64(r) },
+		func(r int64) string { return `"r` + itoa64(r) + `"` },
+	} {
+		args := map[string]any{"id": v.ID, "if_match": form(rev), "body": map[string]any{"name": "Quoting " + itoa64(rev)}}
+		var out view
+		callTool(t, cs, "update_view", args, &out)
+		if out.Revision != rev+1 {
+			t.Fatalf("revision %d after update from %d", out.Revision, rev)
+		}
+		// The same revision is now stale, in either form.
+		res, err := cs.CallTool(ctx, &sdk.CallToolParams{Name: "update_view", Arguments: args})
+		if err != nil || !res.IsError || !strings.Contains(toolText(res), "412") && !strings.Contains(toolText(res), "precondition") {
+			t.Fatalf("stale %v: %v %s", args["if_match"], err, toolText(res))
+		}
+		rev = out.Revision
+	}
+	for _, zero := range []string{"r0", `"r0"`} {
+		res, _ := cs.CallTool(ctx, &sdk.CallToolParams{Name: "update_view", Arguments: map[string]any{"id": v.ID, "if_match": zero, "body": map[string]any{"name": "zero"}}})
+		if !res.IsError || !strings.Contains(toolText(res), "revisions start at r1") {
+			t.Fatalf("if_match %s: %s", zero, toolText(res))
+		}
+	}
+	res, _ := cs.CallTool(ctx, &sdk.CallToolParams{Name: "update_view", Arguments: map[string]any{"id": v.ID, "if_match": "nonsense", "body": map[string]any{"name": "x"}}})
+	if !res.IsError || !strings.Contains(toolText(res), `for example r3`) {
+		t.Fatalf("garbage if_match: %s", toolText(res))
+	}
+}

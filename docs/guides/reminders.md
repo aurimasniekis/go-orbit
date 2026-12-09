@@ -42,7 +42,9 @@ The notification's title is the item title and its text is "Due …" or "Starts 
 | Cancelled | The item is done or archived. Reopening the item re-arms the reminders that have not fired. |
 | Unscheduled | An offset reminder whose item has no due or start time. |
 
-Completing or archiving an item cancels its reminders, and deleting an item deletes them.
+Completing or archiving an item cancels its reminders. While an item is in the trash its reminders do not fire and
+its pending notifications are dropped; when it is restored, reminders whose time passed meanwhile are marked fired
+without sending anything. Deleting the item for good deletes them.
 
 ### Snooze
 

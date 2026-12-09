@@ -392,7 +392,7 @@ export interface paths {
         head?: never;
         /**
          * Change a calendar account
-         * @description Renames the account, changes its default calendar, or (CalDAV) changes the server URL, user name or password. New credentials are checked first; then the account is active again and its queued event changes are retried. Send the ETag as If-Match (or *).
+         * @description Renames the account, changes its default calendar, or (CalDAV) changes the server URL, user name or password. New credentials are checked first; then the account is active again and its queued event changes are retried. Send the revision as If-Match, quoted or not (r3 or "r3"), or * to overwrite.
          */
         patch: operations["update-calendar-account"];
         trace?: never;
@@ -486,7 +486,7 @@ export interface paths {
         };
         /**
          * Find items
-         * @description Searches the items you can see (yours and household items). Combine filter, q (full-text), view and near; results are paged with cursor/next_cursor. Use view=inbox for untriaged items, view=today for what is due or overdue. Filter expression (expr-lang syntax translated to SQL). Fields: title, body, status (open|in_progress|done|archived), source (user|mcp|pulse|telegram|api), visibility (private|household), owner, created_at, updated_at, due_at, start_at, end_at, completed_at, triaged_at, labels.<key>, tags and mentions (use "x" in tags), has_attachments, has_place, has_reminders, all_day. Operators: == != < <= > >= && || ! in, not in, contains, startsWith, endsWith, nil. Functions: now(), today(), me(), minutes(n), hours(n), days(n), weeks(n); dates compare with RFC 3339 or YYYY-MM-DD strings. Example: status != "done" && labels.project == "home" && due_at < today() + days(7).
+         * @description Searches the items you can see (yours and household items). Combine filter, q (full-text), view (or folder: every view in a view folder) and near; results are paged with cursor/next_cursor. Use view=inbox for untriaged items, view=today for what is due or overdue. Filter expression (expr-lang syntax translated to SQL). Fields: title, body, status (open|in_progress|done|archived), source (user|mcp|pulse|telegram|api), visibility (private|household), owner, created_at, updated_at, due_at, start_at, end_at, completed_at, triaged_at, labels.<key>, tags and mentions (use "x" in tags), has_attachments, has_place, has_reminders, all_day. Operators: == != < <= > >= && || ! in, not in, contains, startsWith, endsWith, nil. Functions: now(), today(), me(), minutes(n), hours(n), days(n), weeks(n); dates compare with RFC 3339 or YYYY-MM-DD strings. Example: status != "done" && labels.project == "home" && due_at < today() + days(7).
          */
         get: operations["list-items"];
         put?: never;
@@ -556,15 +556,15 @@ export interface paths {
         put?: never;
         post?: never;
         /**
-         * Delete an item
-         * @description Permanently deletes the item and its attachments. Prefer completing (status done) or archiving (status archived).
+         * Delete an item (move it to the trash)
+         * @description Moves the item to its owner's trash. It disappears from lists, search, views, counts, reminders and calendars, and people it was shared with lose access; restore-item brings it back as it was. Items in the trash are deleted for good, with their attachments, after trash.retention (30 days by default), or at once with delete-forever or empty-trash. An item already in the trash is 409 item_trashed. Prefer completing (status done) or archiving (status archived).
          */
         delete: operations["delete-item"];
         options?: never;
         head?: never;
         /**
          * Change an item
-         * @description Changes only the fields you send. labels/tags/mentions replace the whole set; set_labels/unset_labels and add_tags/remove_tags change parts. Send null for due_at, start_at, end_at or place to clear it. status done completes the item. Send the ETag as If-Match (or * to overwrite).
+         * @description Changes only the fields you send. labels/tags/mentions replace the whole set; set_labels/unset_labels and add_tags/remove_tags change parts. Send null for due_at, start_at, end_at or place to clear it. status done completes the item. Send the revision as If-Match, quoted or not (r3 or "r3"), or * to overwrite.
          */
         patch: operations["update-item"];
         trace?: never;
@@ -657,6 +657,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/items/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore an item from the trash
+         * @description Puts a trashed item back exactly as it was. Its owner and whoever deleted it can restore it. Reminders whose time passed while it was in the trash are marked fired without a notification. An item that is not in the trash is 409 item_not_trashed.
+         */
+        post: operations["restore-item"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/items/{id}/snooze": {
         parameters: {
             query?: never;
@@ -735,7 +755,7 @@ export interface paths {
         get: operations["get-label-key"];
         /**
          * Replace a label key
-         * @description Replaces the name, type, icon, values and position. The key itself cannot change. Send the ETag as If-Match (or *).
+         * @description Replaces the name, type, icon, values and position. The key itself cannot change. Send the revision as If-Match, quoted or not (r3 or "r3"), or * to overwrite.
          */
         put: operations["update-label-key"];
         post?: never;
@@ -873,6 +893,178 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/oauth/clients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List OAuth clients
+         * @description Every registered OAuth client (dynamic, metadata document and static), newest first. Secrets are never returned.
+         */
+        get: operations["list-oauth-clients"];
+        put?: never;
+        /**
+         * Create a static OAuth client
+         * @description Registers an app an administrator trusts (shown as verified on the consent page). For a confidential client the server generates the client secret and returns it only now; it is stored as a hash. Users still consent to every connection.
+         */
+        post: operations["create-oauth-client"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth/clients/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get an OAuth client
+         * @description Any kind of client, by its ocl_ id. Secrets are never returned.
+         */
+        get: operations["get-oauth-client"];
+        put?: never;
+        post?: never;
+        /**
+         * Delete an OAuth client
+         * @description Removes the client with every connection, token and pending request it has. Needs a recent sign-in.
+         */
+        delete: operations["delete-oauth-client"];
+        options?: never;
+        head?: never;
+        /**
+         * Update a static OAuth client
+         * @description Changes a static client's name, home page, redirect URIs or scopes; omitted fields stay. Whether it is confidential cannot change (create a new client instead). Changing redirect URIs or scopes drops the client's pending authorization requests. Dynamic and metadata document clients cannot be changed.
+         */
+        patch: operations["update-oauth-client"];
+        trace?: never;
+    };
+    "/oauth/clients/{id}/rotate-secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rotate a static client's secret
+         * @description Generates a new secret for a confidential static client and returns it only now; the old one stops working at once. Existing connections keep working. If-Match is optional.
+         */
+        post: operations["rotate-oauth-client-secret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth/grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List connected apps
+         * @description Your active OAuth connections (grants), newest first.
+         */
+        get: operations["list-oauth-grants"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth/grants/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Disconnect an app
+         * @description Revokes the grant and its tokens at once; the app's next call fails and it must be connected again. Administrators (users.manage) may disconnect any user's app.
+         */
+        delete: operations["revoke-oauth-grant"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth/requests/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Show an app's connection request
+         * @description For the consent page. The first view binds the request to the signed-in user; nobody else can see or decide it. Expired or decided requests answer 410 oauth_request_gone. Browser sessions only.
+         */
+        get: operations["get-oauth-request"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth/requests/{id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Connect the app
+         * @description Grants the chosen permissions and returns where to send the browser, with a single-use authorization code. Needs a recent sign-in. Each approval creates a new connection; the chosen permissions are pre-selected next time.
+         */
+        post: operations["approve-oauth-request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/oauth/requests/{id}/deny": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Refuse the app
+         * @description The app is told access_denied.
+         */
+        post: operations["deny-oauth-request"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/people": {
         parameters: {
             query?: never;
@@ -912,7 +1104,7 @@ export interface paths {
         head?: never;
         /**
          * Change your own person
-         * @description Changes your handle, display name, colour or icon. Send the ETag as If-Match (or *).
+         * @description Changes your handle, display name, colour or icon. Send the revision as If-Match, quoted or not (r3 or "r3"), or * to overwrite.
          */
         patch: operations["update-my-person"];
         trace?: never;
@@ -940,7 +1132,7 @@ export interface paths {
         head?: never;
         /**
          * Change a person or persona
-         * @description Changes only the fields you send. url, enabled, when and headers apply to webhook personas; headers replaces every static header. Mentions written with the old handle keep their access until the item is next saved. Send the ETag as If-Match (or *).
+         * @description Changes only the fields you send. url, enabled, when and headers apply to webhook personas; headers replaces every static header. Mentions written with the old handle keep their access until the item is next saved. Send the revision as If-Match, quoted or not (r3 or "r3"), or * to overwrite.
          */
         patch: operations["update-person"];
         trace?: never;
@@ -1103,7 +1295,7 @@ export interface paths {
         get: operations["get-pulse-rule"];
         /**
          * Replace a Pulse rule
-         * @description Replaces the whole rule (send every field; enabled defaults to true). Expressions are compiled as on create. Send the ETag as If-Match (or *). A changed subject moves the rule to another durable consumer, which starts with new events.
+         * @description Replaces the whole rule (send every field; enabled defaults to true). Expressions are compiled as on create. Send the revision as If-Match, quoted or not (r3 or "r3"), or * to overwrite. A changed subject moves the rule to another durable consumer, which starts with new events.
          */
         put: operations["update-pulse-rule"];
         post?: never;
@@ -1414,6 +1606,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/trash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the items in your trash
+         * @description The trashed items you own or deleted yourself, most recently deleted first, with trashed_at and purge_at (when the item is deleted for good). Items in the trash appear nowhere else except get-item.
+         */
+        get: operations["list-trash"];
+        put?: never;
+        post?: never;
+        /**
+         * Empty your trash
+         * @description Permanently deletes every item in your trash, with their attachments. It cannot be undone.
+         */
+        delete: operations["empty-trash"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trash/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete a trashed item for good
+         * @description Permanently deletes one of your own trashed items and its attachments. Only the owner can, not whoever deleted it. It cannot be undone. An item that is not in the trash is 409 item_not_trashed: delete it (delete-item) first.
+         */
+        delete: operations["delete-forever"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/users": {
         parameters: {
             query?: never;
@@ -1454,6 +1690,58 @@ export interface paths {
         patch: operations["update-user"];
         trace?: never;
     };
+    "/view-folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List view folders
+         * @description Your folders of views, flat, in tree order (each folder followed by its subfolders). Every folder has parent_id, depth (1 at the top level) and view_count (views directly inside you can see). A folder shared_with other users shares every view and folder inside it with them, read-only. Folders shared with you are included: the top one of each share has share_root true and sits where you placed it (the top level until you do); below it you see the owner's folders as they arranged them. Views carry folder_id; list_views folder=… lists one folder's views; find_items folder=… lists the items of every view in a folder.
+         */
+        get: operations["list-view-folders"];
+        put?: never;
+        /**
+         * Create a view folder
+         * @description Creates a folder for your views, last among its siblings. parent_id nests it in another of your folders (at most 4 levels, 200 folders; 422 folder_not_yours inside a folder shared with you); omit it for the top level. shared_with lists user ids who then see the folder and every view and folder inside it (read-only). A folder created inside a shared folder is shared with its people too.
+         */
+        post: operations["create-view-folder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/view-folders/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a view folder
+         * @description Returns one folder with its path (the folders above it in your tree, top level first) and, for its owner, subtree counts of what is inside it at any depth (folders, own_views, other_views, shared_out_views).
+         */
+        get: operations["get-view-folder"];
+        /**
+         * Replace a view folder
+         * @description Replaces name, icon, description and shared_with. An omitted parent_id or position keeps the folder where it is; parent_id "" moves it to the top level and another folder id moves it last into that folder (422 folder_cycle into itself or below, folder_too_deep past 4 levels). Moving a folder into a shared folder shares it, and everything inside it, with that folder's people; moving it out stops that. Only the owner changes a folder (409 otherwise); on a shared folder with share_root you may change only parent_id (one of your own folders) and position, for you only. Send the revision as If-Match, quoted or not, or * to overwrite.
+         */
+        put: operations["update-view-folder"];
+        post?: never;
+        /**
+         * Delete a view folder
+         * @description Deletes a folder. By default it never deletes views: its subfolders and views move to the folder's parent, after what is already there. With delete_views=true it permanently deletes the folder, its subfolders and your views inside them (422 folder_too_large above 200 views); views shared with you and shared folders you placed there are only moved to the parent. If the folder was shared, the people it was shared with lose it and any deleted views. Only the owner deletes a folder (409 otherwise). Returns the ids deleted and moved.
+         */
+        delete: operations["delete-view-folder"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/views": {
         parameters: {
             query?: never;
@@ -1469,9 +1757,29 @@ export interface paths {
         put?: never;
         /**
          * Create a view
-         * @description Saves a filter as a named view owned by you. The filter uses the same language as find_items and is validated; use validate_filter first to check it. shared_with lists user ids who may also see the view.
+         * @description Saves a filter as a named view owned by you. The filter uses the same language as find_items and is validated; use validate_filter first to check it. shared_with lists user ids who may also see the view. folder_id files it in one of your view folders (last there); omit it for the top level.
          */
         post: operations["create-view"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/views/arrange": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Arrange folders and views
+         * @description Makes the listed folders and views the children of one folder (folder_id; omit it for the top level) in this order, positions 1..n for each kind, moving any that were elsewhere. This is how to move things between folders and reorder them in one call: it is atomic. Siblings you do not list follow the listed ones (listed first, then unlisted siblings by position and name), so no two share a position. Your own views and folders move for everyone, and moving them into a shared folder shares them with that folder's people (moving them out stops that); views shared with you and shared folders with share_root are filed for you only. folder_id must be your own folder or the top level, and what is inside a folder shared with you cannot be moved (422 folder_not_yours). Built-in views cannot be listed. 422 folder_cycle / folder_too_deep as update_view_folder. Returns every view and folder, as list_views and list_view_folders.
+         */
+        put: operations["arrange-views"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1488,7 +1796,7 @@ export interface paths {
         get?: never;
         /**
          * Reorder your views
-         * @description Places the listed custom views in this order (positions 1..n). Your own views move for everyone who sees them; views shared with you move for you only. Built-in views always come first and cannot be listed. Returns every view, as list-views.
+         * @description Places the listed custom views in this order (positions 1..n). Your own views move for everyone who sees them; views shared with you move for you only. Views inside a folder shared with you keep their owner's order: they are skipped without an error (arrange-views refuses them with 422 folder_not_yours, because it names a target). Built-in views always come first and cannot be listed. Returns every view, as list-views.
          */
         put: operations["order-views"];
         post?: never;
@@ -1512,7 +1820,7 @@ export interface paths {
         get: operations["get-view"];
         /**
          * Replace a view
-         * @description Replaces every editable field. Built-in views keep their slug; on them your layout, group_by, sort, visible_fields and options are saved for you only (personalized), while name, icon, description, filter and position change for everyone. Only the owner changes a custom view. Send the ETag as If-Match (or *).
+         * @description Replaces every editable field. Built-in views keep their slug; on them your layout, group_by, sort, visible_fields and options are saved for you only (personalized), while name, icon, description, filter and position change for everyone. Only the owner changes a custom view; on a view shared with you only folder_id (one of your own folders) and position may differ, and they change for you only. An omitted folder_id keeps the view in its folder; "" moves it to the top level. Send the revision as If-Match, quoted or not (r3 or "r3"), or * to overwrite.
          */
         put: operations["update-view"];
         post?: never;
@@ -1677,6 +1985,24 @@ export interface components {
             /** Format: date-time */
             snoozed_until?: string;
         };
+        ApproveInBody: {
+            /** @description The permissions you grant, a subset of the request's available scopes; items.read is required. */
+            scopes: string[];
+        };
+        ArrangeInBody: {
+            /** @description The folder that gets the listed folders and views (vfd_…); omitted or "" is the top level. */
+            folder_id?: string;
+            /** @description Folder ids in the order you want them; they get positions 1..n. */
+            folders?: string[];
+            /** @description Custom view ids (or slugs) in the order you want them; they get positions 1..n. */
+            views?: string[];
+        };
+        Arranged: {
+            /** @description Every folder you can see, as list-view-folders. */
+            folders: components["schemas"]["Folder"][];
+            /** @description Every view you can see, as list-views. */
+            views: components["schemas"]["View"][];
+        };
         Attachment: {
             /** Format: date-time */
             created_at: string;
@@ -1768,6 +2094,9 @@ export interface components {
             /** @description First line is the title, the rest is Markdown notes. key=value, #tag and @mention tokens become labels, tags and mentions and are removed from the title. */
             text: string;
         };
+        ClientsOutBody: {
+            items: components["schemas"]["OAuthClient"][];
+        };
         CodeInBody: {
             /** @description 6-digit authenticator code or a recovery code. */
             code: string;
@@ -1815,6 +2144,21 @@ export interface components {
             /** @enum {string} */
             role: "admin" | "member";
             username: string;
+        };
+        CreateInBody2: {
+            /** @description Shown to users on the consent page. */
+            client_name: string;
+            /** @description The app's home page; shown as a host, never fetched. */
+            client_uri?: string;
+            /** @description Matched exactly. https, or http on localhost, 127.0.0.1 or [::1] (any port); hosts must pass mcp.oauth.redirect_hosts. */
+            redirect_uris: string[];
+            /** @description Permissions the client may be granted, within mcp.oauth.scopes; must include items.read. Omitted or empty: stores a snapshot of mcp.oauth.scopes as it is now, so later additions to that list are not picked up (update the client to add them). */
+            scopes?: string[];
+            /**
+             * @description none (default) makes a public client; client_secret_basic or client_secret_post a confidential one, whose secret Orbit generates. Cannot be changed later.
+             * @enum {string}
+             */
+            token_endpoint_auth_method?: "none" | "client_secret_basic" | "client_secret_post";
         };
         CreateItemInput: {
             /** @description Dates without a time of day. */
@@ -1883,7 +2227,7 @@ export interface components {
             handle: string;
             id: string;
             item_id: string;
-            /** @description The item's current title; null when the item was deleted. */
+            /** @description The item's current title; null when the item was deleted or is in the trash. */
             item_title: string | null;
             /** Format: date-time */
             last_attempt_at: string | null;
@@ -1943,7 +2287,7 @@ export interface components {
             handle: string;
             id: string;
             item_id: string;
-            /** @description The item's current title; null when the item was deleted. */
+            /** @description The item's current title; null when the item was deleted or is in the trash. */
             item_title: string | null;
             /** Format: date-time */
             last_attempt_at: string | null;
@@ -2035,6 +2379,13 @@ export interface components {
             when: boolean | null;
             when_error?: components["schemas"]["ExprError"];
         };
+        EmptyOutBody: {
+            /**
+             * Format: int64
+             * @description How many items were deleted for good.
+             */
+            deleted: number;
+        };
         Error: {
             error: components["schemas"]["ErrorInfo"];
         };
@@ -2070,6 +2421,78 @@ export interface components {
         FieldOutcome: {
             error?: components["schemas"]["ExprError"];
             value: unknown;
+        };
+        Folder: {
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: int64
+             * @description 1 for a top-level folder; your own folders go at most 4 deep, a shared folder placed in one of yours can be deeper.
+             */
+            depth: number;
+            description: string;
+            /** @description Lucide icon name; empty shows a folder. */
+            icon: string;
+            id: string;
+            name: string;
+            owner_id: string;
+            /** @description The folder this one is in, in your tree; null at the top level. For a shared folder you placed (share_root), your folder it is in. */
+            parent_id: string | null;
+            /** @description The folders above this one, top level first (get-view-folder only). */
+            path?: components["schemas"]["FolderRef"][];
+            /**
+             * Format: int64
+             * @description Order among the folders with the same parent.
+             */
+            position: number;
+            /** Format: int64 */
+            revision: number;
+            /** @description A folder shared with you that you see at the top of the share (its parent is not shared with you): you can place it in your own folders (arrange-views, update-view-folder parent_id/position). Everything inside it is read-only for you. */
+            share_root: boolean;
+            /** @description User ids this folder is shared with, with everything inside it. Shown to the owner only: empty on folders shared with you. */
+            shared_with: string[];
+            /** @description What is inside this folder, at any depth (get-view-folder only; owners only). */
+            subtree?: components["schemas"]["Subtree"];
+            /** Format: date-time */
+            updated_at: string;
+            /**
+             * Format: int64
+             * @description Views directly in this folder that you can see.
+             */
+            view_count: number;
+        };
+        FolderDeleted: {
+            /** @description The folder and, with delete_views, the folders inside it. */
+            deleted_folders: string[];
+            /** @description With delete_views: your views that were inside. */
+            deleted_views: string[];
+            /** @description Folders moved to the parent: subfolders (without delete_views) and shared folders you had placed inside. */
+            moved_folders: string[];
+            /** @description Views moved to the parent: your views (without delete_views) and views shared with you that you had filed inside. */
+            moved_views: string[];
+        };
+        FolderInput: {
+            description?: string;
+            /** @description Lucide icon name. */
+            icon?: string;
+            name: string;
+            /** @description Parent folder id; "" for the top level. On update, omitted keeps the folder where it is. */
+            parent_id?: string;
+            /**
+             * Format: int64
+             * @description Order among the parent's folders; omitted puts a new or moved folder last and keeps the place otherwise.
+             */
+            position?: number;
+            /** @description User ids to share the folder, and everything inside it, with. */
+            shared_with?: string[];
+        };
+        FolderRef: {
+            icon: string;
+            id: string;
+            name: string;
+        };
+        GrantsOutBody: {
+            items: components["schemas"]["OAuthGrant"][];
         };
         IntegrationsStatus: {
             /** @description Calendar providers usable on this server and your calendar accounts. */
@@ -2128,6 +2551,11 @@ export interface components {
                 lng?: number;
                 name?: string;
             } | null;
+            /**
+             * Format: date-time
+             * @description When a trashed item is deleted for good (trash.retention after trashed_at).
+             */
+            purge_at?: string;
             /** @description The item's reminders, oldest first. */
             reminders: components["schemas"]["Reminder"][];
             /** Format: int64 */
@@ -2147,6 +2575,13 @@ export interface components {
             status: "open" | "in_progress" | "done" | "archived";
             tags: string[];
             title: string;
+            /**
+             * Format: date-time
+             * @description When the item was moved to the trash; null otherwise. Only its owner and whoever deleted it see a trashed item (get-item, list-trash); restore-item puts it back.
+             */
+            trashed_at: string | null;
+            /** @description User who moved the item to the trash. */
+            trashed_by?: string;
             /**
              * Format: date-time
              * @description Null while the item waits in the Inbox.
@@ -2208,6 +2643,9 @@ export interface components {
         };
         ItemsBodyCalendarBody: {
             items: components["schemas"]["Calendar"][];
+        };
+        ItemsBodyFolderBody: {
+            items: components["schemas"]["Folder"][];
         };
         ItemsBodyLabelFacetBody: {
             items: components["schemas"]["LabelFacet"][];
@@ -2306,6 +2744,21 @@ export interface components {
         };
         ListOutBody1: {
             items: components["schemas"]["User"][];
+        };
+        ListOutBody2: {
+            items: components["schemas"]["Item"][];
+            /** @description Present when more items are available. */
+            next_cursor?: string;
+            /**
+             * Format: int64
+             * @description Of those, the items you own: what empty-trash deletes for good.
+             */
+            owned: number;
+            /**
+             * Format: int64
+             * @description Items in your trash, across all pages.
+             */
+            total: number;
         };
         LogEntry: {
             /**
@@ -2413,6 +2866,133 @@ export interface components {
             /** @description Telegram link (tgl_…) or push subscription (psh_…). */
             target_id: string;
             title: string;
+        };
+        OAuthClient: {
+            client_id: string;
+            client_name: string;
+            client_uri?: string;
+            /** Format: date-time */
+            created_at: string;
+            created_by?: string;
+            grant_types: string[];
+            /** @description A connection request for this client is waiting for a decision. Listing only. */
+            has_pending_request?: boolean;
+            id: string;
+            /** @enum {string} */
+            kind: "dcr" | "cimd" | "static";
+            /** Format: date-time */
+            last_used_at?: string;
+            redirect_uris: string[];
+            /** Format: int64 */
+            revision: number;
+            /** @description Static clients: the permissions this client may be granted (within mcp.oauth.scopes). Dynamic and metadata document clients may ask for any permission in mcp.oauth.scopes. */
+            scopes?: string[];
+            /** @description Confidential static clients: the last four characters of the current secret, to tell secrets apart. */
+            secret_last4?: string;
+            /** Format: date-time */
+            secret_rotated_at?: string;
+            /** @enum {string} */
+            token_endpoint_auth_method: "none" | "client_secret_basic" | "client_secret_post";
+            /** Format: date-time */
+            updated_at: string;
+        };
+        OAuthClientCreated: {
+            client_id: string;
+            client_name: string;
+            /** @description Confidential clients: the client secret (orb_cs_…). Shown only now; Orbit keeps a hash. */
+            client_secret?: string;
+            client_uri?: string;
+            /** Format: date-time */
+            created_at: string;
+            created_by?: string;
+            grant_types: string[];
+            /** @description A connection request for this client is waiting for a decision. Listing only. */
+            has_pending_request?: boolean;
+            id: string;
+            /** @enum {string} */
+            kind: "dcr" | "cimd" | "static";
+            /** Format: date-time */
+            last_used_at?: string;
+            redirect_uris: string[];
+            /** Format: int64 */
+            revision: number;
+            /** @description Static clients: the permissions this client may be granted (within mcp.oauth.scopes). Dynamic and metadata document clients may ask for any permission in mcp.oauth.scopes. */
+            scopes?: string[];
+            /** @description Confidential static clients: the last four characters of the current secret, to tell secrets apart. */
+            secret_last4?: string;
+            /** Format: date-time */
+            secret_rotated_at?: string;
+            /** @enum {string} */
+            token_endpoint_auth_method: "none" | "client_secret_basic" | "client_secret_post";
+            /** Format: date-time */
+            updated_at: string;
+        };
+        OAuthConsent: {
+            /** @description The Orbit account the app will act for. */
+            account: components["schemas"]["SessionUser"];
+            client: components["schemas"]["OAuthConsentClient"];
+            /** @description Requested but not available to apps on this server; they will not be granted. */
+            dropped_scopes: string[];
+            /** Format: date-time */
+            expires_at: string;
+            /** @description Every redirect URI of the app points at this device (localhost): it is a local program. */
+            loopback_only: boolean;
+            /** @description Every available scope the first time. Later: what you granted this app before, plus requested scopes you have not declined before (a new permission is ticked, one you unticked stays unticked). */
+            preselected_scopes: string[];
+            /** @description Where your browser goes after you decide. */
+            redirect_host: string;
+            redirect_uri: string;
+            /** @description Everything the app asked for. */
+            requested_scopes: string[];
+            resource: string;
+            /** @description The requested permissions that apps may be granted (mcp.oauth.scopes); the user picks among them. */
+            scopes: components["schemas"]["OAuthScopeInfo"][];
+        };
+        OAuthConsentClient: {
+            client_id: string;
+            /** @description For a metadata document client, the host serving its document (who the app really is). */
+            client_id_host?: string;
+            /** @description Chosen by the app itself; show it as plain text. */
+            client_name: string;
+            /** @description Host of the app's home page as it declared it; never fetched. */
+            client_uri_host?: string;
+            /**
+             * @description dcr: registered itself (unverified); cimd: identified by its metadata document URL; static: added by an administrator.
+             * @enum {string}
+             */
+            kind: "dcr" | "cimd" | "static";
+            /** @description True for clients an administrator added; dynamically registered apps are unverified. */
+            verified: boolean;
+        };
+        OAuthGrant: {
+            client_id: string;
+            /** @enum {string} */
+            client_kind: "dcr" | "cimd" | "static";
+            client_name: string;
+            /** @description The client's ocl_ id. */
+            client_ref: string;
+            /** Format: date-time */
+            created_at: string;
+            /** Format: date-time */
+            expires_at?: string;
+            id: string;
+            /** Format: date-time */
+            last_used_at?: string;
+            resource: string;
+            scopes: string[];
+            user_id: string;
+        };
+        OAuthRedirect: {
+            /** @description Navigate the browser here (the app's registered redirect URI with code or error, state and iss). */
+            redirect_to: string;
+        };
+        OAuthScopeInfo: {
+            /** @description False when your account does not hold this permission; it cannot be granted. */
+            available: boolean;
+            description: string;
+            name: string;
+            /** @description Must stay selected to connect (items.read). */
+            required: boolean;
         };
         OIDCLink: {
             /** Format: date-time */
@@ -3001,6 +3581,28 @@ export interface components {
             /** @description Google needs calendar.google.client_id and client_secret. */
             google: components["schemas"]["ProviderStatus"];
         };
+        Subtree: {
+            /**
+             * Format: int64
+             * @description Folders inside this one, at any depth.
+             */
+            folders: number;
+            /**
+             * Format: int64
+             * @description Views shared with you that you filed in this folder or below.
+             */
+            other_views: number;
+            /**
+             * Format: int64
+             * @description Your views filed in this folder or below.
+             */
+            own_views: number;
+            /**
+             * Format: int64
+             * @description Of your views, those shared with other people.
+             */
+            shared_out_views: number;
+        };
         TOTPEnrollment: {
             /** @description otpauth:// URI for QR codes. */
             otpauth_url: string;
@@ -3169,6 +3771,15 @@ export interface components {
             /** @enum {string} */
             role?: "admin" | "member";
         };
+        UpdateInBody1: {
+            client_name?: string;
+            /** @description An empty string removes it. */
+            client_uri?: string;
+            /** @description Replaces the list. */
+            redirect_uris?: string[];
+            /** @description Replaces the list; must include items.read. Narrowing applies to existing connections at their next call. */
+            scopes?: string[];
+        };
         User: {
             /** Format: date-time */
             created_at: string;
@@ -3206,6 +3817,8 @@ export interface components {
             description: string;
             /** @description Filter expression (see the filter language). */
             filter: string;
+            /** @description Your folder for this view: the owner's folder for their own view and inside a folder shared with you, your own placement for a view shared with you directly; null at the top level and for built-in views. */
+            folder_id: string | null;
             /** @description "", status, source, due, or labels.<key>. */
             group_by: string;
             icon: string;
@@ -3229,7 +3842,7 @@ export interface components {
             position: number;
             /** Format: int64 */
             revision: number;
-            /** @description User ids that can see this view. */
+            /** @description User ids this view is shared with. Only its owner sees the whole list; anyone else sees only themselves, if listed. */
             shared_with: string[];
             slug: string;
             /** @description field:asc|desc; empty means created_at:desc. */
@@ -3243,6 +3856,8 @@ export interface components {
             description?: string;
             /** @description Filter expression; validated on write. */
             filter?: string;
+            /** @description Your folder for the view (vfd_…), "" for the top level; omitted keeps the view where it is. A new or moved view goes last in the folder unless a position is given. Moving your view into a shared folder (or a folder inside one) shares it with that folder's people; moving it out stops that. On a view shared with you it files the view for you only, in your own folders; a view inside a folder shared with you stays where its owner put it. Built-in views cannot be put in folders. */
+            folder_id?: string;
             group_by?: string;
             /** @description Lucide icon name. */
             icon?: string;
@@ -3409,7 +4024,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -3442,7 +4057,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -4041,7 +4656,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -4074,7 +4689,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -4249,6 +4864,8 @@ export interface operations {
                 q?: string;
                 /** @description View id or slug (inbox, today, upcoming, anytime or a custom view): applies its filter and, unless sort is given, its sort. */
                 view?: string;
+                /** @description View folder id (vfd_…): items matching any view in this folder or its subfolders (at most 50 views), each listed once. Each view's filter is read as yours (me() is you). Not with view; the default sort is created_at:desc. */
+                folder?: string;
                 /** @description lat,lng,radius_m: only items with a place within the radius (at most 100000 m); sorted nearest first unless sort is given. */
                 near?: string;
                 /** @description field:asc|desc. Fields: created_at, updated_at, due_at, start_at, title, sort_key, labels.<key>, distance (with near), relevance (with q; best match first, title matches weigh more). Default: relevance with q, else the view's sort, else distance with near, else created_at:desc. */
@@ -4426,7 +5043,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -4459,7 +5076,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -4499,7 +5116,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -4539,7 +5156,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -4575,7 +5192,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -4680,7 +5297,43 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
+                "If-Match"?: string;
+            };
+            path: {
+                /** @description Item id (itm_…). */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Item"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "restore-item": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -4753,7 +5406,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -4888,7 +5541,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -4928,7 +5581,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -5127,7 +5780,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path?: never;
@@ -5181,6 +5834,374 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ActionResult"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "list-oauth-clients": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ClientsOutBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "create-oauth-client": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateInBody2"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthClientCreated"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "get-oauth-client": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthClient"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "delete-oauth-client": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "update-oauth-client": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
+                "If-Match"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateInBody1"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthClient"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "rotate-oauth-client-secret": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
+                "If-Match"?: string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthClientCreated"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "list-oauth-grants": {
+        parameters: {
+            query?: {
+                /** @description List every user's connected apps (needs users.manage). */
+                all?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GrantsOutBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "revoke-oauth-grant": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "get-oauth-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The request id from the consent page URL (/connect?request=…). */
+                id: string;
+            };
+            cookie?: {
+                /** @description Set by /oauth/authorize; ties the request to the browser that started it. */
+                orbit_oauth_req?: string;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthConsent"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "approve-oauth-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: {
+                orbit_oauth_req?: string;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ApproveInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthRedirect"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "deny-oauth-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The request id from the consent page URL (/connect?request=…). */
+                id: string;
+            };
+            cookie?: {
+                /** @description Set by /oauth/authorize; ties the request to the browser that started it. */
+                orbit_oauth_req?: string;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["OAuthRedirect"];
                 };
             };
             /** @description Error */
@@ -5266,7 +6287,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path?: never;
@@ -5336,7 +6357,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -5369,7 +6390,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -5444,7 +6465,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -5715,7 +6736,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -5755,7 +6776,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -5971,7 +6992,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -6004,7 +7025,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -6044,7 +7065,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -6384,6 +7405,102 @@ export interface operations {
             };
         };
     };
+    "list-trash": {
+        parameters: {
+            query?: {
+                /** @description Opaque cursor from a previous page's next_cursor. */
+                cursor?: string;
+                /** @description Maximum items to return. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListOutBody2"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "empty-trash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmptyOutBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "delete-forever": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
+                "If-Match"?: string;
+            };
+            path: {
+                /** @description Item id (itm_…). */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
     "list-users": {
         parameters: {
             query?: never;
@@ -6512,7 +7629,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -6547,9 +7664,186 @@ export interface operations {
             };
         };
     };
-    "list-views": {
+    "list-view-folders": {
         parameters: {
             query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemsBodyFolderBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "create-view-folder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FolderInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Folder"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "get-view-folder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description View folder id (vfd_…). */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Folder"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "update-view-folder": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
+                "If-Match"?: string;
+            };
+            path: {
+                /** @description View folder id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FolderInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Folder"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "delete-view-folder": {
+        parameters: {
+            query?: {
+                /** @description Also delete the folders inside it and your views in any of them (at most 200 views). Views shared with you and shared folders you placed inside are only moved to the parent. */
+                delete_views?: boolean;
+            };
+            header?: {
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
+                "If-Match"?: string;
+            };
+            path: {
+                /** @description View folder id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FolderDeleted"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "list-views": {
+        parameters: {
+            query?: {
+                /** @description List only the views directly in this folder: a view folder id (vfd_…), or root for the top level. */
+                folder?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -6597,6 +7891,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["View"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "arrange-views": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArrangeInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Arranged"];
                 };
             };
             /** @description Error */
@@ -6680,7 +8007,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -6720,7 +8047,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {

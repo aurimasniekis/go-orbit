@@ -6,6 +6,8 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
+	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -28,6 +30,20 @@ const (
 )
 
 func init() { extraCommands["demo"] = cmdDemo }
+
+// demoListenIsLoopback reports whether the listen address is a loopback host,
+// the only place OAuth is allowed over plain http.
+func demoListenIsLoopback(listen string) bool {
+	h, _, err := net.SplitHostPort(listen)
+	if err != nil {
+		return false
+	}
+	if h == "localhost" {
+		return true
+	}
+	ip, err := netip.ParseAddr(h)
+	return err == nil && ip.IsLoopback()
+}
 
 // cmdDemo serves an offline instance with a seeded administrator and sample
 // data. It never contacts external services.
@@ -61,6 +77,8 @@ func cmdDemo(args []string, _, stderr io.Writer) error {
 	cfg.HTTP.ManagementListen = ""
 	cfg.HTTP.PublicURL = "http://" + *listen
 	cfg.Auth.CookieSecure = false
+	// OAuth for MCP apps may run over plain http only on a loopback address.
+	cfg.MCP.OAuth.Enabled = demoListenIsLoopback(*listen)
 	cfg.Database.Path = filepath.Join(*dataDir, "orbit.db")
 	cfg.Storage.Path = filepath.Join(*dataDir, "blobs")
 	cfg.Log.Format = "text"

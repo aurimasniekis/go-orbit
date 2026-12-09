@@ -67,6 +67,69 @@ persona created over MCP is returned without its secret.
 **Why.** An assistant must always act with explicit, limited grants, and a secret must not enter its context.
 **Rejected.** Letting a session cookie drive MCP; returning one-time secrets in tool results.
 
+### OAuth access tokens for MCP, bound to the MCP resource
+**Decision.** Amends "MCP accepts tokens only": with `mcp.oauth.enabled`, `/api/v1/mcp` also accepts OAuth 2.1
+access tokens (authorization code with PKCE; Orbit is both authorization server and resource). Such a token is valid
+only for the MCP resource, whose URL derives from `http.public_url`, never from the request host. It is opaque and
+stored as a hash, like API tokens and sessions. The auth middleware is the only place that accepts one: on
+`/api/v1/mcp` itself and on the API requests that endpoint dispatches in-process for the same grant (tool calls);
+anywhere else it is not a credential. Lifetimes: access 1 hour, refresh 30 days idle, a grant at most 90 days;
+refresh tokens rotate and a reused one revokes the grant. The user picks the permissions on the consent page, which is
+always shown and pre-selects what that user granted the same client before. What an app may be offered is the
+configurable `mcp.oauth.scopes` (default `items.read`, `items.write`, `settings.read`); `users.manage`,
+`tokens.manage`, `audit.read`, `settings.write` and root are never grantable and config validation refuses them.
+Redirect hosts are configurable (`mcp.oauth.redirect_hosts`; empty accepts any https host). Clients are dynamically
+registered, described by a metadata document, or static (created by an admin, public or with a client secret, stored
+as a hash and checked in constant time). A metadata document (an https `client_id`, as ChatGPT uses) is fetched at
+authorization time through the network policy (public addresses only, https, no redirects, 5 s, 16 KiB), must name
+itself as `client_id` and allow the public-client method `none`, and is cached per its HTTP headers clamped to
+5 minutes-24 hours; a transient refetch failure keeps a copy younger than 24 hours. Its redirect URIs outside
+`mcp.oauth.redirect_hosts` are dropped. An administrator's password reset or disabling an account disconnects the
+user's apps; the user's own password change does not. Existing `orb_` API tokens work as before, and OAuth is off by
+default.
+**Why.** ChatGPT and other assistants connect with a sign-in and consent, not a pasted token. Opaque hashed tokens in
+the same database keep revocation immediate with no signing keys. Refusing `tokens.manage` stops an app from minting
+long-lived tokens that escape OAuth revocation. The tables (`oauth_clients`, `oauth_grants`, `oauth_consents`,
+`oauth_requests`, `oauth_codes`, `oauth_tokens`), id prefixes `ocl`, `oag`, `oat` and the secret prefixes `orb_at_`,
+`orb_rt_`, `orb_cs_` (redacted from logs) are public contract.
+**Rejected.** JWT access tokens; skipping consent for a known client; letting an app hold `tokens.manage`; leaving
+the audience check to each caller of the token lookup.
+
+### Static OAuth clients are managed by administrators
+**Decision.** An administrator (`users.manage`) creates, reads, changes, rotates and deletes static OAuth clients
+through `/api/v1/oauth/clients` or `orbit admin oauth-client`; create, change, rotate and delete need a recent sign-in. A
+static client has a name, exact redirect URIs (the same rules as every client, including `mcp.oauth.redirect_hosts`),
+its own scopes (a subset of `mcp.oauth.scopes` that includes `items.read`; narrowing them applies to existing
+connections at their next call) and is public or confidential, fixed at creation. Orbit generates a confidential
+client's secret (`orb_cs_` and 32 random bytes), returns it only from create and rotate, and stores its hash and last
+four characters. These operations are not MCP tools. Ids (`ocl_`) are stable, so a Terraform resource can manage
+them.
+**Why.** An operator can pre-register a known app, with fewer permissions than the allowlist, without opening
+dynamic registration; a secret chosen by a person or kept in Terraform configuration would be weaker and leak more
+easily than one Orbit generates and shows once.
+**Rejected.** Accepting a client secret from the caller; exposing client management to MCP, where a secret would enter
+an assistant's context; changing a client between public and confidential in place.
+
+### OAuth hardening details
+**Decision.** (1) Only the MCP endpoint sends `WWW-Authenticate`; an OAuth access token on another API route is
+anonymous there and gets the plain `401` error body without the header, and `error="invalid_token"` is sent only for a
+refused Bearer token, not for other schemes. (2) The MCP endpoint is recognised by its exact path and an empty or equal
+`RawPath`, because the router matches on `RawPath`. (3) Tool `securitySchemes` are declared in `_meta` only: go-sdk
+v1.8.0's `Tool` has no field for a top-level one and Orbit does not rewrite its responses; revisit when the SDK adds it.
+(4) A token response, a refresh's accepted `scope` and the connected-apps list show the connection's permissions
+narrowed by the allowlist, the client's scopes and the role. (5) A consent remembers what the user granted and what
+they left unticked (`oauth_consents.declined`), so a later request pre-selects remembered scopes plus newly
+requested ones that were never declined. (6) Failed client authentications are counted per (client, address) at 10 a
+minute, apart from the per-address request limit; successes cost nothing. (7) The caps on unconnected dynamic and
+metadata document clients evict the oldest one older than 15 minutes instead of refusing, count and insert in one
+transaction, and metadata document clients are also capped per host (5, keyed on the exact host name: subdomains count separately and the overall cap bounds them). A metadata refresh that changes redirect URIs
+drops undecided requests, as changing a static client does, and both write the same `oauth.client.update` audit
+detail. (8) The binding cookie of a request is cleared when it is decided.
+**Why.** Each closes a way for an app or a stranger to widen what a token reaches, to starve legitimate clients of
+the registry, or to loop a client against a consent page.
+**Rejected.** A `WWW-Authenticate` header on every 401 (it advertises MCP's OAuth to unrelated routes); storing
+declines in the browser; one global failure limiter (one address could lock a client out for everyone).
+
 ### Idempotency keys on creates
 **Decision.** `create-item` and `capture-item` accept an `Idempotency-Key`. The same key from the same principal
 within 24 hours returns the original item; a different request with that key is a conflict.

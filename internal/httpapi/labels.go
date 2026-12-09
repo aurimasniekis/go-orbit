@@ -81,7 +81,7 @@ func (h *Labels) Register(a *api.API) {
 		Body labels.LabelKeyInput
 	}
 	api.Register(a, api.Op{ID: "update-label-key", Method: http.MethodPut, Path: "/label-keys/{key}", Summary: "Replace a label key",
-		Description: "Replaces the name, type, icon, values and position. The key itself cannot change. Send the ETag as If-Match (or *).",
+		Description: "Replaces the name, type, icon, values and position. The key itself cannot change. Send the revision as If-Match, quoted or not (r3 or \"r3\"), or * to overwrite.",
 		Tags:        tags, Permission: auth.PermItemsWrite, MCP: api.MCPWrite},
 		func(ctx context.Context, in *updateIn) (*labelKeyOut, error) {
 			rev, err := in.Revision(true)

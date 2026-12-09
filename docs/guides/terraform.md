@@ -17,6 +17,10 @@ pointer; the provider's own [docs](../../../terraform-provider-orbit/docs/index.
 Data sources: `orbit_label_key`, `orbit_label_keys`, `orbit_view`, `orbit_views`, `orbit_person`, `orbit_people`,
 `orbit_items` and `orbit_integrations_status`.
 
+OAuth clients (static clients for MCP apps, [mcp.md](mcp.md)) are **not**
+managed yet: the provider has no `orbit_oauth_client` resource. Use `orbit admin oauth-client` or **Settings → OAuth
+clients**. Orbit's client ids are stable (`ocl_…`), so a resource can manage them later.
+
 Items, reminders, notifications and users are **not** managed. They are day-to-day records, not configuration.
 
 ## Set up

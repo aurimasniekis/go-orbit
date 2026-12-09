@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -44,6 +45,9 @@ type Options struct {
 	// URL). The zero value allows public destinations only; tests allow
 	// loopback through AllowedCIDRs.
 	FetchPolicy netpolicy.Policy
+	// OAuthMetadataRootCAs replaces the system roots for OAuth client
+	// metadata document fetches (tests serve documents over httptest TLS).
+	OAuthMetadataRootCAs *x509.CertPool
 }
 
 // App holds the running application.
@@ -143,7 +147,11 @@ func (a *App) buildHandler() http.Handler {
 		RegisterOperations(a.API, a.Svc)
 		a.mountBrowserRoutes(r)
 		if a.Cfg.MCP.Enabled {
-			srv, err := mcp.New(a.API, mcp.InProcess{Handler: root}, mcp.Options{Version: a.Version, Summary: a.summary, Metrics: a.Metrics, Now: a.Clock.Now})
+			mo := mcp.Options{Version: a.Version, Summary: a.summary, Metrics: a.Metrics, Now: a.Clock.Now}
+			if d, on := a.oauthDiscovery(); on {
+				mo.OAuth = &mcp.OAuthOptions{ResourceMetadata: d.resourceMetadataURL(), Scopes: d.scopes}
+			}
+			srv, err := mcp.New(a.API, mcp.InProcess{Handler: root}, mo)
 			if err != nil {
 				panic(err) // a programming error in operation metadata
 			}
@@ -151,6 +159,9 @@ func (a *App) buildHandler() http.Handler {
 			r.Handle("/mcp", srv.HTTPHandler(func(r *http.Request) bool { return auth.FromContext(r.Context()).Kind == auth.KindToken }))
 		}
 	})
+	a.mountOAuthRegistration(r)
+	a.mountOAuthDiscovery(r)
+	a.Svc.AuthAPI.MountOAuthRoutes(r)
 	ui := webui.Handler()
 	r.Get("/sign-in", func(w http.ResponseWriter, r *http.Request) {
 		if a.Svc.AuthAPI.SignInRedirect(w, r) {
@@ -251,6 +262,7 @@ func (a *App) Run(ctx context.Context) error {
 	if a.Cfg.HTTP.ManagementListen != "" {
 		servers = append(servers, a.server(a.Cfg.HTTP.ManagementListen, a.ManagementHandler()))
 	}
+	a.warnOAuthProxies()
 	errc := make(chan error, len(servers))
 	for _, s := range servers {
 		for _, f := range a.onShutdown {

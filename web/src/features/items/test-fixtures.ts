@@ -28,6 +28,7 @@ export function makeItem(over: Partial<Item> = {}): Item {
     reminders: [],
     calendar: null,
     links: [],
+    trashed_at: null,
     created_at: '2026-11-15T08:00:00Z',
     updated_at: '2026-11-15T08:00:00Z',
     revision: 1,

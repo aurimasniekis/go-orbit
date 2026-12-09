@@ -37,7 +37,7 @@ func (h *Handlers) oidcStart(w http.ResponseWriter, r *http.Request) {
 		}
 		userID = p.UserID
 	}
-	dest, state, err := h.Auth.OIDCStart(r.Context(), purpose, userID)
+	dest, state, err := h.Auth.OIDCStart(r.Context(), purpose, userID, r.URL.Query().Get("next"))
 	if err != nil {
 		if errors.Is(err, auth.ErrOIDCDisabled) {
 			api.WriteError(w, r, api.FromError(err))
@@ -85,7 +85,11 @@ func (h *Handlers) oidcCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	http.SetCookie(w, h.Auth.SessionCookie(res.Token))
-	http.Redirect(w, r, "/", http.StatusFound)
+	dest := "/"
+	if res.Next != "" {
+		dest = res.Next // validated by auth.SafeNext
+	}
+	http.Redirect(w, r, dest, http.StatusFound) //nolint:gosec // G710: same-origin path checked by auth.SafeNext
 }
 
 // SignInRedirect sends GET /sign-in straight to the OIDC provider when
@@ -95,6 +99,10 @@ func (h *Handlers) SignInRedirect(w http.ResponseWriter, r *http.Request) bool {
 	if h.Auth.PasswordLoginAllowed("") || !h.Auth.OIDCEnabled() || r.URL.Query().Get("error") != "" {
 		return false
 	}
-	http.Redirect(w, r, "/api/v1/auth/oidc/start?purpose=login", http.StatusFound)
+	dest := "/api/v1/auth/oidc/start?purpose=login"
+	if next, ok := auth.SafeNext(r.URL.Query().Get("next")); ok {
+		dest += "&next=" + url.QueryEscape(next)
+	}
+	http.Redirect(w, r, dest, http.StatusFound)
 	return true
 }

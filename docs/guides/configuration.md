@@ -146,6 +146,40 @@ The timezone decides where a day starts for `today()` in filters, the Today and 
 |---|---|---|
 | `mcp.enabled`<br>`ORBIT_MCP_ENABLED` | `true` | Serve MCP over streamable HTTP at /api/v1/mcp. |
 
+OAuth lets assistants such as ChatGPT connect with a sign-in and a consent page instead of a pasted API token. It is off
+until `mcp.oauth.enabled` is true, and then needs an https `http.public_url`. `mcp.oauth.scopes` can never include
+`users.manage`, `tokens.manage`, `audit.read` or `settings.write`, and lists each permission once. `mcp.oauth.redirect_hosts`
+entries are host names such as `chatgpt.com`, or `*.example.com` for the subdomains of a name with at least two labels
+(`*.com` is refused).
+
+| Key | Default | Meaning |
+|---|---|---|
+| `mcp.oauth.enabled`<br>`ORBIT_MCP_OAUTH_ENABLED` | `false` | Let MCP clients connect with OAuth 2.1. API tokens keep working. |
+| `mcp.oauth.scopes`<br>`ORBIT_MCP_OAUTH_SCOPES` | `items.read, items.write, settings.read` | Permissions an app may be granted; the user picks among them. `automations.manage` may be added. |
+| `mcp.oauth.client_metadata_documents`<br>`ORBIT_MCP_OAUTH_CLIENT_METADATA_DOCUMENTS` | `true` | Accept client ID metadata documents (ChatGPT uses this). |
+| `mcp.oauth.dynamic_registration`<br>`ORBIT_MCP_OAUTH_DYNAMIC_REGISTRATION` | `true` | Accept dynamic client registration for public clients. |
+| `mcp.oauth.redirect_hosts`<br>`ORBIT_MCP_OAUTH_REDIRECT_HOSTS` | empty | Hosts clients may redirect to; empty accepts any https host. |
+| `mcp.oauth.access_token_ttl`<br>`ORBIT_MCP_OAUTH_ACCESS_TOKEN_TTL` | `1h` | Access token lifetime, 5m to 24h. |
+| `mcp.oauth.refresh_token_ttl`<br>`ORBIT_MCP_OAUTH_REFRESH_TOKEN_TTL` | `720h` | Idle lifetime of a refresh token, 1h to 8760h. |
+| `mcp.oauth.grant_max_age`<br>`ORBIT_MCP_OAUTH_GRANT_MAX_AGE` | `2160h` | Longest a connected app stays connected; 0 = no limit. |
+| `mcp.oauth.registration_rate_limit`<br>`ORBIT_MCP_OAUTH_REGISTRATION_RATE_LIMIT` | `10` | Dynamic registrations per client address per hour. |
+| `mcp.oauth.unused_client_ttl`<br>`ORBIT_MCP_OAUTH_UNUSED_CLIENT_TTL` | `24h` | How long a registered client nobody approved is kept. |
+
+Notes:
+
+- Behind a reverse proxy or a tunnel (how ChatGPT usually reaches Orbit), set `http.trusted_proxies` to the proxy's
+  address range. Otherwise registration, token and sign-in rate limits are shared by every client, and Orbit logs
+  `oauth.proxies_untrusted` at start.
+- `http.public_url` must be the exact https origin the app uses, with no path (`https://host/%2F` is a path too).
+- With `mcp.oauth.redirect_hosts` set, loopback redirects (`localhost`, `127.0.0.1`) are refused unless listed.
+- At most 500 dynamically registered clients may be unconnected at once; at the cap the oldest one older than 15
+  minutes is removed to make room, and registration answers 429 when there is none. Metadata document clients have
+  the same cap and at most 5 unconnected per host. A host is the exact host name: `a.example.com` and
+  `b.example.com` count separately, and only the overall cap and eviction bound a domain's subdomains.
+- A static client created without scopes stores the `mcp.oauth.scopes` of that moment.
+
+How it is used: [mcp.md](mcp.md) and [security.md](security.md#oauth-for-mcp-apps).
+
 The stdio bridge (`orbit mcp stdio`) calls the HTTP API, not this endpoint. See [mcp.md](mcp.md).
 
 ## `events`
@@ -196,6 +230,14 @@ See [Secrets](#secrets) above and [security.md](security.md#secrets-at-rest).
 | `notify.retention`<br>`ORBIT_NOTIFY_RETENTION` | `720h` | How long sent and dead notifications are kept. |
 
 `max_attempts` is 1 to 50.
+
+## `trash`
+
+| Key and environment variable | Default | Meaning |
+|---|---|---|
+| `trash.retention`<br>`ORBIT_TRASH_RETENTION` | `720h` | How long a deleted item stays in its owner's trash before it is deleted for good, with its attachments. At least 1h. |
+
+The purge runs hourly. Durations use Go syntax (`720h` is 30 days; `d` is not a unit).
 
 ## `push`
 

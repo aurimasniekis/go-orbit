@@ -44,6 +44,9 @@ const adminUsage = `Usage: orbit admin <command> [flags]
   set-password --username NAME
       Reset a user's password (ends their sessions). Password input as above.
 
+  oauth-client list|create|update|rotate-secret|delete [flags]
+      Manage OAuth clients for MCP apps; see orbit admin oauth-client --help.
+
 Common flags (--config, --set, …) are accepted by every admin command.
 `
 
@@ -57,6 +60,9 @@ func cmdAdmin(args []string, stdout, stderr io.Writer) error {
 		return errors.New("admin: expected a subcommand")
 	}
 	sub, rest := args[0], args[1:]
+	if sub == "oauth-client" {
+		return cmdAdminOAuthClient(rest, stdout, stderr)
+	}
 	if sub == "token" {
 		if len(rest) == 0 || rest[0] != "create" {
 			return errors.New("admin token: expected create")

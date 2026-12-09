@@ -150,7 +150,7 @@ type targetItem struct {
 // findTarget looks up the newest item, visible to the rule's owner, that the
 // target value names.
 func findTarget(ctx context.Context, q store.Execer, r Rule, value string) (*targetItem, error) {
-	vis := "(i.owner_id = ? OR i.visibility = 'household' OR " + domain.MentionedSQL("i.id") + ")"
+	vis := "(" + domain.NotTrashed("i") + " AND (i.owner_id = ? OR i.visibility = 'household' OR " + domain.MentionedSQL("i.id") + "))"
 	args := []any{r.OwnerID, r.OwnerID}
 	var cond string
 	switch r.Target.By {

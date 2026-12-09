@@ -4,6 +4,77 @@ All notable changes to Orbit are recorded here. The format follows [Keep a Chang
 and versions follow [Semantic Versioning](https://semver.org/). Release notes for tagged versions are also
 generated from Conventional Commits by the release workflow.
 
+## 0.2.0 - 2026-12-09
+
+### OAuth for MCP apps
+
+- Apps such as ChatGPT can connect to the MCP endpoint with OAuth 2.1 (authorization code with PKCE, protected
+  resource and authorization server metadata, token refresh with rotation and revocation). Off by default
+  (`mcp.oauth.enabled`); API tokens work as before. Access tokens are accepted on the MCP endpoint only.
+- Clients: dynamic registration, client ID metadata documents and static clients added by an administrator
+  (`orbit admin oauth-client`, **Settings → OAuth clients**), with a secret shown once for confidential ones.
+- A consent page at `/connect`. What you granted an app before is remembered, as are permissions you declined.
+  **Settings → Connected apps** lists connections and disconnects them; the MCP screen shows the OAuth status.
+- Permissions that can never be granted to an app: `users.manage`, `tokens.manage`, `audit.read`, `settings.write`.
+- Hardening: unconnected clients are capped and the oldest are evicted, metadata document clients are capped per
+  host, failed client authentications are limited per client, the binding cookie is cleared after a decision and
+  percent-encoded paths and dot segments are refused.
+- A new migration adds `oauth_consents.declined`.
+
+### Trash
+
+- Deleting an item moves it to its owner's trash instead of deleting it. A trashed item is hidden from every list,
+  search, view, count, feed and MCP tool, its reminders and notifications stop, its calendar event is removed, and
+  people it was shared with lose access until it is restored.
+- New operations (and MCP tools): `list-trash`, `restore-item`, `delete-forever` and `empty-trash`. The owner
+  sees and acts on their trash; whoever deleted a household item also sees it and can restore it, so Undo works for
+  everyone, but only the owner deletes it for good. Restoring puts the item back as it was; reminders whose time
+  passed in the trash do not fire late.
+- The web UI has a Trash screen (sidebar, and More on a phone) with Restore, Delete forever and Empty trash, a
+  **Moved to trash** toast with Undo after a delete, and a banner with Restore on a trashed item. Deleting no longer
+  waits for the Undo window; the item is in the trash at once and Undo restores it.
+- Pending webhook deliveries for a trashed item are marked dead when the worker claims them, like notifications.
+- Items are deleted for good, with their attachments, `trash.retention` (default 30 days) after they were trashed.
+- New events `item.trashed` and `item.restored`. Items carry `trashed_at`, `trashed_by` and `purge_at`.
+- **Behaviour change:** `item.deleted` used to be emitted when an item was deleted. It now means the item was deleted
+  for good (delete-forever, empty-trash or the purge). Deleting an item emits `item.trashed` instead, so a webhook,
+  Pulse rule or script that reacts to `item.deleted` must also listen for `item.trashed` to see deletions as before.
+
+### Views
+
+- **View folders.** File views into nested folders (up to four levels, 200 per person) with icons and a
+  description, in the sidebar, on the phone Views tab and on a folder page (`/folders/<id>`). Move things with
+  **Move to…**, reorder siblings by dragging, and file a view from the Edit view drawer. Over the API and as MCP
+  tools: `list_view_folders`, `get_view_folder`, `create_view_folder`, `update_view_folder`,
+  `delete_view_folder`, `arrange_views`, plus `folder_id` on views and the `orbit://view-folders` resource.
+- **Share a folder.** A folder's `shared_with` shares every view and folder in it, read-only, now and later;
+  moving a view or folder in or out shares or unshares it. A share, unshare or move records one change for the
+  folder only, so the web app refetches the folders, views and All items when it sees a `view_folder` change.
+- **All items.** A folder page has an All items tab, and `find_items` takes `folder`: the items matching any view
+  in the folder or below, each once, with each filter read as the viewer (`me()` is the viewer).
+- **Delete with views.** Deleting a folder moves its contents up by default. `delete_views=true` (the dialog's
+  "Also delete the N views inside") deletes the folder, its subfolders and your views in them; views shared with
+  you are only moved.
+- `order_views` skips views inside a folder shared with you without an error; `arrange_views` refuses them with 422.
+- Not yet: dragging a row into another folder (use Move to…), editor roles on shared folders, and the Terraform
+  provider's folder resource.
+
+### Upgrade notes
+
+- Production databases upgrading from v0.1.0 apply the new migrations in order and need nothing else.
+- **Development databases** created from the `work` branch before 2026-12-09 hold an earlier, since replaced folders
+  migration under its old stamp and must be recreated (`orbit demo` data directories can simply be deleted).
+
+### Fixes
+
+- `if_match` and `If-Match` accept an unquoted revision (`r1`) and reject `r0`.
+- OIDC sign-in returns to the page that asked for it.
+- Installed iOS 26/27 web app: no blurred band over the top of the screen, and the app fills the screen from launch
+  instead of only after opening another screen. Remove Orbit from the Home Screen and add it again to pick up the
+  new status bar style. Open any page with `?debug=viewport` to show the viewport sizes if it still looks wrong.
+- An image that makes the thumbnail decoder panic is stored without a thumbnail instead of failing the upload.
+- Dependency updates.
+
 ## 0.1.0 - 2026-12-09
 
 The first version. Everything below is new.

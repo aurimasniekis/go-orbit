@@ -30,12 +30,24 @@ func viewResult(v *views.View, err error) (*viewOut, error) {
 
 // Register adds the view operations.
 func (h *Views) Register(a *api.API) {
+	h.registerFolders(a)
 	tags := []string{"Views"}
 	api.Register(a, api.Op{ID: "list-views", Method: http.MethodGet, Path: "/views", Summary: "List views",
 		Description: "Saved views you can see: the built-in inbox, today, upcoming and anytime first, then custom views by position. Each has a " +
 			"filter, layout and item_count. Pass a view's slug to find_items (view=…) to list its items.",
 		Tags: tags, Permission: auth.PermItemsRead, MCP: api.MCPRead},
-		func(ctx context.Context, _ *struct{}) (*itemsBody[views.View], error) { return wrap(h.Svc.List(ctx)) })
+		func(ctx context.Context, in *struct {
+			Folder string `query:"folder" maxLength:"64" doc:"List only the views directly in this folder: a view folder id (vfd_…), or root for the top level."`
+		}) (*itemsBody[views.View], error) {
+			if in.Folder == "" {
+				return wrap(h.Svc.List(ctx))
+			}
+			folder, err := folderParam(in.Folder)
+			if err != nil {
+				return nil, err
+			}
+			return wrap(h.Svc.ListIn(ctx, folder))
+		})
 	type viewPath struct {
 		ID string `path:"id" maxLength:"64" doc:"View id (viw_…) or slug (e.g. today)."`
 	}
@@ -45,7 +57,8 @@ func (h *Views) Register(a *api.API) {
 	type createIn struct{ Body views.ViewInput }
 	api.Register(a, api.Op{ID: "create-view", Method: http.MethodPost, Path: "/views", Summary: "Create a view",
 		Description: "Saves a filter as a named view owned by you. The filter uses the same language as find_items and is validated; use " +
-			"validate_filter first to check it. shared_with lists user ids who may also see the view.",
+			"validate_filter first to check it. shared_with lists user ids who may also see the view. folder_id files it in one of your view " +
+			"folders (last there); omit it for the top level.",
 		Tags: tags, Permission: auth.PermItemsWrite, Status: http.StatusCreated, MCP: api.MCPWrite},
 		func(ctx context.Context, in *createIn) (*viewOut, error) {
 			return viewResult(h.Svc.Create(ctx, in.Body))
@@ -58,7 +71,9 @@ func (h *Views) Register(a *api.API) {
 	api.Register(a, api.Op{ID: "update-view", Method: http.MethodPut, Path: "/views/{id}", Summary: "Replace a view",
 		Description: "Replaces every editable field. Built-in views keep their slug; on them your layout, group_by, sort, visible_fields and " +
 			"options are saved for you only (personalized), while name, icon, description, filter and position change for everyone. Only the " +
-			"owner changes a custom view. Send the ETag as If-Match (or *).",
+			"owner changes a custom view; on a view shared with you only folder_id (one of your own folders) and position may differ, and they " +
+			"change for you only. An omitted folder_id keeps the view in its folder; \"\" moves it to the top level. Send the revision as " +
+			"If-Match, quoted or not (r3 or \"r3\"), or * to overwrite.",
 		Tags: tags, Permission: auth.PermItemsWrite, MCP: api.MCPWrite},
 		func(ctx context.Context, in *updateIn) (*viewOut, error) {
 			rev, err := in.Revision(true)
@@ -88,7 +103,9 @@ func (h *Views) Register(a *api.API) {
 	}
 	api.Register(a, api.Op{ID: "order-views", Method: http.MethodPut, Path: "/views/order", Summary: "Reorder your views",
 		Description: "Places the listed custom views in this order (positions 1..n). Your own views move for everyone who sees them; views " +
-			"shared with you move for you only. Built-in views always come first and cannot be listed. Returns every view, as list-views.",
+			"shared with you move for you only. Views inside a folder shared with you keep their owner's order: they are skipped without an error " +
+			"(arrange-views refuses them with 422 folder_not_yours, because it names a target). Built-in views always come first and cannot be listed. " +
+			"Returns every view, as list-views.",
 		Tags: tags, Permission: auth.PermItemsWrite, MCP: api.MCPWrite},
 		func(ctx context.Context, in *orderIn) (*itemsBody[views.View], error) {
 			return wrap(h.Svc.Order(ctx, in.Body.IDs))

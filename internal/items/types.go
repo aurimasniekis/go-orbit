@@ -94,6 +94,9 @@ type Item struct {
 	Reminders     []reminders.Reminder     `json:"reminders" doc:"The item's reminders, oldest first."`
 	Calendar      *ItemCalendar            `json:"calendar"`
 	Links         []links.ItemLink         `json:"links" doc:"URLs in the title and notes (up to 10) with their cached previews; reading an item never fetches. POST /links/preview fills the cache."`
+	TrashedAt     *time.Time               `json:"trashed_at" nullable:"true" doc:"When the item was moved to the trash; null otherwise. Only its owner and whoever deleted it see a trashed item (get-item, list-trash); restore-item puts it back."`
+	TrashedBy     string                   `json:"trashed_by,omitempty" doc:"User who moved the item to the trash."`
+	PurgeAt       *time.Time               `json:"purge_at,omitempty" doc:"When a trashed item is deleted for good (trash.retention after trashed_at)."`
 	CreatedAt     time.Time                `json:"created_at"`
 	UpdatedAt     time.Time                `json:"updated_at"`
 	Revision      int64                    `json:"revision"`

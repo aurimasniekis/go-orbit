@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as AppRouteImport } from './routes/_app'
+import { Route as ConnectRouteImport } from './routes/connect'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as AppIndexRouteImport } from './routes/_app/index'
 import { Route as AppAnytimeRouteImport } from './routes/_app/anytime'
@@ -21,12 +22,16 @@ import { Route as AppPulseRouteImport } from './routes/_app/pulse'
 import { Route as AppSearchRouteImport } from './routes/_app/search'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppTodayRouteImport } from './routes/_app/today'
+import { Route as AppTrashRouteImport } from './routes/_app/trash'
 import { Route as AppUpcomingRouteImport } from './routes/_app/upcoming'
 import { Route as AppWebhooksRouteImport } from './routes/_app/webhooks'
+import { Route as AppFoldersIdRouteImport } from './routes/_app/folders.$id'
 import { Route as AppSettingsIndexRouteImport } from './routes/_app/settings.index'
+import { Route as AppSettingsAppsRouteImport } from './routes/_app/settings.apps'
 import { Route as AppSettingsCalendarRouteImport } from './routes/_app/settings.calendar'
 import { Route as AppSettingsLabelsRouteImport } from './routes/_app/settings.labels'
 import { Route as AppSettingsNotificationsRouteImport } from './routes/_app/settings.notifications'
+import { Route as AppSettingsOauthClientsRouteImport } from './routes/_app/settings.oauth-clients'
 import { Route as AppSettingsProfileRouteImport } from './routes/_app/settings.profile'
 import { Route as AppSettingsSecurityRouteImport } from './routes/_app/settings.security'
 import { Route as AppSettingsTokensRouteImport } from './routes/_app/settings.tokens'
@@ -36,6 +41,11 @@ import { Route as AppViewsSlugRouteImport } from './routes/_app/views.$slug'
 
 const AppRoute = AppRouteImport.update({
   id: '/_app',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ConnectRoute = ConnectRouteImport.update({
+  id: '/connect',
+  path: '/connect',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SignInRoute = SignInRouteImport.update({
@@ -93,6 +103,11 @@ const AppTodayRoute = AppTodayRouteImport.update({
   path: '/today',
   getParentRoute: () => AppRoute,
 } as any)
+const AppTrashRoute = AppTrashRouteImport.update({
+  id: '/trash',
+  path: '/trash',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppUpcomingRoute = AppUpcomingRouteImport.update({
   id: '/upcoming',
   path: '/upcoming',
@@ -103,9 +118,19 @@ const AppWebhooksRoute = AppWebhooksRouteImport.update({
   path: '/webhooks',
   getParentRoute: () => AppRoute,
 } as any)
+const AppFoldersIdRoute = AppFoldersIdRouteImport.update({
+  id: '/folders/$id',
+  path: '/folders/$id',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppSettingsIndexRoute = AppSettingsIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => AppSettingsRoute,
+} as any)
+const AppSettingsAppsRoute = AppSettingsAppsRouteImport.update({
+  id: '/apps',
+  path: '/apps',
   getParentRoute: () => AppSettingsRoute,
 } as any)
 const AppSettingsCalendarRoute = AppSettingsCalendarRouteImport.update({
@@ -124,6 +149,11 @@ const AppSettingsNotificationsRoute =
     path: '/notifications',
     getParentRoute: () => AppSettingsRoute,
   } as any)
+const AppSettingsOauthClientsRoute = AppSettingsOauthClientsRouteImport.update({
+  id: '/oauth-clients',
+  path: '/oauth-clients',
+  getParentRoute: () => AppSettingsRoute,
+} as any)
 const AppSettingsProfileRoute = AppSettingsProfileRouteImport.update({
   id: '/profile',
   path: '/profile',
@@ -157,6 +187,7 @@ const AppViewsSlugRoute = AppViewsSlugRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof AppIndexRoute
+  '/connect': typeof ConnectRoute
   '/sign-in': typeof SignInRoute
   '/anytime': typeof AppAnytimeRoute
   '/inbox': typeof AppInboxRoute
@@ -167,11 +198,15 @@ export interface FileRoutesByFullPath {
   '/search': typeof AppSearchRoute
   '/settings': typeof AppSettingsRouteWithChildren
   '/today': typeof AppTodayRoute
+  '/trash': typeof AppTrashRoute
   '/upcoming': typeof AppUpcomingRoute
   '/webhooks': typeof AppWebhooksRoute
+  '/folders/$id': typeof AppFoldersIdRoute
+  '/settings/apps': typeof AppSettingsAppsRoute
   '/settings/calendar': typeof AppSettingsCalendarRoute
   '/settings/labels': typeof AppSettingsLabelsRoute
   '/settings/notifications': typeof AppSettingsNotificationsRoute
+  '/settings/oauth-clients': typeof AppSettingsOauthClientsRoute
   '/settings/profile': typeof AppSettingsProfileRoute
   '/settings/security': typeof AppSettingsSecurityRoute
   '/settings/tokens': typeof AppSettingsTokensRoute
@@ -181,6 +216,7 @@ export interface FileRoutesByFullPath {
   '/views/': typeof AppViewsIndexRoute
 }
 export interface FileRoutesByTo {
+  '/connect': typeof ConnectRoute
   '/sign-in': typeof SignInRoute
   '/anytime': typeof AppAnytimeRoute
   '/inbox': typeof AppInboxRoute
@@ -190,12 +226,16 @@ export interface FileRoutesByTo {
   '/pulse': typeof AppPulseRoute
   '/search': typeof AppSearchRoute
   '/today': typeof AppTodayRoute
+  '/trash': typeof AppTrashRoute
   '/upcoming': typeof AppUpcomingRoute
   '/webhooks': typeof AppWebhooksRoute
   '/': typeof AppIndexRoute
+  '/folders/$id': typeof AppFoldersIdRoute
+  '/settings/apps': typeof AppSettingsAppsRoute
   '/settings/calendar': typeof AppSettingsCalendarRoute
   '/settings/labels': typeof AppSettingsLabelsRoute
   '/settings/notifications': typeof AppSettingsNotificationsRoute
+  '/settings/oauth-clients': typeof AppSettingsOauthClientsRoute
   '/settings/profile': typeof AppSettingsProfileRoute
   '/settings/security': typeof AppSettingsSecurityRoute
   '/settings/tokens': typeof AppSettingsTokensRoute
@@ -207,6 +247,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_app': typeof AppRouteWithChildren
+  '/connect': typeof ConnectRoute
   '/sign-in': typeof SignInRoute
   '/_app/anytime': typeof AppAnytimeRoute
   '/_app/inbox': typeof AppInboxRoute
@@ -217,12 +258,16 @@ export interface FileRoutesById {
   '/_app/search': typeof AppSearchRoute
   '/_app/settings': typeof AppSettingsRouteWithChildren
   '/_app/today': typeof AppTodayRoute
+  '/_app/trash': typeof AppTrashRoute
   '/_app/upcoming': typeof AppUpcomingRoute
   '/_app/webhooks': typeof AppWebhooksRoute
   '/_app/': typeof AppIndexRoute
+  '/_app/folders/$id': typeof AppFoldersIdRoute
+  '/_app/settings/apps': typeof AppSettingsAppsRoute
   '/_app/settings/calendar': typeof AppSettingsCalendarRoute
   '/_app/settings/labels': typeof AppSettingsLabelsRoute
   '/_app/settings/notifications': typeof AppSettingsNotificationsRoute
+  '/_app/settings/oauth-clients': typeof AppSettingsOauthClientsRoute
   '/_app/settings/profile': typeof AppSettingsProfileRoute
   '/_app/settings/security': typeof AppSettingsSecurityRoute
   '/_app/settings/tokens': typeof AppSettingsTokensRoute
@@ -235,6 +280,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/connect'
     | '/sign-in'
     | '/anytime'
     | '/inbox'
@@ -245,11 +291,15 @@ export interface FileRouteTypes {
     | '/search'
     | '/settings'
     | '/today'
+    | '/trash'
     | '/upcoming'
     | '/webhooks'
+    | '/folders/$id'
+    | '/settings/apps'
     | '/settings/calendar'
     | '/settings/labels'
     | '/settings/notifications'
+    | '/settings/oauth-clients'
     | '/settings/profile'
     | '/settings/security'
     | '/settings/tokens'
@@ -259,6 +309,7 @@ export interface FileRouteTypes {
     | '/views/'
   fileRoutesByTo: FileRoutesByTo
   to:
+    | '/connect'
     | '/sign-in'
     | '/anytime'
     | '/inbox'
@@ -268,12 +319,16 @@ export interface FileRouteTypes {
     | '/pulse'
     | '/search'
     | '/today'
+    | '/trash'
     | '/upcoming'
     | '/webhooks'
     | '/'
+    | '/folders/$id'
+    | '/settings/apps'
     | '/settings/calendar'
     | '/settings/labels'
     | '/settings/notifications'
+    | '/settings/oauth-clients'
     | '/settings/profile'
     | '/settings/security'
     | '/settings/tokens'
@@ -284,6 +339,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/_app'
+    | '/connect'
     | '/sign-in'
     | '/_app/anytime'
     | '/_app/inbox'
@@ -294,12 +350,16 @@ export interface FileRouteTypes {
     | '/_app/search'
     | '/_app/settings'
     | '/_app/today'
+    | '/_app/trash'
     | '/_app/upcoming'
     | '/_app/webhooks'
     | '/_app/'
+    | '/_app/folders/$id'
+    | '/_app/settings/apps'
     | '/_app/settings/calendar'
     | '/_app/settings/labels'
     | '/_app/settings/notifications'
+    | '/_app/settings/oauth-clients'
     | '/_app/settings/profile'
     | '/_app/settings/security'
     | '/_app/settings/tokens'
@@ -311,6 +371,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
+  ConnectRoute: typeof ConnectRoute
   SignInRoute: typeof SignInRoute
 }
 
@@ -321,6 +382,13 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof AppRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/connect': {
+      id: '/connect'
+      path: '/connect'
+      fullPath: '/connect'
+      preLoaderRoute: typeof ConnectRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/sign-in': {
@@ -400,6 +468,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppTodayRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/trash': {
+      id: '/_app/trash'
+      path: '/trash'
+      fullPath: '/trash'
+      preLoaderRoute: typeof AppTrashRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/upcoming': {
       id: '/_app/upcoming'
       path: '/upcoming'
@@ -414,11 +489,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppWebhooksRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/folders/$id': {
+      id: '/_app/folders/$id'
+      path: '/folders/$id'
+      fullPath: '/folders/$id'
+      preLoaderRoute: typeof AppFoldersIdRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/settings/': {
       id: '/_app/settings/'
       path: '/'
       fullPath: '/settings/'
       preLoaderRoute: typeof AppSettingsIndexRouteImport
+      parentRoute: typeof AppSettingsRoute
+    }
+    '/_app/settings/apps': {
+      id: '/_app/settings/apps'
+      path: '/apps'
+      fullPath: '/settings/apps'
+      preLoaderRoute: typeof AppSettingsAppsRouteImport
       parentRoute: typeof AppSettingsRoute
     }
     '/_app/settings/calendar': {
@@ -440,6 +529,13 @@ declare module '@tanstack/react-router' {
       path: '/notifications'
       fullPath: '/settings/notifications'
       preLoaderRoute: typeof AppSettingsNotificationsRouteImport
+      parentRoute: typeof AppSettingsRoute
+    }
+    '/_app/settings/oauth-clients': {
+      id: '/_app/settings/oauth-clients'
+      path: '/oauth-clients'
+      fullPath: '/settings/oauth-clients'
+      preLoaderRoute: typeof AppSettingsOauthClientsRouteImport
       parentRoute: typeof AppSettingsRoute
     }
     '/_app/settings/profile': {
@@ -488,9 +584,11 @@ declare module '@tanstack/react-router' {
 }
 
 interface AppSettingsRouteChildren {
+  AppSettingsAppsRoute: typeof AppSettingsAppsRoute
   AppSettingsCalendarRoute: typeof AppSettingsCalendarRoute
   AppSettingsLabelsRoute: typeof AppSettingsLabelsRoute
   AppSettingsNotificationsRoute: typeof AppSettingsNotificationsRoute
+  AppSettingsOauthClientsRoute: typeof AppSettingsOauthClientsRoute
   AppSettingsProfileRoute: typeof AppSettingsProfileRoute
   AppSettingsSecurityRoute: typeof AppSettingsSecurityRoute
   AppSettingsTokensRoute: typeof AppSettingsTokensRoute
@@ -499,9 +597,11 @@ interface AppSettingsRouteChildren {
 }
 
 const AppSettingsRouteChildren: AppSettingsRouteChildren = {
+  AppSettingsAppsRoute: AppSettingsAppsRoute,
   AppSettingsCalendarRoute: AppSettingsCalendarRoute,
   AppSettingsLabelsRoute: AppSettingsLabelsRoute,
   AppSettingsNotificationsRoute: AppSettingsNotificationsRoute,
+  AppSettingsOauthClientsRoute: AppSettingsOauthClientsRoute,
   AppSettingsProfileRoute: AppSettingsProfileRoute,
   AppSettingsSecurityRoute: AppSettingsSecurityRoute,
   AppSettingsTokensRoute: AppSettingsTokensRoute,
@@ -523,9 +623,11 @@ interface AppRouteChildren {
   AppSearchRoute: typeof AppSearchRoute
   AppSettingsRoute: typeof AppSettingsRouteWithChildren
   AppTodayRoute: typeof AppTodayRoute
+  AppTrashRoute: typeof AppTrashRoute
   AppUpcomingRoute: typeof AppUpcomingRoute
   AppWebhooksRoute: typeof AppWebhooksRoute
   AppIndexRoute: typeof AppIndexRoute
+  AppFoldersIdRoute: typeof AppFoldersIdRoute
   AppViewsSlugRoute: typeof AppViewsSlugRoute
   AppViewsIndexRoute: typeof AppViewsIndexRoute
 }
@@ -540,9 +642,11 @@ const AppRouteChildren: AppRouteChildren = {
   AppSearchRoute: AppSearchRoute,
   AppSettingsRoute: AppSettingsRouteWithChildren,
   AppTodayRoute: AppTodayRoute,
+  AppTrashRoute: AppTrashRoute,
   AppUpcomingRoute: AppUpcomingRoute,
   AppWebhooksRoute: AppWebhooksRoute,
   AppIndexRoute: AppIndexRoute,
+  AppFoldersIdRoute: AppFoldersIdRoute,
   AppViewsSlugRoute: AppViewsSlugRoute,
   AppViewsIndexRoute: AppViewsIndexRoute,
 }
@@ -551,6 +655,7 @@ const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
+  ConnectRoute: ConnectRoute,
   SignInRoute: SignInRoute,
 }
 export const routeTree = rootRouteImport

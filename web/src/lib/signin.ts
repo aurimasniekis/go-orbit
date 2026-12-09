@@ -17,25 +17,63 @@ export function stepFor(s: Pick<SessionInfo, 'authenticated' | 'limit'> | undefi
 
 export const DEFAULT_AFTER_SIGN_IN = '/today'
 
+/** The longest next path accepted; it mirrors MaxNextLen in internal/auth/safenext.go. */
+const MAX_NEXT_LEN = 2048
+
 /**
  * safeNext returns a same-origin path to continue to after sign-in. Anything
  * that could leave the origin (`//host`, `/\host`, schemes, encoded slashes)
  * or loop back to the sign-in page falls back to Today.
  */
 export function safeNext(next: string | undefined | null): string {
-  if (!next || typeof next !== 'string') return DEFAULT_AFTER_SIGN_IN
-  if (!next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\')) return DEFAULT_AFTER_SIGN_IN
-  if (next.includes('\\') || [...next].some((ch) => ch.charCodeAt(0) < 0x20)) return DEFAULT_AFTER_SIGN_IN
-  if (/^\/(%2f|%5c)/i.test(next)) return DEFAULT_AFTER_SIGN_IN
+  return checkedNext(next) ?? DEFAULT_AFTER_SIGN_IN
+}
+
+/**
+ * checkedNext is safeNext without the fallback: the safe path, or undefined.
+ * It mirrors SafeNext in internal/auth/safenext.go; both run
+ * testdata/safe-next-vectors.json, so change them together.
+ */
+export function checkedNext(next: string | undefined | null): string | undefined {
+  if (!next || typeof next !== 'string') return undefined
+  if (next.length > MAX_NEXT_LEN || !next.startsWith('/') || next.startsWith('//')) return undefined
+  if ([...next].some((ch) => ch.charCodeAt(0) <= 0x20 || ch.charCodeAt(0) >= 0x7f || ch === '\\')) return undefined
+  // Characters the URL grammar excludes, and malformed percent escapes anywhere
+  // (path, query or fragment): refuse them the same way as the Go side.
+  if (/[<>"{}`^]/.test(next) || /%(?![0-9a-fA-F]{2})/.test(next)) return undefined
   let url: URL
   try {
     url = new URL(next, 'http://orbit.invalid')
   } catch {
-    return DEFAULT_AFTER_SIGN_IN
+    return undefined
   }
-  if (url.origin !== 'http://orbit.invalid') return DEFAULT_AFTER_SIGN_IN
-  if (url.pathname === '/sign-in' || url.pathname.startsWith('/api/')) return DEFAULT_AFTER_SIGN_IN
-  return url.pathname + url.search + url.hash
+  if (url.origin !== 'http://orbit.invalid') return undefined
+  const rawPath = next.split(/[?#]/, 1)[0]
+  // The browser must not normalise the path into something else.
+  if (url.pathname !== rawPath) return undefined
+  const decoded: string[] = []
+  if (rawPath !== '/') {
+    for (const seg of rawPath.slice(1).split('/')) {
+      let d: string
+      try {
+        d = decodeURIComponent(seg)
+      } catch {
+        return undefined
+      }
+      if (d === '' || d === '.' || d === '..' || d.includes('/') || d.includes('\\')) return undefined
+      // A decoded control character (/a%0ab, /a%00, /%7f) is refused, as in Go.
+      if ([...d].some((ch) => ch.charCodeAt(0) < 0x20 || ch.charCodeAt(0) === 0x7f)) return undefined
+      decoded.push(d)
+    }
+  }
+  if (decoded[0] === 'sign-in' || (decoded[0] === 'api' && decoded.length > 1)) return undefined
+  return next
+}
+
+/** oidcStartHref is the single sign-on start link, carrying a safe `next` through the provider round trip. */
+export function oidcStartHref(next: string | undefined | null): string {
+  const safe = checkedNext(next)
+  return '/api/v1/auth/oidc/start?purpose=login' + (safe ? `&next=${encodeURIComponent(safe)}` : '')
 }
 
 const errorText: Record<string, string> = {

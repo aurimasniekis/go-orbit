@@ -32,6 +32,8 @@ export interface EditorState {
   labelKeys: TemplateLabelKey[]
   /** The draft's filter as last confirmed valid by the server; previews and counts use it. */
   validFilter: string
+  /** The folder the view is filed in ("" is the top level): where a new view lands, or where an own view moves on save. */
+  folderId: string
   /** Bumped on every open so the drawer resets its local state. */
   seq: number
 }
@@ -62,7 +64,7 @@ export function draftOf(v: View): ViewDraft {
   }
 }
 
-export const viewEditor = new Store<EditorState>({ open: false, mode: 'edit', step: 'form', base: null, draft: BLANK_DRAFT, labelKeys: [], validFilter: BLANK_DRAFT.filter, seq: 0 })
+export const viewEditor = new Store<EditorState>({ open: false, mode: 'edit', step: 'form', base: null, draft: BLANK_DRAFT, labelKeys: [], validFilter: BLANK_DRAFT.filter, folderId: '', seq: 0 })
 
 /** openEditView opens the drawer on a view; `current` is what the page shows (local layout/options applied). */
 export function openEditView(view: View, current?: Pick<View, 'layout' | 'options'>) {
@@ -74,13 +76,14 @@ export function openEditView(view: View, current?: Pick<View, 'layout' | 'option
     draft: { ...draftOf(view), ...(current ? { layout: current.layout, options: structuredClone(current.options ?? {}) } : {}) },
     labelKeys: [],
     validFilter: view.filter,
+    folderId: view.folder_id ?? '',
     seq: s.seq + 1,
   }))
 }
 
-/** openCreateView opens the drawer on the template picker. */
-export function openCreateView() {
-  viewEditor.setState((s) => ({ open: true, mode: 'create', step: 'templates', base: null, draft: { ...BLANK_DRAFT }, labelKeys: [], validFilter: BLANK_DRAFT.filter, seq: s.seq + 1 }))
+/** openCreateView opens the drawer on the template picker; `folderId` files the new view in that folder. */
+export function openCreateView(opts: { folderId?: string } = {}) {
+  viewEditor.setState((s) => ({ open: true, mode: 'create', step: 'templates', base: null, draft: { ...BLANK_DRAFT }, labelKeys: [], validFilter: BLANK_DRAFT.filter, folderId: opts.folderId ?? '', seq: s.seq + 1 }))
 }
 
 /** startFromDraft moves create mode to the form with a template's (or a duplicate's) draft. */
@@ -90,6 +93,11 @@ export function startFromDraft(draft: ViewDraft, labelKeys: TemplateLabelKey[] =
 
 export function backToTemplates() {
   viewEditor.setState((s) => ({ ...s, step: 'templates' }))
+}
+
+/** setEditorFolder chooses the folder the view is filed in ("" is the top level). */
+export function setEditorFolder(folderId: string) {
+  viewEditor.setState((s) => ({ ...s, folderId }))
 }
 
 export function updateDraft(patch: Partial<ViewDraft>) {

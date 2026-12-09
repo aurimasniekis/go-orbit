@@ -23,6 +23,7 @@ const v = (id: string, name: string, position: number, owner = 'usr_me'): View =
     visible_fields: [],
     options: {},
     shared_with: [],
+    folder_id: null,
     item_count: 0,
     personalized: false,
     revision: 1,
