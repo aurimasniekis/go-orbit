@@ -56,6 +56,9 @@ var (
 
 // OAuthOptions configure the authorization server.
 type OAuthOptions struct {
+	// Enabled is mcp.oauth.enabled (with mcp.enabled). When false, OAuth
+	// access tokens are refused on every route.
+	Enabled bool
 	// Resource is the canonical MCP resource URI (<public_url>/api/v1/mcp);
 	// every token is bound to it.
 	Resource string
@@ -77,7 +80,7 @@ func (s *Service) oauthOpts() OAuthOptions {
 		o = *s.o.OAuth
 	}
 	if o.Resource == "" {
-		o.Resource = strings.TrimRight(s.o.PublicURL, "/") + "/api/v1/mcp"
+		o.Resource = strings.TrimRight(s.o.PublicURL, "/") + MCPPath
 	}
 	if o.Scopes == nil {
 		o.Scopes = []Permission{PermItemsRead, PermItemsWrite, PermSettingsRead}
