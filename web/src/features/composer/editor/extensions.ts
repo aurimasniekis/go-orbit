@@ -307,9 +307,11 @@ export function composerExtensions(o: ComposerExtensionsOptions): Extension[] {
     Prec.highest(
       keymap.of([
         // ⌘↵ and Ctrl+↵ on every platform, so it works whatever the keyboard reports.
-        { key: 'Mod-Enter', run: () => o.onSubmit(false), preventDefault: true },
+        // CodeMirror's "Mod" is Ctrl everywhere except where navigator.platform says Mac, and
+        // iPhone reports "iPhone", so ⌘ is bound explicitly to match isApplePlatform().
+        { key: 'Meta-Enter', run: () => o.onSubmit(false), preventDefault: true },
         { key: 'Ctrl-Enter', run: () => o.onSubmit(false), preventDefault: true },
-        { key: 'Shift-Mod-Enter', run: () => o.onSubmit(true), preventDefault: true },
+        { key: 'Shift-Meta-Enter', run: () => o.onSubmit(true), preventDefault: true },
         { key: 'Shift-Ctrl-Enter', run: () => o.onSubmit(true), preventDefault: true },
       ]),
     ),
