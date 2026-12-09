@@ -15,6 +15,7 @@ import (
 	"github.com/aurimasniekis/go-orbit/internal/authapi"
 	"github.com/aurimasniekis/go-orbit/internal/calendar"
 	"github.com/aurimasniekis/go-orbit/internal/changes"
+	"github.com/aurimasniekis/go-orbit/internal/config"
 	"github.com/aurimasniekis/go-orbit/internal/domain"
 	"github.com/aurimasniekis/go-orbit/internal/events"
 	"github.com/aurimasniekis/go-orbit/internal/items"
@@ -152,6 +153,7 @@ func (a *App) wire(o Options) error {
 		ao.OIDC = &auth.OIDCOptions{Issuer: c.Auth.OIDC.Issuer, ClientID: c.Auth.OIDC.ClientID, ClientSecret: c.Auth.OIDC.ClientSecret,
 			Scopes: c.Auth.OIDC.Scopes, RedirectURL: redirect, DisplayName: c.Auth.OIDC.DisplayName, AllowProvisioning: c.Auth.OIDC.AllowProvisioning}
 	}
+	ao.OAuth = oauthOptions(c)
 	a.Auth = auth.New(a.DB, a.Clock, ao, a.Log, a.Metrics)
 	authapi.SetAuditDB(a.DB)
 	loc, err := time.LoadLocation(c.Locale.Timezone)
@@ -172,7 +174,21 @@ func (a *App) wire(o Options) error {
 	}
 	a.wireEvents(s)
 	a.RegisterJob(Job{Name: "auth.purge", Interval: time.Hour, RunAtStart: true, Run: a.Auth.PurgeSessions})
+	a.RegisterJob(Job{Name: "oauth.purge", Interval: time.Hour, RunAtStart: true, Run: a.Auth.PurgeOAuth})
 	return nil
+}
+
+// oauthOptions maps mcp.oauth onto the auth service. The resource every
+// OAuth token is bound to is derived from http.public_url only.
+func oauthOptions(c config.Config) *auth.OAuthOptions {
+	o := c.MCP.OAuth
+	resource, _ := url.JoinPath(c.HTTP.PublicURL, api.Prefix, "mcp")
+	scopes := make([]auth.Permission, len(o.Scopes))
+	for i, s := range o.Scopes {
+		scopes[i] = auth.Permission(s)
+	}
+	return &auth.OAuthOptions{Resource: resource, Scopes: scopes, RedirectHosts: o.RedirectHosts, AccessTTL: o.AccessTokenTTL,
+		RefreshTTL: o.RefreshTokenTTL, GrantMaxAge: o.GrantMaxAge, UnusedClientTTL: o.UnusedClientTTL}
 }
 
 // OpenAPI returns the API document without opening a database.

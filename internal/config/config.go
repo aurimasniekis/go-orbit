@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"net/url"
 	"regexp"
 	"strings"
 	"time"
@@ -408,19 +409,27 @@ func (c *Config) validateOAuth() []error {
 	if len(o.Scopes) == 0 || !containsString(o.Scopes, "items.read") {
 		add("mcp.oauth.scopes", "must include items.read")
 	}
+	seenScope := map[string]bool{}
 	for _, s := range o.Scopes {
 		switch {
+		case seenScope[s]:
+			add("mcp.oauth.scopes", "%q is listed twice", s)
 		case containsString(oauthNever, s):
 			add("mcp.oauth.scopes", "%q can never be granted to an app", s)
 		case !containsString(oauthGrantable, s):
 			add("mcp.oauth.scopes", "unknown permission %q (allowed: %s)", s, strings.Join(oauthGrantable, ", "))
 		}
+		seenScope[s] = true
 	}
+	seenHost := map[string]bool{}
 	for _, h := range o.RedirectHosts {
-		name := strings.TrimPrefix(h, "*.")
-		if name == "" || strings.ContainsAny(name, "/:@ *") {
-			add("mcp.oauth.redirect_hosts", "invalid host %q: use a host name such as chatgpt.com or *.example.com", h)
+		switch {
+		case !validRedirectHost(h):
+			add("mcp.oauth.redirect_hosts", "invalid host %q: use a host name such as chatgpt.com, or *.example.com for its subdomains", h)
+		case seenHost[strings.ToLower(h)]:
+			add("mcp.oauth.redirect_hosts", "%q is listed twice", h)
 		}
+		seenHost[strings.ToLower(h)] = true
 	}
 	if o.AccessTokenTTL < 5*time.Minute || o.AccessTokenTTL > 24*time.Hour {
 		add("mcp.oauth.access_token_ttl", "must be between 5m and 24h")
@@ -440,28 +449,43 @@ func (c *Config) validateOAuth() []error {
 	return errs
 }
 
-// httpsOrLoopback reports whether u is an https URL, or an http URL whose host
-// is a loopback name or address.
-func httpsOrLoopback(u string) bool {
-	if strings.HasPrefix(u, "https://") {
-		return true
-	}
-	rest, ok := strings.CutPrefix(u, "http://")
-	if !ok {
+var hostLabelRE = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// validRedirectHost accepts a DNS host name (chatgpt.com) or a wildcard for
+// the subdomains of a name with at least two labels (*.example.com, not
+// *.com). Labels are 1-63 letters, digits and inner hyphens.
+func validRedirectHost(h string) bool {
+	name, wildcard := strings.CutPrefix(strings.ToLower(h), "*.")
+	if name == "" || len(name) > 253 {
 		return false
 	}
-	host := rest
-	if i := strings.IndexAny(host, "/?#"); i >= 0 {
-		host = host[:i]
+	labels := strings.Split(name, ".")
+	if wildcard && len(labels) < 2 {
+		return false
 	}
-	if strings.HasPrefix(host, "[") {
-		if i := strings.Index(host, "]"); i >= 0 {
-			host = host[:i+1]
+	for _, l := range labels {
+		if !hostLabelRE.MatchString(l) {
+			return false
 		}
-	} else if i := strings.LastIndex(host, ":"); i >= 0 {
-		host = host[:i]
 	}
-	return host == "localhost" || host == "127.0.0.1" || host == "[::1]"
+	return true
+}
+
+// httpsOrLoopback reports whether u is an https URL with a host, or an http
+// URL whose host is a loopback name or address.
+func httpsOrLoopback(u string) bool {
+	p, err := url.Parse(u)
+	if err != nil || p.User != nil || p.Hostname() == "" {
+		return false
+	}
+	switch p.Scheme {
+	case "https":
+		return true
+	case "http":
+		h := p.Hostname()
+		return h == "localhost" || h == "127.0.0.1" || h == "::1"
+	}
+	return false
 }
 
 var telegramSecretRE = regexp.MustCompile(`^[A-Za-z0-9_-]{1,256}$`)

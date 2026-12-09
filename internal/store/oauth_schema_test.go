@@ -57,6 +57,28 @@ func TestOAuthSchema(t *testing.T) {
 	}
 
 	must(`INSERT INTO oauth_grants (id, client_ref, user_id, grants, resource, created_at) VALUES ('oag_1', 'ocl_dcr', 'usr_a', '["items.read"]', 'https://o.example.com/api/v1/mcp', 1)`)
+	for name, q := range map[string]string{
+		"unknown revoked_reason": "UPDATE oauth_grants SET revoked_at = 2, revoked_reason = 'bored' WHERE id = 'oag_1'",
+		"reason without time":    "UPDATE oauth_grants SET revoked_reason = 'user' WHERE id = 'oag_1'",
+		"time without reason":    "UPDATE oauth_grants SET revoked_at = 2 WHERE id = 'oag_1'",
+	} {
+		if err := exec(q); err == nil {
+			t.Errorf("%s accepted", name)
+		}
+	}
+	for _, reason := range []string{"user", "admin", "client", "reuse"} {
+		must("UPDATE oauth_grants SET revoked_at = 2, revoked_reason = ? WHERE id = 'oag_1'", reason)
+	}
+	must("UPDATE oauth_grants SET revoked_at = NULL, revoked_reason = NULL WHERE id = 'oag_1'")
+	must("INSERT INTO oauth_requests (id_hash, client_ref, redirect_uri, code_challenge, resource, requested_scopes, scopes, created_at, expires_at) VALUES ('r1', 'ocl_dcr', 'https://app.example.com/cb', 'ch', 'r', '[\"items.read\",\"users.manage\"]', '[\"items.read\"]', 1, 2)")
+	// Child foreign-key columns and purge columns are indexed.
+	for _, idx := range []string{"oauth_codes_client", "oauth_requests_client", "oauth_requests_user", "oauth_consents_client",
+		"oauth_grants_revoked", "oauth_grants_expires", "oauth_tokens_grant", "oauth_tokens_expires"} {
+		var n int
+		if err := db.R.QueryRowContext(ctx, "SELECT count(*) FROM sqlite_master WHERE type='index' AND name=?", idx).Scan(&n); err != nil || n != 1 {
+			t.Errorf("index %s missing", idx)
+		}
+	}
 	must(`INSERT INTO oauth_consents (user_id, client_ref, scopes, updated_at) VALUES ('usr_a', 'ocl_dcr', '["items.read"]', 1)`)
 	must(`INSERT INTO oauth_tokens (id, grant_id, kind, token_hash, created_at, expires_at) VALUES ('oat_1', 'oag_1', 'access', 'h1', 1, 2)`)
 	if err := exec(`INSERT INTO oauth_tokens (id, grant_id, kind, token_hash, created_at, expires_at) VALUES ('oat_2', 'oag_1', 'bearer', 'h2', 1, 2)`); err == nil {
@@ -69,7 +91,7 @@ func TestOAuthSchema(t *testing.T) {
 
 	// Deleting a client removes its grants, tokens, codes and remembered scopes.
 	must(`DELETE FROM oauth_clients WHERE id = 'ocl_dcr'`)
-	for _, table := range []string{"oauth_grants", "oauth_tokens", "oauth_codes", "oauth_consents"} {
+	for _, table := range []string{"oauth_grants", "oauth_tokens", "oauth_codes", "oauth_consents", "oauth_requests"} {
 		var n int
 		if err := db.R.QueryRowContext(ctx, "SELECT count(*) FROM "+table).Scan(&n); err != nil || n != 0 {
 			t.Errorf("%s not cascaded: %d %v", table, n, err)

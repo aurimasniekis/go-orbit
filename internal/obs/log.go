@@ -18,19 +18,24 @@ var sensitiveKeys = []string{
 	"cookie", "credential", "private_key", "access_key", "refresh",
 }
 
+// sensitiveExactKeys are secret only as whole field names (OAuth
+// authorization codes and PKCE verifiers); "code" inside status_code is not.
+var sensitiveExactKeys = []string{"code", "code_verifier", "authorization_code"}
+
 // secretPatterns match common credential formats that might slip into log
 // strings (error messages, URLs).
 var secretPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`(?i)bearer\s+[A-Za-z0-9._~+/=-]{8,}`),
 	regexp.MustCompile(`sk-(?:ant-|proj-|or-)?[A-Za-z0-9_-]{12,}`),
 	regexp.MustCompile(`(?i)bot[0-9]{5,}:[A-Za-z0-9_-]{20,}`),
-	regexp.MustCompile(`(?i)(api[_-]?key|token|secret|password)=([^&\s"']+)`),
+	regexp.MustCompile(`(?i)(api[_-]?key|token|secret|password|\bcode_verifier|\bcode)=([^&\s"']+)`),
 	regexp.MustCompile(`(?:user|team)-[A-Za-z0-9]{20,}`),
 	regexp.MustCompile(`gh[pousr]_[A-Za-z0-9]{20,}`),
 	regexp.MustCompile(`xai-[A-Za-z0-9]{20,}`),
 	regexp.MustCompile(`AIza[0-9A-Za-z_-]{30,}`),
-	regexp.MustCompile(`orb_[a-z2-7]{8}_[A-Za-z0-9_-]{16,}`), // Orbit API tokens
-	regexp.MustCompile(`whsec_[A-Za-z0-9_-]{16,}`),           // Orbit webhook signing secrets
+	regexp.MustCompile(`orb_[a-z2-7]{8}_[A-Za-z0-9_-]{16,}`),  // Orbit API tokens
+	regexp.MustCompile(`orb_(?:at|rt|cs)_[A-Za-z0-9_-]{16,}`), // Orbit OAuth access/refresh tokens, client secrets
+	regexp.MustCompile(`whsec_[A-Za-z0-9_-]{16,}`),            // Orbit webhook signing secrets
 	regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----`),
 }
 
@@ -49,6 +54,11 @@ func RedactString(s string) string {
 
 func isSensitiveKey(k string) bool {
 	k = strings.ToLower(k)
+	for _, s := range sensitiveExactKeys {
+		if k == s {
+			return true
+		}
+	}
 	for _, s := range sensitiveKeys {
 		if strings.Contains(k, s) {
 			return true

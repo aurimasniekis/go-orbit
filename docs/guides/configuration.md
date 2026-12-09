@@ -148,8 +148,9 @@ The timezone decides where a day starts for `today()` in filters, the Today and 
 
 OAuth lets assistants such as ChatGPT connect with a sign-in and a consent page instead of a pasted API token. It is off
 until `mcp.oauth.enabled` is true, and then needs an https `http.public_url`. `mcp.oauth.scopes` can never include
-`users.manage`, `tokens.manage`, `audit.read` or `settings.write`; `mcp.oauth.redirect_hosts` entries are host names such as
-`chatgpt.com` or `*.example.com`.
+`users.manage`, `tokens.manage`, `audit.read` or `settings.write`, and lists each permission once. `mcp.oauth.redirect_hosts`
+entries are host names such as `chatgpt.com`, or `*.example.com` for the subdomains of a name with at least two labels
+(`*.com` is refused).
 
 | Key | Default | Meaning |
 |---|---|---|
