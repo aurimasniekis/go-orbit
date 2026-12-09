@@ -20,6 +20,7 @@ import (
 
 	"github.com/aurimasniekis/go-orbit/internal/audit"
 	"github.com/aurimasniekis/go-orbit/internal/platform/netpolicy"
+	"github.com/aurimasniekis/go-orbit/internal/store"
 )
 
 // Client ID Metadata Documents (draft-ietf-oauth-client-id-metadata-document,
@@ -40,9 +41,13 @@ const (
 	CIMDMaxCache = 24 * time.Hour
 	CIMDMaxBytes = 16 << 10
 	CIMDTimeout  = 5 * time.Second
-	// cimdMaxUnused caps metadata document clients that hold no grant; above
-	// it new documents are refused until the purge job removes some.
-	cimdMaxUnused = 500
+	// cimdMaxUnused caps metadata document clients that hold no grant, and
+	// cimdMaxUnusedPerHost those of one host, so that one domain cannot use
+	// up the room of everyone else. At a cap a new document takes the place
+	// of the oldest unused one older than OAuthUnusedEvictAfter; when there
+	// is none, it is refused until the purge job or time makes room.
+	cimdMaxUnused        = 500
+	cimdMaxUnusedPerHost = 5
 )
 
 // ClientMetadataError explains why a metadata document client cannot be
@@ -88,7 +93,13 @@ func checkMetadataURL(raw string) error {
 		return cimdErr("the client_id URL must have a path")
 	}
 	for _, seg := range strings.Split(u.EscapedPath(), "/") {
-		if seg == "." || seg == ".." {
+		// Percent-encoded dots (%2e, %2E) are dot segments too: a server or
+		// proxy may decode them.
+		dec, err := url.PathUnescape(seg)
+		if err != nil {
+			return cimdErr("the client_id is not a valid https URL")
+		}
+		if dec == "." || dec == ".." {
 			return cimdErr("the client_id URL must not contain . or .. path segments")
 		}
 	}
@@ -363,15 +374,9 @@ func (s *Service) ResolveOAuthClient(ctx context.Context, clientID string) (*OAu
 	if err := checkMetadataURL(clientID); err != nil {
 		return nil, err
 	}
-	var fetched, until sql.NullInt64
-	err := s.db.R.QueryRowContext(ctx, `SELECT fetched_at, cache_until FROM oauth_clients WHERE client_id = ? AND kind = 'cimd'`, clientID).Scan(&fetched, &until)
-	found := err == nil
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-	case err != nil:
-		return nil, err
-	case until.Valid && s.now().UnixMilli() < until.Int64:
-		return s.OAuthClientByClientID(ctx, clientID)
+	c, _, _, err := s.cachedMetadataClient(ctx, clientID)
+	if err != nil || c != nil {
+		return c, err
 	}
 	// One fetch per document at a time; concurrent requests share it.
 	s.cimdMu.Lock()
@@ -396,8 +401,33 @@ func (s *Service) ResolveOAuthClient(ctx context.Context, clientID string) (*OAu
 		s.cimdMu.Unlock()
 		close(call.done)
 	}()
+	// A fetch that finished between the first read and taking the lead has
+	// stored the document: look again before fetching a second time.
+	c, found, fetched, err := s.cachedMetadataClient(ctx, clientID)
+	if err != nil || c != nil {
+		call.c, call.err = c, err
+		return c, err
+	}
 	call.c, call.err = s.refreshMetadataClient(context.WithoutCancel(ctx), clientID, found, fetched)
 	return call.c, call.err
+}
+
+// cachedMetadataClient returns the stored client of a metadata document
+// when its copy is still fresh. Otherwise it returns nil and whether a
+// (stale) copy exists and when it was fetched.
+func (s *Service) cachedMetadataClient(ctx context.Context, clientID string) (c *OAuthClient, found bool, fetched sql.NullInt64, err error) {
+	var until sql.NullInt64
+	err = s.db.R.QueryRowContext(ctx, `SELECT fetched_at, cache_until FROM oauth_clients WHERE client_id = ? AND kind = 'cimd'`, clientID).Scan(&fetched, &until)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil, false, sql.NullInt64{}, nil
+	case err != nil:
+		return nil, false, sql.NullInt64{}, err
+	case until.Valid && s.now().UnixMilli() < until.Int64:
+		c, err = s.OAuthClientByClientID(ctx, clientID)
+		return c, true, fetched, err
+	}
+	return nil, true, fetched, nil
 }
 
 // refreshMetadataClient fetches and stores a metadata document. found
@@ -414,14 +444,15 @@ func (s *Service) refreshMetadataClient(ctx context.Context, clientID string, fo
 		}
 		return nil, err
 	}
+	full := &ClientMetadataError{Reason: "too many apps are waiting for approval; try again later", Transient: true}
 	if !found {
-		var unused int
-		if err := s.db.R.QueryRowContext(ctx, `SELECT count(*) FROM oauth_clients c WHERE kind = 'cimd'
-			AND NOT EXISTS (SELECT 1 FROM oauth_grants g WHERE g.client_ref = c.id)`).Scan(&unused); err != nil {
+		// Look before fetching; the insert below checks again, atomically.
+		ok, err := s.cimdRoom(ctx, s.db.R, false, clientID, s.now())
+		if err != nil {
 			return nil, err
 		}
-		if unused >= cimdMaxUnused {
-			return fail(&ClientMetadataError{Reason: "too many apps are waiting for approval; try again later", Transient: true})
+		if !ok {
+			return fail(full)
 		}
 	}
 	body, hdr, err := s.metadataFetcher().Fetch(ctx, clientID)
@@ -445,6 +476,9 @@ func (s *Service) refreshMetadataClient(ctx context.Context, clientID string, fo
 	in.FetchedAt, in.CacheUntil = &now, &until
 	if !found {
 		c, _, err := s.CreateOAuthClient(ctx, in)
+		if errors.Is(err, ErrOAuthRegistrationFull) {
+			return fail(full)
+		}
 		var ve ValidationError
 		if errors.As(err, &ve) && ve.Field == "client_id" {
 			// Another instance stored it first.
@@ -460,7 +494,18 @@ func (s *Service) refreshMetadataClient(ctx context.Context, clientID string, fo
 		if err != nil {
 			return err
 		}
-		changed := old.Name != in.Name || old.ClientURI != in.ClientURI || !slices.Equal(old.RedirectURIs, in.RedirectURIs)
+		var changes []string
+		if old.Name != in.Name {
+			changes = append(changes, "client_name")
+		}
+		if old.ClientURI != in.ClientURI {
+			changes = append(changes, "client_uri")
+		}
+		redirectsChanged := !slices.Equal(old.RedirectURIs, in.RedirectURIs)
+		if redirectsChanged {
+			changes = append(changes, "redirect_uris")
+		}
+		changed := len(changes) > 0
 		bump := 0
 		if changed {
 			bump = 1
@@ -474,11 +519,54 @@ func (s *Service) refreshMetadataClient(ctx context.Context, clientID string, fo
 		if !changed {
 			return nil
 		}
+		if redirectsChanged {
+			// Requests started under the old redirect URIs are dropped, as when
+			// an administrator changes a static client's.
+			if _, err := tx.ExecContext(ctx, `DELETE FROM oauth_requests WHERE client_ref = ? AND decided_at IS NULL`, old.ID); err != nil {
+				return err
+			}
+		}
 		return audit.Record(ctx, tx, now, audit.Entry{Action: "oauth.client.update", TargetKind: "oauth_client", TargetID: old.ID,
-			Details: map[string]any{"kind": old.Kind, "client_id": old.ClientID, "client_name": in.Name, "redirect_uris": in.RedirectURIs}})
+			Details: updateAuditDetails(old.ClientID, in.Name, changes, in.RedirectURIs, nil)})
 	})
 	if err != nil {
 		return nil, err
 	}
 	return s.OAuthClientByClientID(ctx, clientID)
+}
+
+// cimdRoom reports whether another unused metadata document client of
+// clientID's host fits under the caps (see cimdMaxUnused), making room by
+// eviction when evict is set.
+func (s *Service) cimdRoom(ctx context.Context, q store.Execer, evict bool, clientID string, now time.Time) (bool, error) {
+	ok, err := s.unusedClientRoom(ctx, q, evict, OAuthKindCIMD, nil, cimdMaxUnused, now)
+	if err != nil || !ok {
+		return false, err
+	}
+	u, err := url.Parse(clientID)
+	if err != nil || u.Hostname() == "" {
+		return true, nil //nolint:nilerr // checkMetadataURL already vetted clientID; nothing to count per host
+	}
+	host := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.ToLower(u.Hostname()))
+	return s.unusedClientRoom(ctx, q, evict, OAuthKindCIMD, []string{"https://" + host + "/%", "https://" + host + ":%"}, cimdMaxUnusedPerHost, now)
+}
+
+// admitUnusedClient makes room for a new dynamic or metadata document
+// client inside the transaction that inserts it, or fails with
+// ErrOAuthRegistrationFull.
+func (s *Service) admitUnusedClient(ctx context.Context, q store.Execer, kind, clientID string, now time.Time) error {
+	var ok bool
+	var err error
+	if kind == OAuthKindCIMD {
+		ok, err = s.cimdRoom(ctx, q, true, clientID, now)
+	} else {
+		ok, err = s.unusedClientRoom(ctx, q, true, kind, nil, OAuthMaxUnusedClients, now)
+	}
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return ErrOAuthRegistrationFull
+	}
+	return nil
 }

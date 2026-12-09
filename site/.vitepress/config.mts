@@ -33,6 +33,7 @@ const contractPages: Record<string, string> = {
   people: '/reference/contracts/people',
   pulse: '/reference/contracts/pulse',
   calendar: '/reference/contracts/calendar',
+  oauth: '/reference/contracts/oauth',
   events: '/reference/events',
 };
 const referencePages: Record<string, string> = {
@@ -252,6 +253,7 @@ export default withMermaid(
                 { text: 'People and webhooks', link: '/reference/contracts/people' },
                 { text: 'Pulse rules', link: '/reference/contracts/pulse' },
                 { text: 'Calendar', link: '/reference/contracts/calendar' },
+                { text: 'OAuth for MCP apps', link: '/reference/contracts/oauth' },
               ],
             },
           ],

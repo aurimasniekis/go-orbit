@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRegisterOAuthClient(t *testing.T) {
@@ -112,15 +113,12 @@ func TestRegisterOAuthClientCap(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.connect(e.admin)
-	if _, err := e.s.db.W.Exec(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
-		INSERT INTO oauth_clients (id, client_id, kind, client_name, redirect_uris, grant_types, created_at, updated_at)
-		SELECT 'ocl_fill' || i, 'ocl_fill' || i, 'dcr', 'x', '[]', '[]', 0, 0 FROM n`, OAuthMaxUnusedClients-1); err != nil {
-		t.Fatal(err)
-	}
+	e.fillUnused(OAuthKindDCR, "fill", OAuthMaxUnusedClients-1, e.clk.Now())
 	body := []byte(`{"redirect_uris":["https://app.example.com/cb"]}`)
 	if _, err := e.s.RegisterOAuthClient(ctx, body, ""); err != nil {
 		t.Fatalf("below the cap: %v", err)
 	}
+	// At the cap, with every unused client younger than 15 minutes: refused.
 	if _, err := e.s.RegisterOAuthClient(ctx, body, ""); !errors.Is(err, ErrOAuthRegistrationFull) {
 		t.Fatalf("at the cap: %v", err)
 	}
@@ -128,10 +126,71 @@ func TestRegisterOAuthClientCap(t *testing.T) {
 	if _, _, err := e.s.CreateOAuthClient(e.sys, OAuthClientInput{Kind: OAuthKindStatic, Name: "S2", RedirectURIs: []string{testRedirect}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := e.s.DeleteOAuthClient(e.sys, "ocl_fill1"); err != nil {
+	if err := e.s.DeleteOAuthClient(e.sys, "ocl_"+OAuthKindDCR+"fill00001"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.s.RegisterOAuthClient(ctx, body, ""); err != nil {
 		t.Fatalf("after a delete: %v", err)
+	}
+	if _, err := e.s.RegisterOAuthClient(ctx, body, ""); !errors.Is(err, ErrOAuthRegistrationFull) {
+		t.Fatalf("at the cap again: %v", err)
+	}
+}
+
+// At the cap the oldest unused client older than 15 minutes makes room, and
+// a client with a live authorization request is kept.
+func TestRegisterOAuthClientEvictsOldestUnused(t *testing.T) {
+	e := newOAuthEnv(t)
+	ctx := context.Background()
+	e.fillUnused(OAuthKindDCR, "old", OAuthMaxUnusedClients, e.clk.Now())
+	body := []byte(`{"redirect_uris":["https://app.example.com/cb"]}`)
+	e.clk.Advance(OAuthUnusedEvictAfter - time.Second)
+	if _, err := e.s.RegisterOAuthClient(ctx, body, ""); !errors.Is(err, ErrOAuthRegistrationFull) {
+		t.Fatalf("just under the age: %v", err)
+	}
+	e.clk.Advance(2 * time.Second)
+	// The oldest one (ocl_dcrold00000) is mid-consent: it stays, the next goes.
+	var pending *OAuthClient
+	if pc, err := e.s.OAuthClientByID(ctx, "ocl_"+OAuthKindDCR+"old"+"00000"); err != nil {
+		t.Fatal(err)
+	} else {
+		pending = pc
+	}
+	if _, err := e.s.db.W.Exec(`UPDATE oauth_clients SET redirect_uris = ?, created_at = created_at - 1000 WHERE id = ?`, jsonList([]string{testRedirect}), pending.ID); err != nil {
+		t.Fatal(err)
+	}
+	_, challenge := pkce()
+	if _, err := e.s.CreateOAuthRequest(ctx, OAuthRequestInput{ClientID: pending.ClientID, RedirectURI: testRedirect, CodeChallenge: challenge,
+		Scopes: []Permission{PermItemsRead}, Browser: testBrowser}); err != nil {
+		t.Fatal(err)
+	}
+	c, err := e.s.RegisterOAuthClient(ctx, body, "")
+	if err != nil || c == nil {
+		t.Fatalf("at the cap with old clients: %v", err)
+	}
+	if n := e.clientCount(OAuthKindDCR); n != OAuthMaxUnusedClients {
+		t.Fatalf("%d clients, want the cap %d", n, OAuthMaxUnusedClients)
+	}
+	if _, err := e.s.OAuthClientByID(ctx, pending.ID); err != nil {
+		t.Fatalf("the client with a live request was evicted: %v", err)
+	}
+	if e.auditCount("oauth.client.evict") != 1 {
+		t.Fatal("eviction not audited")
+	}
+}
+
+// Long redirect URIs are cut in audit details.
+func TestRegisterAuditCapsRedirectURIs(t *testing.T) {
+	e := newOAuthEnv(t)
+	long := "https://app.example.com/cb?" + strings.Repeat("a", 1500)
+	if _, err := e.s.RegisterOAuthClient(context.Background(), []byte(`{"redirect_uris":["`+long+`"]}`), ""); err != nil {
+		t.Fatal(err)
+	}
+	var details string
+	if err := e.s.db.R.QueryRow(`SELECT details FROM audit_log WHERE action = 'oauth.client.register'`).Scan(&details); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(details, strings.Repeat("a", 300)) || !strings.Contains(details, "https://app.example.com/cb?") {
+		t.Fatalf("audit details %d bytes: %.300s", len(details), details)
 	}
 }

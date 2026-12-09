@@ -148,6 +148,33 @@ func (s *Service) ExchangeOAuthCode(ctx context.Context, client *OAuthClient, in
 	return out, nil
 }
 
+// liveGrantScopes returns the grant's permissions that can be used now.
+func (s *Service) liveGrantScopes(ctx context.Context, q store.Execer, g *oauthGrantRow) ([]Permission, error) {
+	c, err := s.oauthClient(ctx, q, `id = ?`, g.clientRef)
+	if err != nil {
+		return nil, err
+	}
+	u, err := s.userByID(ctx, q, g.userID)
+	if err != nil {
+		return nil, err
+	}
+	return s.liveScopes(g.grants, RolePermissions(u.Role), c.Scopes), nil
+}
+
+// liveScopes are the permissions of granted that may be used now: held by
+// the role, within mcp.oauth.scopes narrowed by the client's own scopes (nil
+// for clients without any), and grantable to apps at all.
+func (s *Service) liveScopes(granted, rolePerms, own []Permission) []Permission {
+	allow := s.clientScopes(&OAuthClient{Scopes: own})
+	var out []Permission
+	for _, p := range granted {
+		if slices.Contains(rolePerms, p) && slices.Contains(allow, p) && OAuthGrantable(p) && !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 // checkGrantUser refuses a grant whose user is disabled or gone.
 func (s *Service) checkGrantUser(ctx context.Context, q store.Execer, g *oauthGrantRow) *OAuthError {
 	u, err := s.userByID(ctx, q, g.userID)
@@ -212,19 +239,26 @@ func (s *Service) RefreshOAuthToken(ctx context.Context, client *OAuthClient, in
 		case in.Resource != "" && in.Resource != g.resource:
 			return oauthErr(OAuthInvalidTarget, "resource does not match the grant")
 		}
-		var scope []Permission
-		if in.Scope != nil {
-			for _, p := range in.Scope {
-				if !slices.Contains(g.grants, p) {
-					return oauthErr(OAuthInvalidScope, string(p)+" was not granted")
-				}
-			}
-			if scope = intersect(g.grants, in.Scope); len(scope) == len(g.grants) {
-				scope = nil
-			}
-		}
 		if err := s.checkGrantUser(ctx, tx, g); err != nil {
 			return err
+		}
+		// An empty scope parameter keeps the grant's scopes (RFC 6749 §6);
+		// a narrower one may name only what the grant still allows now:
+		// not what the client's scopes or the user's role have since lost.
+		var scope []Permission
+		if len(in.Scope) > 0 {
+			live, err := s.liveGrantScopes(ctx, tx, g)
+			if err != nil {
+				return err
+			}
+			for _, p := range in.Scope {
+				if !slices.Contains(live, p) {
+					return oauthErr(OAuthInvalidScope, string(p)+" was not granted or is no longer available")
+				}
+			}
+			if scope = intersect(live, in.Scope); len(scope) == len(live) {
+				scope = nil
+			}
 		}
 		// Race-safe rotation: of two concurrent uses of one refresh token
 		// exactly one updates the row; the other is reuse.
@@ -259,10 +293,19 @@ func (s *Service) issueOAuthTokens(ctx context.Context, tx *sql.Tx, g *oauthGran
 	refresh := OAuthRefreshPrefix + randomToken(32)
 	accessExp := minExpiry(now, o.AccessTTL, g.expires)
 	refreshExp := minExpiry(now, o.RefreshTTL, g.expires)
+	// The response names what the token can do now: the grant narrowed by
+	// the allowlist, the client's own scopes and the user's current role.
+	live, err := s.liveGrantScopes(ctx, tx, g)
+	if err != nil {
+		return nil, err
+	}
 	var scopeJSON any
-	effective := g.grants
+	effective := live
 	if scope != nil {
-		scopeJSON, effective = jsonList(scope), scope
+		scopeJSON, effective = jsonList(scope), intersect(live, scope)
+	}
+	if len(effective) == 0 {
+		return nil, oauthErr(OAuthInvalidGrant, "none of the granted permissions is available any more")
 	}
 	ins := `INSERT INTO oauth_tokens (id, grant_id, kind, token_hash, scopes, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)`
 	if _, err := tx.ExecContext(ctx, ins, ids.NewAt(ids.OAuthToken, now), g.id, "access", sha256Hex(access), scopeJSON, ms(now), ms(accessExp)); err != nil {
@@ -324,18 +367,14 @@ func (s *Service) AuthenticateOAuthToken(ctx context.Context, raw string) (*Prin
 	if scopes.Valid {
 		granted = intersect(granted, permsFromJSON(scopes.String))
 	}
-	rolePerms := permSet(RolePermissions(u.Role))
 	// A static client's scopes may have been narrowed since the grant.
 	var own []Permission
 	if clientScopes.Valid {
 		own = permsFromJSON(clientScopes.String)
 	}
-	allow := s.clientScopes(&OAuthClient{Scopes: own})
 	perms := map[Permission]bool{}
-	for _, p := range granted {
-		if rolePerms[p] && slices.Contains(allow, p) && OAuthGrantable(p) {
-			perms[p] = true
-		}
+	for _, p := range s.liveScopes(granted, RolePermissions(u.Role), own) {
+		perms[p] = true
 	}
 	if !gUsed.Valid || now.Sub(time.UnixMilli(gUsed.Int64)) > time.Minute {
 		_, _ = s.db.W.ExecContext(ctx, `UPDATE oauth_grants SET last_used_at = ? WHERE id = ?`, ms(now), grantID)
@@ -426,7 +465,8 @@ type OAuthGrant struct {
 // ListOAuthGrants returns active grants, newest first: one user's, or every
 // user's when userID is "".
 func (s *Service) ListOAuthGrants(ctx context.Context, userID string) ([]OAuthGrant, error) {
-	q := `SELECT g.id, g.user_id, g.client_ref, c.client_id, c.client_name, c.kind, g.grants, g.resource, g.created_at, g.last_used_at, g.expires_at
+	q := `SELECT g.id, g.user_id, g.client_ref, c.client_id, c.client_name, c.kind, g.grants, g.resource, g.created_at, g.last_used_at, g.expires_at,
+		c.scopes
 		FROM oauth_grants g JOIN oauth_clients c ON c.id = g.client_ref
 		WHERE g.revoked_at IS NULL AND (g.expires_at IS NULL OR g.expires_at > ?)`
 	args := []any{ms(s.now())}
@@ -440,10 +480,21 @@ func (s *Service) ListOAuthGrants(ctx context.Context, userID string) ([]OAuthGr
 		var grants string
 		var created int64
 		var used, exp sql.NullInt64
-		if err := r.Scan(&g.ID, &g.UserID, &g.ClientRef, &g.ClientID, &g.ClientName, &g.ClientKind, &grants, &g.Resource, &created, &used, &exp); err != nil {
+		var own sql.NullString
+		if err := r.Scan(&g.ID, &g.UserID, &g.ClientRef, &g.ClientID, &g.ClientName, &g.ClientKind, &grants, &g.Resource, &created, &used, &exp, &own); err != nil {
 			return g, err
 		}
-		g.Scopes = permsFromJSON(grants)
+		// Not more than the client may hold now (its own scopes may have been narrowed).
+		var clientOwn []Permission
+		if own.Valid {
+			clientOwn = permsFromJSON(own.String)
+		}
+		g.Scopes = []Permission{}
+		for _, p := range intersect(permsFromJSON(grants), s.clientScopes(&OAuthClient{Scopes: clientOwn})) {
+			if OAuthGrantable(p) {
+				g.Scopes = append(g.Scopes, p)
+			}
+		}
 		g.CreatedAt, g.LastUsedAt, g.ExpiresAt = time.UnixMilli(created).UTC(), fromMS(used), fromMS(exp)
 		return g, nil
 	}, q, args...)
