@@ -17,6 +17,9 @@ export function stepFor(s: Pick<SessionInfo, 'authenticated' | 'limit'> | undefi
 
 export const DEFAULT_AFTER_SIGN_IN = '/today'
 
+/** The longest next path accepted; it mirrors MaxNextLen in internal/auth/safenext.go. */
+const MAX_NEXT_LEN = 2048
+
 /**
  * safeNext returns a same-origin path to continue to after sign-in. Anything
  * that could leave the origin (`//host`, `/\host`, schemes, encoded slashes)
@@ -33,9 +36,8 @@ export function safeNext(next: string | undefined | null): string {
  */
 export function checkedNext(next: string | undefined | null): string | undefined {
   if (!next || typeof next !== 'string') return undefined
-  if (!next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\')) return undefined
-  if (next.includes('\\') || [...next].some((ch) => ch.charCodeAt(0) < 0x20)) return undefined
-  if (/^\/(%2f|%5c)/i.test(next)) return undefined
+  if (next.length > MAX_NEXT_LEN || !next.startsWith('/') || next.startsWith('//')) return undefined
+  if ([...next].some((ch) => ch.charCodeAt(0) <= 0x20 || ch.charCodeAt(0) >= 0x7f || ch === '\\')) return undefined
   let url: URL
   try {
     url = new URL(next, 'http://orbit.invalid')
@@ -43,8 +45,24 @@ export function checkedNext(next: string | undefined | null): string | undefined
     return undefined
   }
   if (url.origin !== 'http://orbit.invalid') return undefined
-  if (url.pathname === '/sign-in' || url.pathname.startsWith('/api/')) return undefined
-  return url.pathname + url.search + url.hash
+  const rawPath = next.split(/[?#]/, 1)[0]
+  // The browser must not normalise the path into something else.
+  if (url.pathname !== rawPath) return undefined
+  const decoded: string[] = []
+  if (rawPath !== '/') {
+    for (const seg of rawPath.slice(1).split('/')) {
+      let d: string
+      try {
+        d = decodeURIComponent(seg)
+      } catch {
+        return undefined
+      }
+      if (d === '' || d === '.' || d === '..' || d.includes('/') || d.includes('\\')) return undefined
+      decoded.push(d)
+    }
+  }
+  if (decoded[0] === 'sign-in' || (decoded[0] === 'api' && decoded.length > 1)) return undefined
+  return next
 }
 
 /** oidcStartHref is the single sign-on start link, carrying a safe `next` through the provider round trip. */
