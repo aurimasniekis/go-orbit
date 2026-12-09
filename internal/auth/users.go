@@ -234,6 +234,11 @@ func (s *Service) UpdateUser(ctx context.Context, id string, in UpdateUserInput)
 			if err := s.revokeUserSessions(ctx, tx, id, "", now); err != nil {
 				return err
 			}
+			// An administrator's reset or disable also disconnects the
+			// user's OAuth apps (D13).
+			if err := s.revokeUserOAuthGrants(ctx, tx, id, now); err != nil {
+				return err
+			}
 		}
 		if oldRole != u.Role {
 			if err := audit.Record(ctx, tx, now, audit.Entry{Action: "user.role_change", TargetKind: "user", TargetID: id,
@@ -283,7 +288,7 @@ func (s *Service) ensureOtherAdmin(ctx context.Context, tx *sql.Tx, exceptID str
 }
 
 // SetPassword sets a user's password (CLI recovery and admin reset). It ends
-// every session of that user.
+// every session of that user and disconnects their OAuth apps.
 func (s *Service) SetPassword(ctx context.Context, id, password string) error {
 	h, err := HashPassword(password, s.o.PasswordMinBytes)
 	if err != nil {
@@ -299,6 +304,9 @@ func (s *Service) SetPassword(ctx context.Context, id, password string) error {
 			return err
 		}
 		if err := s.revokeUserSessions(ctx, tx, id, "", now); err != nil {
+			return err
+		}
+		if err := s.revokeUserOAuthGrants(ctx, tx, id, now); err != nil {
 			return err
 		}
 		return audit.Record(ctx, tx, now, audit.Entry{Action: "auth.password.set", TargetKind: "user", TargetID: id})

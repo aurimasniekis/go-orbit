@@ -36,6 +36,9 @@ type Options struct {
 	// while password login is otherwise disabled (orbit serve --break-glass-admin).
 	BreakGlassUser string
 	OIDC           *OIDCOptions
+	// OAuth configures the OAuth authorization server for MCP (defaults
+	// apply when nil).
+	OAuth *OAuthOptions
 }
 
 // Service implements authentication and authorisation.

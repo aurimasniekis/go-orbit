@@ -45,11 +45,17 @@ CREATE TABLE oauth_grants (
     last_used_at   INTEGER,
     expires_at     INTEGER,                                   -- grant max age; NULL = none
     revoked_at     INTEGER,
-    revoked_reason TEXT,                                      -- user | admin | client | reuse | expired
-    revision       INTEGER NOT NULL DEFAULT 1
+    -- user: the user revoked it; admin: an administrator revoked it, reset the
+    -- user's password or disabled them; client: the app revoked a token
+    -- (RFC 7009); reuse: a used code or rotated refresh token came back.
+    revoked_reason TEXT CHECK (revoked_reason IN ('user', 'admin', 'client', 'reuse')),
+    revision       INTEGER NOT NULL DEFAULT 1,
+    CHECK ((revoked_at IS NULL) = (revoked_reason IS NULL))
 ) STRICT;
 CREATE INDEX oauth_grants_user ON oauth_grants(user_id, created_at);
 CREATE INDEX oauth_grants_client ON oauth_grants(client_ref);
+CREATE INDEX oauth_grants_revoked ON oauth_grants(revoked_at) WHERE revoked_at IS NOT NULL; -- purge
+CREATE INDEX oauth_grants_expires ON oauth_grants(expires_at) WHERE expires_at IS NOT NULL; -- purge
 
 -- Scopes a user granted a client the last time, to pre-select them on the next
 -- consent. Consent is still asked every time; this only fills the checkboxes.
@@ -60,6 +66,7 @@ CREATE TABLE oauth_consents (
     updated_at INTEGER NOT NULL,
     PRIMARY KEY (user_id, client_ref)
 ) STRICT, WITHOUT ROWID;
+CREATE INDEX oauth_consents_client ON oauth_consents(client_ref);
 
 -- Pending authorization requests (validated /oauth/authorize calls awaiting consent).
 CREATE TABLE oauth_requests (
@@ -69,13 +76,16 @@ CREATE TABLE oauth_requests (
     state          TEXT NOT NULL DEFAULT '',
     code_challenge TEXT NOT NULL,                             -- S256
     resource       TEXT NOT NULL,
-    scopes         TEXT NOT NULL,                             -- JSON array requested (after allowlist)
+    requested_scopes TEXT NOT NULL DEFAULT '[]',              -- JSON array: every scope the client asked for, before the allowlist
+    scopes         TEXT NOT NULL,                             -- JSON array offered on consent (after the allowlist)
     user_id        TEXT REFERENCES users(id) ON DELETE CASCADE, -- bound at first view
     created_at     INTEGER NOT NULL,
     expires_at     INTEGER NOT NULL,
     decided_at     INTEGER
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX oauth_requests_expires ON oauth_requests(expires_at);
+CREATE INDEX oauth_requests_client ON oauth_requests(client_ref);
+CREATE INDEX oauth_requests_user ON oauth_requests(user_id);
 
 -- Authorization codes: single use, short lived.
 CREATE TABLE oauth_codes (
@@ -91,6 +101,7 @@ CREATE TABLE oauth_codes (
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX oauth_codes_grant ON oauth_codes(grant_id);
 CREATE INDEX oauth_codes_expires ON oauth_codes(expires_at);
+CREATE INDEX oauth_codes_client ON oauth_codes(client_ref);
 
 -- Access and refresh tokens (opaque, orb_at_ / orb_rt_), stored as hashes.
 CREATE TABLE oauth_tokens (
@@ -98,6 +109,7 @@ CREATE TABLE oauth_tokens (
     grant_id   TEXT NOT NULL REFERENCES oauth_grants(id) ON DELETE CASCADE,
     kind       TEXT NOT NULL CHECK (kind IN ('access', 'refresh')),
     token_hash TEXT NOT NULL UNIQUE,
+    scopes     TEXT,                                          -- access tokens: JSON array when narrowed below the grant; NULL = the grant's
     created_at INTEGER NOT NULL,
     expires_at INTEGER NOT NULL,
     rotated_at INTEGER,                                       -- refresh tokens: replaced by a newer one

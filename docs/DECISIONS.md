@@ -77,12 +77,15 @@ always shown and pre-selects what that user granted the same client before. What
 configurable `mcp.oauth.scopes` (default `items.read`, `items.write`, `settings.read`); `users.manage`,
 `tokens.manage`, `audit.read`, `settings.write` and root are never grantable and config validation refuses them.
 Redirect hosts are configurable (`mcp.oauth.redirect_hosts`; empty accepts any https host). Clients are dynamically
-registered, described by a metadata document, or static (created by an admin, public or with a client secret). Existing
-`orb_` API tokens work as before, and OAuth is off by default.
+registered, described by a metadata document, or static (created by an admin, public or with a client secret, stored
+as a hash and checked in constant time). An administrator's password reset or disabling an account disconnects the
+user's apps; the user's own password change does not. Existing `orb_` API tokens work as before, and OAuth is off by
+default.
 **Why.** ChatGPT and other assistants connect with a sign-in and consent, not a pasted token. Opaque hashed tokens in
 the same database keep revocation immediate with no signing keys. Refusing `tokens.manage` stops an app from minting
 long-lived tokens that escape OAuth revocation. The tables (`oauth_clients`, `oauth_grants`, `oauth_consents`,
-`oauth_requests`, `oauth_codes`, `oauth_tokens`) and id prefixes `ocl`, `oag`, `oat` are public contract.
+`oauth_requests`, `oauth_codes`, `oauth_tokens`), id prefixes `ocl`, `oag`, `oat` and the secret prefixes `orb_at_`,
+`orb_rt_`, `orb_cs_` (redacted from logs) are public contract.
 **Rejected.** JWT access tokens; skipping consent for a known client; letting an app hold `tokens.manage`.
 
 ### Idempotency keys on creates

@@ -33,6 +33,34 @@ func TestLoggerRedactsAndCorrelates(t *testing.T) {
 	}
 }
 
+func TestRedactsOAuthSecrets(t *testing.T) {
+	var b bytes.Buffer
+	log := NewLogger(&b, slog.LevelInfo, "json")
+	at := "orb_at_" + strings.Repeat("A", 43)
+	rt := "orb_rt_" + strings.Repeat("B", 43)
+	cs := "orb_cs_" + strings.Repeat("C", 43)
+	log.Info("x",
+		"note", "tokens "+at+" "+rt+" and "+cs,
+		"url", "https://app.example.com/cb?code=CODEVALUE1&state=s1",
+		"form", "grant_type=authorization_code&code=CODEVALUE2&code_verifier=VERIFIER1&refresh_token=REFRESH1",
+		"code", "CODEVALUE3",
+		"code_verifier", "VERIFIER2",
+		"access_token", "ACCESS1",
+		"status_code", "200",
+		"error_code", "invalid_grant")
+	out := b.String()
+	for _, bad := range []string{"AAAAAAAA", "BBBBBBBB", "CCCCCCCC", "CODEVALUE", "VERIFIER", "REFRESH1", "ACCESS1"} {
+		if strings.Contains(out, bad) {
+			t.Fatalf("%s leaked: %s", bad, out)
+		}
+	}
+	for _, want := range []string{"state=s1", `"status_code":"200"`, `"error_code":"invalid_grant"`, "grant_type=authorization_code"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("over-redacted, missing %s in %s", want, out)
+		}
+	}
+}
+
 func TestTextFormat(t *testing.T) {
 	var b bytes.Buffer
 	NewLogger(&b, slog.LevelInfo, "text").Info("hello")

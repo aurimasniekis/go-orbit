@@ -116,11 +116,15 @@ type Principal struct {
 	Username   string
 	Role       Role
 	Perms      map[Permission]bool
-	AuthMethod string // password | oidc | break_glass | api_token | system
+	AuthMethod string // password | oidc | break_glass | api_token | oauth | system
 	SessionID  string
-	TokenID    string
-	Root       bool // root API token
-	Limit      LimitReason
+	TokenID    string // API token id, or the grant id (oag_) for OAuth
+	// ClientID is the OAuth client_id and Resource the resource the access
+	// token is bound to (AuthMethod oauth only).
+	ClientID string
+	Resource string
+	Root     bool // root API token
+	Limit    LimitReason
 	// CSRFChecked is true when a cookie-authenticated unsafe request passed
 	// the Origin and X-CSRF-Token checks.
 	CSRFChecked bool
