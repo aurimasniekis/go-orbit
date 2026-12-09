@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aurimasniekis/go-orbit/internal/obs"
@@ -53,6 +54,11 @@ type Service struct {
 	oidc    *oidcClient
 	// userCreated runs inside the transaction that creates a user.
 	userCreated []func(ctx context.Context, tx *sql.Tx, now time.Time, u User) error
+	// Client metadata document resolutions in flight, and the fetcher used
+	// when the options name none.
+	cimdMu      sync.Mutex
+	cimdCalls   map[string]*cimdCall
+	cimdDefault *MetadataFetcher
 }
 
 // OnUserCreated registers fn to run inside every user-creating transaction
