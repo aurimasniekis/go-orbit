@@ -12,8 +12,8 @@ with an embedded React UI, and an MCP server with full parity with the UI.
 ## Ground rules
 - Ask before every `git commit`. Never `git push` unless told to in that message.
 - Local scope is `~/Projects/m/*` only. Never read elsewhere under `~/Projects`.
-- **Truthful status.** Do not claim a capability works without a recorded check. Integrations tested only against
-  fakes are listed in `README.md` ("Status and known limits"); keep that list honest.
+- **Truthful status.** Do not claim a capability works without a recorded check. What Orbit does not do is listed
+  in `README.md` ("Known limits"); keep that list honest.
 - **Every mutation** goes through a service: validate → `If-Match` → write → audit → change feed → outbox, in
   one transaction. HTTP handlers only translate; MCP reaches services through the same HTTP operations.
 - **Every API operation** is an `api.Op` with one permission and an MCP class (`MCPRead`, `MCPWrite`,
@@ -42,6 +42,9 @@ with an embedded React UI, and an MCP server with full parity with the UI.
   `secretbox`); `internal/store`, `internal/config`, `internal/obs`, `internal/ops` (backup).
 - Tests: `internal/acceptance` (black-box, `apptest.Start`), `internal/pulsetest` (embedded NATS), `web/e2e`.
 - `web`: the React UI, built into `internal/webui/dist` and embedded.
+- `site`: the documentation website (VitePress, `make site`). Its pages include files from `docs/`,
+  `README.md` and `CHANGELOG.md` instead of copying them, and `site/reference/api.md` is generated from
+  `api/openapi.yaml` at build time. `site/.vitepress/config.mts` maps the relative links between docs to site pages.
 
 ## Conventions
 - Go 1.27, stdlib first; tests with stdlib `testing`, table-driven `t.Run`, `httptest`, fake clock,
@@ -61,6 +64,9 @@ with an embedded React UI, and an MCP server with full parity with the UI.
   `docs/reference/keyboard-shortcuts.md` with them.
 - Docs: plain, precise English; every command and config key shown must exist. Update the guide in `docs/guides/`
   when behaviour changes.
+  A new file under `docs/` needs a one-line include page in `site/`, an entry in the link tables and the sidebar of
+  `site/.vitepress/config.mts`, and a row in `docs/README.md`. Screenshots live in `site/public/screenshots/` and are
+  shown from the guides as plain images; `make site` fails on a dead link or a missing or unused screenshot.
 - Templates this repo was adapted from (copy patterns, do not import): `../ledger` (primary),
   `../go-harbor-pilot`, `../briefsmith`.
 - Commits: Conventional Commits.

@@ -3,9 +3,12 @@
 Orbit has no App Store app. The web UI is a progressive web app (PWA): added to the Home Screen it opens full
 screen, receives push notifications and keeps working without a connection, within the limits below.
 
-**Status.** The install flow, the push state machine, the service worker and the offline queue are covered by unit
-tests and by Playwright on a phone-sized viewport. They have **not** been confirmed on a real iPhone yet. That
-needs an instance on a public HTTPS address. The points still to confirm are listed at the end.
+<div align="center">
+<img src="../../site/public/screenshots/phone-today.png" alt="The Today list in a phone-sized window: item cards with chips, a Capture anything bar and a tab bar with Today, Inbox, Views, Search and More" title="Today at 390 px wide" width="260">
+<img src="../../site/public/screenshots/phone-aisle.png" alt="The Groceries aisle layout in a phone-sized window: a progress bar, groups for Produce, Bakery and Dairy, and quantity pills" title="The grocery aisle layout at 390 px wide" width="260">
+</div>
+
+These pictures are a 390 px wide desktop browser window on the demo data, not an iPhone.
 
 ## What the server needs
 
@@ -121,14 +124,3 @@ The check-offs sync when the phone is online and the app is open.
 The app does not update itself in the middle of your work. When a new version has been downloaded, Orbit offers to
 reload.
 
-## Still to confirm on a real iPhone
-
-- The notification permission prompt appears from the installed app and the subscription reaches the server.
-- A reminder is delivered with the app closed, and tapping it opens the item.
-- Action buttons (**Done**, **Snooze 1h**) appear and work. iOS may show only the notification without buttons.
-- The badge count appears and clears.
-- Reloading offline shows the stored lists, and the queue replays when the app returns to the foreground.
-- The composer sheet stays above the on-screen keyboard.
-- Swipe right to complete, and swipe left for Snooze, in lists.
-
-Until these are confirmed, treat Telegram as the dependable notification channel.

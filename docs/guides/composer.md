@@ -14,6 +14,12 @@ the label `urgency=high`, mentioning `partner`, with two lines of notes and a li
 Open the composer with `c`, with **Quick capture** in the sidebar, or from the capture bar on a phone. On a desktop
 it is a floating card; on a phone it is a bottom sheet that sits above the keyboard.
 
+![The composer card over the Today list: the text Buy stamps tomorrow 10am #errands with the date phrase and the tag highlighted, and chips for Due Tomorrow 10:00 and #errands](../../site/public/screenshots/composer.png "The composer highlights what it understood and shows it as chips")
+
+<div align="center">
+<img src="../../site/public/screenshots/phone-composer.png" alt="The composer as a bottom sheet in a phone-sized window, with the same text, chips and a Create button" title="The composer as a bottom sheet (390 px wide browser window)" width="260">
+</div>
+
 ## Text
 
 - The **first line** is the title.

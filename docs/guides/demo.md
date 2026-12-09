@@ -11,6 +11,10 @@ orbit demo --listen 127.0.0.1:8091 --data-dir /tmp/orbit-demo
 Sign in as **demo** / **orbit-demo-password**. These credentials are for the demo only; never use the demo
 command for real data.
 
+![The Today view of the demo: eight items with overdue, place, urgency and project chips, beside the sidebar with smart views, custom views and automations](../../site/public/screenshots/today.png "Today on the demo data")
+
+![The Inbox with six untriaged items carrying Pulse, Telegram and AI via MCP source chips](../../site/public/screenshots/inbox.png "The Inbox: items from the assistant, Pulse and Telegram wait to be triaged")
+
 ## Flags
 
 | Flag | Default | |

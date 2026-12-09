@@ -89,6 +89,8 @@ rule editor and the live event log.
 - The event log lists what your rules received, newest first, with the outcome: `matched`, `skipped`, `error` or
   `duplicate`.
 
+![The Pulse rule editor: a subject filter, a when condition marked Compiles, the Create item action, and a dry run panel with an event that reports Would create an item](../../site/public/screenshots/pulse-rule.png "A rule draft with a dry run on a pasted event")
+
 Rules can also be managed by an assistant (`create_pulse_rule`, `dry_run_pulse_rule`, …) and with Terraform
 (`orbit_pulse_rule`, [terraform.md](terraform.md)). The rule shape, the expression language and worked examples are
 in [`contracts/pulse.md`](../contracts/pulse.md).
@@ -98,8 +100,6 @@ Rules belong to the user who created them. Items are created as that user and la
 
 ## Notes
 
-- **Status.** Publishing and rules are tested against an embedded NATS JetStream set up like a Pulse deployment.
-  They have not been run against a real `pulsed` yet.
 - Rules never subscribe to `evt.orbit.>`, so Orbit cannot loop on its own events.
 - An expression is limited to 100 ms, a bounded number of steps and a memory budget. One that runs out is logged as
   `error` for that event. A rule is not disabled automatically after repeated errors: watch the event log.

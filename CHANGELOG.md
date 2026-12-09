@@ -4,7 +4,7 @@ All notable changes to Orbit are recorded here. The format follows [Keep a Chang
 and versions follow [Semantic Versioning](https://semver.org/). Release notes for tagged versions are also
 generated from Conventional Commits by the release workflow.
 
-## 0.1.0 (unreleased)
+## 0.1.0
 
 The first version. Everything below is new.
 
@@ -78,6 +78,4 @@ The first version. Everything below is new.
 
 ### Known limits
 
-See "Status and known limits" in the [README](README.md#status-and-known-limits). In short: Pulse, Telegram, CalDAV,
-Google Calendar, OIDC and web push delivery are tested against fakes only, and the installed iOS app has not been
-confirmed on a real iPhone.
+See "Known limits" in the [README](README.md#known-limits).

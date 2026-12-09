@@ -23,6 +23,8 @@ orbit admin token create --username you --name claude-readonly --grants items.re
 The token (`orb_<8 characters>_<43 characters>`) is printed once on standard output. You can also create one in the
 web UI under **MCP** or **Settings → Tokens**.
 
+![The MCP screen: the server URL, a Create token for an assistant button, a Claude Code snippet with a token placeholder, and the agent inbox with Approve buttons](../../site/public/screenshots/mcp.png "The MCP screen: connection snippets and the items assistants captured")
+
 ### Grants
 
 A token acts for its owner and is limited to its grants.

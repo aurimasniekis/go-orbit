@@ -10,6 +10,8 @@ Create the persona under **People & bots** in the web UI, through `create-person
 Terraform (`orbit_person`, [terraform.md](terraform.md)) or with the `create_person` MCP tool. This needs the
 `automations.manage` permission.
 
+![The People and bots screen: two humans with their handles and mention counts, and a disabled bot named Home bot with its host](../../site/public/screenshots/people.png "People & bots: everyone and everything you can mention")
+
 ```json
 { "handle": "home-bot", "display_name": "Home bot", "url": "https://hooks.example.com/orbit",
   "when": "labels.room != nil", "headers": { "X-Api-Key": "…" } }
@@ -82,6 +84,8 @@ Orbit keeps the first 4 KiB of each response. The **Webhooks** screen, `list-web
 attempted), `retrying` (failed at least once, will be tried again), `sending`, `delivered` and `dead`. Finished
 deliveries are kept for `webhooks.retention` (default 30 days). Reading deliveries needs `automations.manage`,
 because a delivery contains the whole item.
+
+![The Webhooks screen: a table of deliveries to Home bot, one dead after three attempts and one delivered with response 200](../../site/public/screenshots/webhook-deliveries.png "The Webhooks screen: the delivery log")
 
 Delivery is at least once. A crash between sending and recording the result sends the same envelope again, with the
 same `id`.

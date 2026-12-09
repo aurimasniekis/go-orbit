@@ -1,69 +1,68 @@
-# Orbit
+<p align="center">
+  <img src="site/public/logo.svg" alt="" width="72" height="72">
+</p>
 
-Orbit is a personal life-capture app: tasks, reminders, groceries, travel plans, notes, ideas, anything you or your AI
-assistant want to save. It is one Go binary with an embedded web UI (desktop and installed iOS PWA), backed by SQLite.
-Everything the UI can do is also an API operation and an MCP tool, so an assistant works with the same items, views
-and rules as you do.
+<h1 align="center">Orbit</h1>
 
-| | | |
-|---|---|---|
-| ![Today, as a list](docs/images/today.png) | ![A board grouped by urgency](docs/images/board.png) | ![A gallery of pictures and voice notes](docs/images/gallery.png) |
-| ![The composer with tokens and chips](docs/images/composer.png) | ![A Pulse rule with a dry run](docs/images/pulse-rule.png) | <img src="docs/images/aisle-phone.png" alt="The grocery aisle layout on a phone" width="220"> |
+<p align="center">
+  <strong>Capture anything. Find it again. Let your assistant help.</strong><br>
+  A personal life-capture app for tasks, reminders, groceries, travel plans, notes and ideas: one Go binary on SQLite
+  with an embedded web UI, and an MCP server that can do everything the UI can.
+</p>
 
-## Features
+<p align="center">
+  <a href="site/">Documentation (site/)</a> ·
+  <a href="site/guide/try-locally.md">Try it locally</a> ·
+  <a href="docs/guides/mcp.md">Connect an assistant</a> ·
+  <a href="#known-limits">Known limits</a>
+</p>
 
-**Capture**
-- A composer that reads like a prompt: the first line is the title, the rest is Markdown. `key=value` sets a label,
-  `#tag` adds a tag, `@handle` mentions a person, a date phrase sets the due date
-  ([composer](docs/guides/composer.md)).
-- Attachments by paste, drop or picker: images (with thumbnails), audio (with waveform), PDFs and other files.
-- Link previews (title, site, image) for URLs in an item, fetched from public addresses only. The API serves them;
-  the web UI still shows plain link chips.
-- An Inbox for everything that did not come from you: items from assistants, Pulse rules and Telegram start untriaged.
-- Full-text search with relevance ranking, and a command palette.
+<img src="site/public/screenshots/today.png" alt="The Today view: eight items with overdue, place, urgency and project chips, and the sidebar with smart views, custom views and automations">
 
-**Views**
-- Four built-in views (Inbox, Today, Upcoming, Anytime) and your own saved views, all driven by one
-  [filter language](docs/guides/filters.md).
-- Seven layouts: list, board, table, gallery, timeline, aisle and grid ([views](docs/guides/views.md)).
-- Label keys work as custom fields: a display name, a type, ordered values and colours.
-- Quick filter chips, grouping, sorting, visible fields and five starter templates.
+## What it does
 
-**Assistants (MCP)**
-- An MCP server over streamable HTTP (`/api/v1/mcp`) and stdio (`orbit mcp stdio`). Tools are generated from the API
-  operations, so validation, permissions and audit are the same as for the UI ([MCP](docs/guides/mcp.md)).
-- Three tools shaped for assistants: `capture` (free text), `find_items` (filter, full text, view, `near`) and `attach`
-  (base64 or URL).
-- API tokens with least-privilege grants. Items an assistant creates are marked `source: mcp`.
-- Location is assistant-driven: items carry a place and `find_items` answers "what is near here". Orbit does no
-  geofencing.
+Orbit keeps one kind of thing, an **item**, and gives you many ways to put items in and to look at them.
 
-**Reminders and notifications**
-- Reminders at an absolute time or at an offset from the item's due or start time, with snooze.
-- Web push to browsers and the installed PWA, with Done and Snooze actions ([iOS](docs/guides/pwa-ios.md)).
-- A Telegram bot: notifications with buttons, and capture by sending the bot a message
-  ([Telegram](docs/guides/telegram.md)).
-- Offline: the app shell and last-seen lists are cached; item changes made offline are queued and replayed.
+- **Capture like a prompt.** Type one piece of text. The first line is the title and the rest is Markdown notes;
+  `key=value` sets a label, `#tag` adds a tag, `@handle` mentions a person and a date phrase sets the due time.
+  Attach images, audio and files by paste, drop or picker ([composer](docs/guides/composer.md)).
+- **Labels are your custom fields.** `urgency=high` or `aisle=dairy` works the moment you type it. Define the key
+  and it gets a display name, a type, ordered values and colours ([views](docs/guides/views.md)).
+- **Views instead of folders.** Inbox, Today, Upcoming and Anytime are built in. Your own views are saved filters
+  in one [filter language](docs/guides/filters.md), shown as a list, board, table, gallery, timeline, shopping
+  aisle or grid.
+- **Assistants are first-class.** Every API operation is also an MCP tool, over streamable HTTP and stdio, with the
+  same validation, permissions and audit log as the UI. What an assistant saves lands in your Inbox for review
+  ([MCP](docs/guides/mcp.md)).
+- **Reminders that reach you.** At a time or relative to the due time, delivered by web push or a Telegram bot,
+  with Done and Snooze buttons ([reminders](docs/guides/reminders.md)).
+- **Automations.** Pulse rules turn events from other systems into items, and you can dry-run a rule first
+  ([Pulse](docs/guides/pulse.md)). Mention a webhook bot such as `@home-bot` and Orbit POSTs the item to it as
+  signed JSON ([webhooks](docs/guides/webhooks.md)). A [Terraform provider](docs/guides/terraform.md) manages label
+  keys, views, bots, tokens and rules.
+- **Calendar.** Promote an item to an event in a CalDAV or Google calendar; Orbit keeps the event in step with the
+  item, one way ([calendar](docs/guides/calendar.md)).
+- **Yours to run.** Username and password sign-in with TOTP, optional OIDC, roles, API tokens with least-privilege
+  grants, an audit log, Prometheus metrics, and online backup and restore
+  ([security](docs/guides/security.md), [backup](docs/guides/backup.md)).
 
-**Automations**
-- Pulse (NATS JetStream): Orbit publishes its own events and turns other systems' events into items with rules that
-  you can dry-run first ([Pulse](docs/guides/pulse.md)).
-- Webhook personas: mention `@home-bot` and Orbit POSTs the item as HMAC-signed JSON to the bot's URL, with retries
-  and a delivery log ([webhooks](docs/guides/webhooks.md)).
-- A [Terraform provider](docs/guides/terraform.md) for label keys, views, personas, tokens and Pulse rules.
+## Screenshots
 
-**Calendar**
-- Promote an item to an event in a CalDAV calendar (iCloud, Fastmail, Nextcloud, Radicale) or Google Calendar. Orbit
-  keeps the event in step with the item. Sync is one way ([calendar](docs/guides/calendar.md)).
+| | |
+|---|---|
+| <img src="site/public/screenshots/composer.png" alt="The composer with a highlighted date phrase and tag, and chips for the due time and the tag"><br>**The composer reads dates and tokens as you type** | <img src="site/public/screenshots/view-board.png" alt="A board with High, Medium and Low urgency columns of cards"><br>**A board grouped by an urgency label** |
+| <img src="site/public/screenshots/view-gallery.png" alt="A gallery of pictures and a voice note with a waveform"><br>**A gallery of pictures and voice notes** | <img src="site/public/screenshots/view-timeline.png" alt="A trip timeline with a flight, a hotel stay and activities by day"><br>**A trip on a timeline** |
+| <img src="site/public/screenshots/mcp.png" alt="The MCP screen with the server URL, a Claude Code snippet and the agent inbox"><br>**Connecting an assistant** | <img src="site/public/screenshots/pulse-rule.png" alt="A Pulse rule editor with a dry run that would create an item"><br>**A Pulse rule with a dry run** |
 
-**Administration**
-- Username and password sign-in (Argon2id), TOTP with recovery codes, optional OIDC, server-side sessions,
-  re-authentication for sensitive actions ([security](docs/guides/security.md)).
-- Roles `admin` and `member`; items are private to their owner unless marked household or shared by a mention.
-- An audit log, Prometheus metrics and health checks on a separate loopback listener, online backup and restore
-  ([backup](docs/guides/backup.md)).
+<p align="center">
+  <img src="site/public/screenshots/phone-today.png" alt="Today on a phone, with the capture bar above the tab bar" width="240">
+  <img src="site/public/screenshots/phone-aisle.png" alt="The grocery aisle layout on a phone, grouped by aisle with quantities" width="240">
+</p>
 
-## Quick start (offline demo)
+Screenshots are the real web UI on the offline demo (`orbit demo`) with its sample data, taken in a desktop
+browser. The phone pictures are a 390 px wide browser window, not an iPhone.
+
+## Quick start
 
 Needs Go 1.27 and pnpm 11 (Node 24 or newer).
 
@@ -73,38 +72,27 @@ make demo           # http://127.0.0.1:8080 with sample data
 ```
 
 Sign in as `demo` with the password `orbit-demo-password`. The demo keeps its data in `.data-demo/` and never contacts
-external services. What it contains is in [docs/guides/demo.md](docs/guides/demo.md). Do not use the demo command for
-real data.
+external services. Do not use it for real data. [docs/guides/demo.md](docs/guides/demo.md) lists the flags and what
+the sample data contains.
 
-## Run
+## Install from source
+
+Build the binary, then:
 
 ```shell
 cp orbit.example.yaml orbit.yaml          # every key is documented; secrets go in the environment
-orbit config check                        # validate configuration
-ORBIT_ADMIN_PASSWORD='…' orbit admin bootstrap --username you
-orbit serve
+bin/orbit config check                    # validate the configuration
+ORBIT_ADMIN_PASSWORD='…' bin/orbit admin bootstrap --username you
+bin/orbit serve
 ```
 
-`orbit admin bootstrap` creates the first administrator and refuses when a user exists. Without
-`ORBIT_ADMIN_PASSWORD` it prompts on a terminal, or reads the password from standard input.
+`orbit admin bootstrap` creates the first administrator and refuses when a user exists. For anything beyond a
+loopback trial, set `http.public_url` to the HTTPS address people use and put Orbit behind a reverse proxy with TLS:
+web push on iOS, Telegram webhooks, OIDC and Google Calendar all need it. `make docker` builds a distroless,
+non-root container image from [deploy/Dockerfile](deploy/Dockerfile).
 
-Configuration comes from defaults, then `orbit.yaml`, then `.env`, then `ORBIT_*` environment variables, then
-`--set key=value` flags. `orbit config env` lists every variable. [.env.example](.env.example) and
-[orbit.example.yaml](orbit.example.yaml) are generated from the code.
-
-For anything beyond a loopback trial, set `http.public_url` to the HTTPS address people use and put Orbit behind a
-reverse proxy with TLS. Web push on iOS, Telegram webhooks, OIDC and Google Calendar all need it.
-[docs/guides/install.md](docs/guides/install.md) covers the binary, the container image, the proxy and the data
-directory.
-
-A container image (distroless, non-root) is built from [deploy/Dockerfile](deploy/Dockerfile):
-
-```shell
-make docker
-docker run -d -p 127.0.0.1:8080:8080 -v orbit-data:/data \
-  -e ORBIT_HTTP_PUBLIC_URL=http://127.0.0.1:8080 -e ORBIT_STORAGE_PATH=/data/blobs \
-  ghcr.io/aurimasniekis/orbit:dev
-```
+[docs/guides/install.md](docs/guides/install.md) covers the binary, the container, the proxy and the data
+directory; [docs/guides/configuration.md](docs/guides/configuration.md) lists every configuration key.
 
 ## Connect your assistant
 
@@ -142,86 +130,35 @@ Local stdio clients:
 }
 ```
 
-Then try: *"Save 'renew passport' to Orbit, due next Friday, project=admin."* The item appears in your Inbox without a
-refresh. More in [docs/guides/mcp.md](docs/guides/mcp.md).
+Then try: *"Save 'renew passport' to Orbit, project=admin."* The item appears in your Inbox without a refresh.
+[docs/guides/mcp.md](docs/guides/mcp.md) explains grants, the `capture`, `find_items` and `attach` tools, resources
+and the location pattern; [docs/reference/mcp-tools.md](docs/reference/mcp-tools.md) lists every tool.
 
 ## Documentation
 
-The full index is [docs/README.md](docs/README.md).
+The documentation site is in [`site/`](site/) (VitePress); build and read it locally with `make site` and
+`cd site && pnpm preview`. Its guide and reference pages are the files in `docs/`, so everything
+is also readable here. The full index is [docs/README.md](docs/README.md).
 
 | Topic | Document |
 |---|---|
-| Install, reverse proxy, data directory | [docs/guides/install.md](docs/guides/install.md) |
-| Every configuration key | [docs/guides/configuration.md](docs/guides/configuration.md) |
-| Authentication, tokens, network policy, secrets | [docs/guides/security.md](docs/guides/security.md) |
-| Backup and restore | [docs/guides/backup.md](docs/guides/backup.md) |
-| Composer and keyboard | [docs/guides/composer.md](docs/guides/composer.md), [docs/reference/keyboard-shortcuts.md](docs/reference/keyboard-shortcuts.md) |
-| Filters and views | [docs/guides/filters.md](docs/guides/filters.md), [docs/guides/views.md](docs/guides/views.md) |
+| What Orbit is, the concepts, a local trial | [site/guide/what-is-orbit.md](site/guide/what-is-orbit.md), [site/guide/concepts.md](site/guide/concepts.md), [site/guide/try-locally.md](site/guide/try-locally.md) |
+| Composer, views, filters | [docs/guides/composer.md](docs/guides/composer.md), [docs/guides/views.md](docs/guides/views.md), [docs/guides/filters.md](docs/guides/filters.md) |
+| Reminders and notifications | [docs/guides/reminders.md](docs/guides/reminders.md) |
 | MCP | [docs/guides/mcp.md](docs/guides/mcp.md), [docs/reference/mcp-tools.md](docs/reference/mcp-tools.md) |
+| Webhook bots, Pulse, calendar, Telegram | [docs/guides/webhooks.md](docs/guides/webhooks.md), [docs/guides/pulse.md](docs/guides/pulse.md), [docs/guides/calendar.md](docs/guides/calendar.md), [docs/guides/telegram.md](docs/guides/telegram.md) |
 | iOS app and web push | [docs/guides/pwa-ios.md](docs/guides/pwa-ios.md) |
-| Telegram | [docs/guides/telegram.md](docs/guides/telegram.md) |
-| Pulse events and rules | [docs/guides/pulse.md](docs/guides/pulse.md), [docs/contracts/pulse.md](docs/contracts/pulse.md), [docs/contracts/events.md](docs/contracts/events.md) |
-| Webhook personas | [docs/guides/webhooks.md](docs/guides/webhooks.md) |
-| Calendar | [docs/guides/calendar.md](docs/guides/calendar.md) |
-| Terraform | [docs/guides/terraform.md](docs/guides/terraform.md) |
-| API contracts | [docs/contracts/core-api.md](docs/contracts/core-api.md), [api/openapi.yaml](api/openapi.yaml) |
-| Architecture decisions | [docs/DECISIONS.md](docs/DECISIONS.md) |
-| Design system | [docs/design/DESIGN.md](docs/design/DESIGN.md) |
+| Install, configuration, security | [docs/guides/install.md](docs/guides/install.md), [docs/guides/configuration.md](docs/guides/configuration.md), [docs/guides/security.md](docs/guides/security.md) |
+| Backup, upgrade, Terraform | [docs/guides/backup.md](docs/guides/backup.md), [docs/guides/upgrade.md](docs/guides/upgrade.md), [docs/guides/terraform.md](docs/guides/terraform.md) |
+| API | [api/openapi.yaml](api/openapi.yaml), [docs/contracts/](docs/contracts/) |
+| Keyboard shortcuts | [docs/reference/keyboard-shortcuts.md](docs/reference/keyboard-shortcuts.md) |
+| Architecture decisions, design system | [docs/DECISIONS.md](docs/DECISIONS.md), [docs/design/DESIGN.md](docs/design/DESIGN.md) |
 
-## Develop
+## Known limits
 
-| Command | What it does |
-|---|---|
-| `make build` | Build the web UI and `bin/orbit` (CGO disabled). |
-| `make build-go` | Build `bin/orbit` with whatever UI is already in `internal/webui/dist`. |
-| `make run` | `build-go`, then `bin/orbit serve`. |
-| `make demo` | `build-go`, then the offline demo on `127.0.0.1:8080`. |
-| `make check` | vet, golangci-lint, gofmt, race tests, web typecheck, lint, unit tests and build. |
-| `make test` | Go tests and web unit tests (`test-go`, `test-web`). |
-| `make e2e` | Playwright end-to-end tests against the demo server (`make e2e-install` installs Chromium once). |
-| `make gen` | Regenerate committed artefacts: config examples, `api/openapi.yaml`, web API types. Tests fail while they are stale. |
-| `make docker` | Build the container image. |
+<!-- The site includes the region below (site/reference/limits.md). Keep the markers. -->
 
-Layout:
-
-| Path | Contents |
-|---|---|
-| `cmd/orbit` | The command: `serve`, `demo`, `admin`, `mcp`, `config`, `migrate`, `backup`, `restore`, `healthcheck`. |
-| `internal/app` | Wiring: the ordered `features` list in `wire.go`, background jobs, readiness. |
-| `internal/api`, `internal/httpapi` | The operation registry (`api.Op`) and the HTTP handlers. |
-| `internal/items`, `views`, `labels`, `attachments`, `people`, `reminders`, `notify`, `calendar`, `rules`, `webhooks`, `links` | Feature services. Every mutation runs in one transaction. |
-| `internal/query`, `internal/parse` | The filter compiler (expression to SQL) and the capture token grammar. |
-| `internal/mcp` | MCP tools generated from the operation registry. |
-| `internal/auth`, `internal/authapi` | Sign-in, sessions, TOTP, OIDC, tokens, permissions. |
-| `internal/platform` | Clock, ids, outbound network policy, rate limits, secret sealing. |
-| `migrations/main` | Append-only SQL migrations. |
-| `web` | The React UI (Vite, TanStack, Tailwind v4, Radix). Built into `internal/webui/dist` and embedded. |
-| `docs`, `api/openapi.yaml`, `testdata` | Contracts, guides, the generated OpenAPI document, shared parse vectors. |
-
-All tests are offline: Pulse, Telegram, push services, CalDAV, Google and OIDC are replaced by fakes. See
-[AGENTS.md](AGENTS.md) for the working rules.
-
-## Status and known limits
-
-Orbit is at `0.1.0`, unreleased. No tagged release or published image exists yet; build from source.
-
-Tested only against fakes, never against the real service:
-
-- **Pulse**: an embedded NATS JetStream shaped like a Pulse deployment. Not yet run against a real `pulsed`.
-- **Telegram**: a fake Bot API. Not yet run with a real bot token.
-- **CalDAV and Google Calendar**: fake servers. No real iCloud, Fastmail, Nextcloud or Google round trip.
-- **OIDC**: a local stub provider.
-- **Web push delivery**: the encryption and the service-worker handling are unit-tested; no message has been sent
-  through a real push service.
-
-Needs a real iPhone with the installed PWA on a public HTTPS address to confirm:
-
-- the push permission prompt, delivery, the badge count and the notification action buttons;
-- offline reload and replay of queued changes when the app returns to the foreground;
-- the composer sheet staying above the on-screen keyboard, and swipe gestures.
-
-Known limits:
-
+<!-- #region limits -->
 - Calendar sync is one way. Edits made in the calendar are overwritten by the next change to the item.
 - HEIC images that arrive over MCP or Telegram are stored without a thumbnail. PDFs have no page thumbnail.
 - Natural-language dates are read in the browser composer only. API, MCP, Telegram and Pulse callers send
@@ -237,6 +174,29 @@ Known limits:
   the first 2,000 items of a view on its own and more on request.
 - An item created offline is saved without its attachments; add them when you are back online.
 - A Pulse rule is not disabled automatically after repeated expression timeouts.
+<!-- #endregion limits -->
+
+## Development
+
+| Command | What it does |
+|---|---|
+| `make build` | Build the web UI and `bin/orbit` (CGO disabled). |
+| `make build-go` | Build `bin/orbit` with whatever UI is already in `internal/webui/dist`. |
+| `make demo` | `build-go`, then the offline demo on `127.0.0.1:8080`. |
+| `make check` | vet, golangci-lint, gofmt, race tests, web typecheck, lint, unit tests and build. |
+| `make test` | Go tests and web unit tests. |
+| `make e2e` | Playwright end-to-end tests against the demo server (`make e2e-install` installs Chromium once). |
+| `make gen` | Regenerate committed artefacts: config examples, `api/openapi.yaml`, web API types. |
+| `make site` | Build the documentation site into `site/.vitepress/dist` (`make site-dev` serves it with live reload). |
+
+All tests are offline: Pulse, Telegram, push services, CalDAV, Google and OIDC are replaced by fakes. The code
+layout and the working rules are in [AGENTS.md](AGENTS.md); building and testing in more detail is in
+[site/development/testing.md](site/development/testing.md).
+
+## Contributing and security
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities as described in [SECURITY.md](SECURITY.md), not in
+public issues.
 
 ## License
 

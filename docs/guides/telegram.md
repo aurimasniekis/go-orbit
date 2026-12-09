@@ -9,8 +9,6 @@ Orbit can run a Telegram bot. The bot does three things:
 One bot serves the whole instance. Each user links their own chat. The contract is in
 [`contracts/notifications.md`](../contracts/notifications.md#telegram).
 
-**Status.** The bot is tested against a fake Bot API only. It has not been run with a real bot token yet.
-
 ## 1. Create the bot with BotFather
 
 1. In Telegram, open a chat with [@BotFather](https://t.me/BotFather).

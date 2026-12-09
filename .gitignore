@@ -23,4 +23,8 @@ coverage.out
 .DS_Store
 /orbit
 web/.tanstack/
+site/node_modules/
+site/.vitepress/dist/
+site/.vitepress/cache/
+site/reference/api.md
 .e2e/

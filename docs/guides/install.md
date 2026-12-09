@@ -4,8 +4,6 @@ Orbit is one static binary. It serves the API and the web UI, runs the backgroun
 data directory. This guide covers the binary, the container image, the reverse proxy and the listeners.
 Configuration keys are in [configuration.md](configuration.md).
 
-No release has been published yet. Build from source.
-
 ## 1. Build the binary
 
 Needs Go 1.27 and pnpm 11 (Node 24 or newer).
@@ -242,12 +240,12 @@ events wait in the outbox.
 
 ## Upgrading
 
-1. Take a backup: `orbit backup <file>` ([backup.md](backup.md)).
-2. Replace the binary or the image.
-3. Start it. Migrations apply at start; they are append-only.
+Take a backup, replace the binary or the image, and start it: migrations apply at start. The steps, the automatic
+copy made before a migration and how to go back are in [upgrade.md](upgrade.md).
 
 ## Next
 
 - [security.md](security.md): two-factor authentication, OIDC, tokens, outbound network policy.
+- [backup.md](backup.md) and [upgrade.md](upgrade.md): backups, restores and new versions.
 - [mcp.md](mcp.md): connect an assistant.
 - [pwa-ios.md](pwa-ios.md): install on an iPhone and enable push.

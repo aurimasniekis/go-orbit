@@ -48,8 +48,8 @@ terraform {
 provider "orbit" {} # ORBIT_URL and ORBIT_TOKEN
 ```
 
-The provider has not been published to a registry yet. Build it from its repository (`make build` there) and point
-Terraform at the binary with a `dev_overrides` block in your CLI configuration.
+To run a local build of the provider, build it from its repository (`make build` there) and point Terraform at the
+binary with a `dev_overrides` block in your CLI configuration.
 
 ## The household example
 

@@ -159,6 +159,7 @@ and `validate-filter`: `POST /filters/validate` `{ "filter" }` → `{ "ok": true
 
 ### Filter language
 
+<!-- #region filter-language -->
 expr-lang syntax (parsed with the expr-lang parser, compiled to parameterised SQL; never evaluated). Supported:
 `==`, `!=`, `<`, `<=`, `>`, `>=`, `&&` / `and`, `||` / `or`, `!` / `not`, parentheses, `in` / `not in` with a list
 literal, `contains`, `startsWith`, `endsWith` (case-insensitive for all of Unicode: `title contains "ąžuolas"`
@@ -172,6 +173,7 @@ Functions: `now()`, `today()` (start of today in the configured timezone), `me()
 is false, `!=` included (`due_at < now()` skips items without a due date; `labels.x != "a"` matches only items
 that have `labels.x`, set to something else; `due_at != "2026-12-08"` only items with another due date). Negate
 an equality for the complement: `!(labels.x == "a")` also matches items without `labels.x`. Anything else is rejected with a message and a position in UTF-16 code units.
+<!-- #endregion filter-language -->
 
 ## Live changes
 

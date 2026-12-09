@@ -50,6 +50,8 @@ bottom sheet on phones). The page previews your draft (filter, sort, layout, opt
 
 If someone else saved the view while you were editing, Save shows a conflict banner instead of overwriting.
 
+![The Edit view drawer beside a board: name, description, a filter builder with three conditions marked Valid filter, and the layout choices](../../site/public/screenshots/view-editor.png "Edit view: the filter builder, with the page previewing the draft")
+
 ## Layouts
 
 Switch layouts with the icons in the view header. On your own views the switch is saved at once. Grouping is done
@@ -64,6 +66,16 @@ in the browser from one fetched list, so every layout shows the same items.
 | **Timeline** | Items on a day-by-day rail. | Sticky day headers, times, span bars for items with a start and an end, place chips, a "Now" marker and a collapsed "No date" group. Choose the date field (auto, `start_at`, `due_at`) and what colours the dots (status or a label key). |
 | **Aisle** | A shopping checklist. | Grouped by a label key (default the view's group), with a quantity label shown as a pill. Tap anywhere on a row to check it off. Checked items move to a Done group; **Clear done** archives them, with Undo. Shows "N of M" and keeps the screen awake while open. |
 | **Grid** | Even cards. | |
+
+![The Priorities view as a board with High, Medium and Low columns of cards and an empty No urgency column](../../site/public/screenshots/view-board.png "Board, grouped by the Urgency label key")
+
+![The Everything view as a table with Item, Status, Urgency, Project, Effort and Tags columns](../../site/public/screenshots/view-table.png "Table, with typed cells")
+
+![The Moodboard view as a masonry gallery of pictures in several aspect ratios and a voice note with a waveform](../../site/public/screenshots/view-gallery.png "Gallery, with pictures and a voice note")
+
+![The Tokyo trip view as a timeline: a flight, a hotel stay shown as a span over several days, and activities with place chips under day headers](../../site/public/screenshots/view-timeline.png "Timeline, with span bars and place chips")
+
+![The Groceries view as an aisle checklist: 2 of 12 done, groups for Produce, Bakery and Dairy, a quantity pill on each row, and Keep screen on and Clear done buttons](../../site/public/screenshots/view-aisle.png "Aisle, a shopping checklist grouped by a label key")
 
 Layout options live in `options`:
 
@@ -107,6 +119,8 @@ Define the keys a view relies on **before** you use them, or they start as plain
 
 Edit a key's name, type, icon and choices (order and colour) in **Settings → Labels & fields**, or with "Edit field…"
 on a label in the inspector or on a group header.
+
+![Settings, Labels and fields: label keys such as Urgency, Project and Aisle with their type, their coloured choices and the number of items that use them](../../site/public/screenshots/label-fields.png "Settings → Labels & fields")
 
 In filters a label is `labels.<key>`. A number key compares numerically: `labels.qty >= 2`.
 

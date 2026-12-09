@@ -11,3 +11,4 @@ web/playwright-report
 web/test-results
 internal/webui/dist/*
 !internal/webui/dist/.gitkeep
+site

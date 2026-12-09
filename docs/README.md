@@ -2,6 +2,10 @@
 
 Start with the project [README](../README.md) for what Orbit is and a quick start.
 
+These files are also the pages of the documentation website in [`../site`](../site/) (VitePress): each site page
+includes a file from here, so edit the file here. Build and read it with `make site` and
+`cd site && pnpm preview`. How it is put together: [`../site/development/publishing.md`](../site/development/publishing.md).
+
 ## Guides
 
 Running Orbit:
@@ -12,6 +16,7 @@ Running Orbit:
 | [configuration.md](guides/configuration.md) | Every configuration key with its environment variable and default; where values come from; the rule for secrets. |
 | [security.md](guides/security.md) | Sign-in, two-factor authentication, OIDC, tokens, re-authentication, rate limits, the outbound network policy, secrets at rest, logs and the audit log. |
 | [backup.md](guides/backup.md) | `orbit backup` and `orbit restore`: what a backup contains and how to restore it. |
+| [upgrade.md](guides/upgrade.md) | Moving to a newer version: the steps, the copy made before a migration, going back. |
 | [demo.md](guides/demo.md) | The offline demo instance, its credentials and its sample data. |
 
 Using Orbit:
@@ -21,6 +26,7 @@ Using Orbit:
 | [composer.md](guides/composer.md) | The capture grammar (`key=value`, `#tag`, `@mention`, dates) and the composer's keys. |
 | [filters.md](guides/filters.md) | The filter language: fields, operators, functions, the `!=` rule, examples. |
 | [views.md](guides/views.md) | Built-in and custom views, the seven layouts, label keys as custom fields, templates, quick filters. |
+| [reminders.md](guides/reminders.md) | Adding reminders, snoozing, the web push, Telegram and Pulse channels, delivery and retries. |
 | [pwa-ios.md](guides/pwa-ios.md) | Adding Orbit to an iPhone's Home Screen, enabling push, offline behaviour and its limits. |
 
 Integrations:
@@ -64,6 +70,13 @@ The shapes that the server, the web UI, the MCP tools and the Terraform provider
 | [DECISIONS.md](DECISIONS.md) | The durable architecture decisions, each with its reason and the alternative that was rejected. |
 | [design/DESIGN.md](design/DESIGN.md) | The visual system: tokens, components, screens. |
 | [design/composer.md](design/composer.md) | The composer's design notes. |
+
+## Website
+
+| Path | Contents |
+|---|---|
+| [`../site`](../site/) | The VitePress site: the pages written only for it (what Orbit is, concepts, try it locally, project status, building and testing, publishing), the theme, and `site/public/screenshots/`, which the guides here show. |
+| `site/reference/api.md` | The HTTP API reference. Generated from `api/openapi.yaml` when the site is built; not committed. |
 
 ## Generated files
 

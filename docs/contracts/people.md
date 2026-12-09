@@ -46,7 +46,7 @@ Each time an item is created or updated, in the same transaction:
 
 - **A newly mentioned human** can read and change the item, just as they can with household items. This lasts
   while the mention lasts: removing the mention removes the access. They also get a `mention` notification
-  ("<actor> mentioned you", the item title, a Done action) unless they are the one who mentioned themselves.
+  (`<actor> mentioned you`, the item title, a Done action) unless they are the one who mentioned themselves.
 - **A newly mentioned webhook persona** gets a queued delivery, provided it is enabled and the item matches its
   `when`. A persona that is skipped fires on the first later save where both hold.
 - An `item.mentioned` event is written for each new mention (`events.md`), and an `item.mention` audit entry.

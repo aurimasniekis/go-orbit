@@ -10,8 +10,7 @@ Connect an account once under Settings → Calendar, then use "Add to calendar" 
 **Add to calendar** button when you have an account with a default calendar ([telegram.md](telegram.md)). Shapes,
 states and rules are in [`../contracts/calendar.md`](../contracts/calendar.md).
 
-**Status.** CalDAV and Google Calendar are tested against fake servers only. No round trip with a real iCloud,
-Fastmail, Nextcloud, Radicale or Google account has been recorded yet.
+![Settings, Calendar: no account connected, an Add CalDAV account button, a Google Calendar card that says it is not set up on this server, and a How it works list](../../site/public/screenshots/calendar-settings.png "Settings → Calendar on the offline demo, before an account is connected")
 
 ## CalDAV (iCloud, Fastmail, Nextcloud, Radicale, …)
 
