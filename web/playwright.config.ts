@@ -10,7 +10,7 @@ export default defineConfig({
   testDir: './e2e',
   outputDir: process.env.E2E_OUTPUT_DIR ?? 'test-results',
   fullyParallel: false,
-  // Fewer browsers where the host shares a limited number of slots (SM_GATE_SLOTS).
+  // One worker: each spec starts its own demo server, and a single browser keeps hosts with limited slots stable.
   workers: 1,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [['list'], ['html', { open: 'never' }]] : 'list',

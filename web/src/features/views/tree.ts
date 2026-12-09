@@ -59,7 +59,16 @@ export interface ViewTree {
   flat: FolderNode[]
 }
 
-const byOrder = <T extends { position: number; name: string; id: string }>(a: T, b: T) => a.position - b.position || a.name.localeCompare(b.name) || a.id.localeCompare(b.id)
+/** nocase compares like SQLite's NOCASE collation: ASCII letters fold, the rest compares by UTF-8 bytes (code point order). */
+export function nocase(a: string, b: string): number {
+  const x = Array.from(a, (c) => c.replace(/[A-Z]/, (u) => u.toLowerCase()).codePointAt(0)!)
+  const y = Array.from(b, (c) => c.replace(/[A-Z]/, (u) => u.toLowerCase()).codePointAt(0)!)
+  for (let i = 0; i < Math.min(x.length, y.length); i++) if (x[i] !== y[i]) return (x[i] ?? 0) - (y[i] ?? 0)
+  return x.length - y.length
+}
+
+/** The server's order: position, then name (NOCASE), then id bytes. */
+export const byOrder = <T extends { position: number; name: string; id: string }>(a: T, b: T) => a.position - b.position || nocase(a.name, b.name) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
 
 function union(...lists: readonly (readonly string[])[]): string[] {
   return [...new Set(lists.flat())]

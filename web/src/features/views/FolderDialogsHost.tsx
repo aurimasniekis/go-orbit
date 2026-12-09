@@ -104,6 +104,22 @@ function FolderFormDialog({ folder, parentId = '', onOpenChange }: { folder?: Fo
   )
 }
 
+/** Arrow keys move the choice through the enabled targets (radio group behaviour); Home and End jump. */
+function onRadioKey(e: React.KeyboardEvent<HTMLElement>, targets: { folder: { id: string } | null; disabled?: unknown }[], id: string | null, set: (v: string | null) => void) {
+  const keys = ['ArrowDown', 'ArrowRight', 'ArrowUp', 'ArrowLeft', 'Home', 'End']
+  if (!keys.includes(e.key)) return
+  const ok = targets.filter((t) => !t.disabled)
+  if (ok.length === 0) return
+  e.preventDefault()
+  const at = ok.findIndex((t) => (t.folder?.id ?? null) === id)
+  const next = e.key === 'Home' ? 0 : e.key === 'End' ? ok.length - 1 : e.key === 'ArrowDown' || e.key === 'ArrowRight' ? (at + 1) % ok.length : (at <= 0 ? ok.length : at) - 1
+  const t = ok[next]
+  if (!t) return
+  set(t.folder?.id ?? null)
+  const group = e.currentTarget.parentElement
+  requestAnimationFrame(() => (group?.querySelectorAll<HTMLElement>('[role="radio"]:not([aria-disabled])')[next])?.focus())
+}
+
 // ---- Move to… ---------------------------------------------------------------------
 
 function MoveToDialog({ nodeId, onOpenChange }: { nodeId: string; onOpenChange: (o: boolean) => void }) {
@@ -115,6 +131,7 @@ function MoveToDialog({ nodeId, onOpenChange }: { nodeId: string; onOpenChange: 
   const [busy, setBusy] = React.useState(false)
   const targets = React.useMemo(() => (node ? moveTargets(tree, node) : []), [tree, node])
   if (!node) return null
+  const firstEnabled = targets.find((t) => !t.disabled)
   const label = node.kind === 'folder' ? node.folder.name : node.view.name
   const target = choice === undefined ? undefined : choice === null ? null : tree.folders.get(choice)
   const change = target !== undefined ? shareChange(tree, node, target) : { gain: [], lose: [] }
@@ -148,7 +165,7 @@ function MoveToDialog({ nodeId, onOpenChange }: { nodeId: string; onOpenChange: 
           {targets.map((t) => {
             const id = t.folder?.id ?? null
             const on = choice === id
-            const Icon = resolveIcon(t.folder ? t.folder.folder.icon : 'layers')
+            const Icon = resolveIcon(t.folder ? t.folder.folder.icon || 'folder' : 'layers')
             return (
               <button
                 key={id ?? 'top'}
@@ -157,6 +174,8 @@ function MoveToDialog({ nodeId, onOpenChange }: { nodeId: string; onOpenChange: 
                 aria-checked={on}
                 aria-disabled={t.disabled ? true : undefined}
                 onClick={() => !t.disabled && setChoice(id)}
+                tabIndex={on || (choice === undefined && t === firstEnabled) ? 0 : -1}
+                onKeyDown={(e) => onRadioKey(e, targets, id, setChoice)}
                 style={{ paddingLeft: `${0.625 + Math.min(t.level, 4) * 0.875}rem` }}
                 className={cn(
                   'flex min-h-11 items-center gap-2.5 rounded-md pr-2.5 text-left text-[14px] text-secondary transition-colors md:min-h-9',
@@ -232,7 +251,7 @@ function DeleteFolderDialog({ folderId, onOpenChange }: { folderId: string; onOp
     }
   }
 
-  const moves = own + other + folders
+  const moves = node.viewCount + node.folderCount
   return (
     <Dialog open onOpenChange={(o) => !busy && onOpenChange(o)}>
       <DialogContent
@@ -244,14 +263,14 @@ function DeleteFolderDialog({ folderId, onOpenChange }: { folderId: string; onOp
             <Button onClick={() => onOpenChange(false)} disabled={busy}>
               Cancel
             </Button>
-            <Button variant="danger" onClick={run} disabled={busy || detail.isPending}>
+            <Button variant="danger" onClick={run} disabled={busy || detail.isFetching}>
               {busy ? 'Deleting…' : deleteViews ? 'Delete folder and views' : 'Delete folder'}
             </Button>
           </>
         }
       >
         <div className="flex flex-col gap-3 text-[13px] leading-5 text-secondary">
-          {detail.isPending ? (
+          {detail.isFetching ? (
             <p>Counting what is inside…</p>
           ) : deleteViews ? (
             <p>
@@ -262,7 +281,7 @@ function DeleteFolderDialog({ folderId, onOpenChange }: { folderId: string; onOp
             <p>The folder is empty.</p>
           ) : (
             <p>
-              {plural(own + other, 'view')} and {plural(folders, 'folder')} inside move to {to}. No view is deleted.
+              {[node.viewCount > 0 && plural(node.viewCount, 'view'), node.folderCount > 0 && plural(node.folderCount, 'subfolder')].filter(Boolean).join(' and ')} directly inside move to {to}; subfolders keep what is in them. No view is deleted.
             </p>
           )}
           <label htmlFor={checkId} className={cn('flex items-start gap-2.5', own === 0 ? 'opacity-60' : 'cursor-pointer')}>

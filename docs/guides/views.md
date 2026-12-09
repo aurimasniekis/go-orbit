@@ -105,7 +105,7 @@ the folder's parent (or the top level). Tick **Also delete the N views inside** 
 subfolders and your views in them for good. Views shared with you and shared folders you had filed there are only
 moved to the parent. The box is off by default and disabled when there are no views of yours inside.
 
-![The delete dialog: one view and no folders inside move to Trips, with the box Also delete the 1 view inside unchecked](../../site/public/screenshots/folders-delete.png "Delete a folder")
+![The delete dialog: one view directly inside moves to Trips, with the box Also delete the 1 view inside unchecked](../../site/public/screenshots/folders-delete.png "Delete a folder")
 
 ### Sharing a folder
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Folder, View } from '@/lib/api/types'
-import { MAX_DEPTH, ancestorsOf, appendTo, applyArrangement, buildViewTree, height, moveTargets, pathLabel, reorder, shareChange, subtreeViews, visibleRows } from './tree'
+import { MAX_DEPTH, ancestorsOf, appendTo, applyArrangement, buildViewTree, byOrder, height, moveTargets, pathLabel, reorder, shareChange, subtreeViews, visibleRows } from './tree'
 
 const ME = 'usr_me'
 const ALEX = 'usr_alex'
@@ -13,6 +13,18 @@ function folder(id: string, over: Partial<Folder> = {}): Folder {
 function view(id: string, over: Partial<View> = {}): View {
   return { id, slug: id, name: id, owner_id: ME, folder_id: null, position: 1, system: false, shared_with: [], item_count: 0, revision: 1, ...over } as View
 }
+
+describe('byOrder', () => {
+  const row = (name: string, id: string, position = 1) => ({ name, id, position })
+  it('matches the server: position, NOCASE name, then id bytes', () => {
+    const rows = [row('b', 'x2'), row('Banana', 'x1'), row('apple', 'x3'), row('Apple', 'x0'), row('z', 'y', 0), row('é', 'x4'), row('Z', 'x5')]
+    expect([...rows].sort(byOrder).map((r) => r.id)).toEqual(['y', 'x0', 'x3', 'x2', 'x1', 'x5', 'x4'])
+  })
+  it('compares uppercase ids by bytes and folds only ASCII case', () => {
+    expect(byOrder(row('a', 'B'), row('a', 'a'))).toBeLessThan(0)
+    expect(byOrder(row('_', 'i'), row('a', 'i'))).toBeLessThan(0)
+  })
+})
 
 describe('buildViewTree', () => {
   it('nests folders and views, folders first, each by position, name, id', () => {
