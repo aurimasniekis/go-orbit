@@ -43,8 +43,12 @@ func TestRelevanceSortScales(t *testing.T) {
 	q := url.Values{"q": {"b"}, "limit": {"50"}}
 	// One second per page in a normal build (a page costs ~20ms there); the
 	// race detector slows the pure-Go SQLite engine far more than that, so the
-	// budget scales. A relevance sort that scored in Go or per row would still
-	// blow either budget.
+	// budget scales. Fetching all 5,000 rows and sorting them in Go would still
+	// fit (about 45ms, 3.2s under -race); only per-row or quadratic work, such
+	// as a subquery scored for every row, blows either budget. The bound is
+	// absolute on purpose: a baseline comparison against a small n would have
+	// to tell a linear page from the expected cost of a bigger scan, and
+	// timing ratios on a shared runner are flaky.
 	pageBudget := time.Second * raceSlowdown
 	var seen []string
 	for page := range 3 {

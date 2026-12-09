@@ -170,7 +170,17 @@ type imageInfo struct {
 // makeThumb decodes an image (respecting EXIF orientation), refusing images
 // over MaxPixels before decoding, and renders a thumbnail no larger than
 // ThumbMax on its longest side: JPEG for opaque images, PNG otherwise.
-func makeThumb(data io.ReadSeeker) (*imageInfo, error) {
+func makeThumb(data io.ReadSeeker) (info *imageInfo, err error) {
+	// A decoder panic on a hostile image must not take down the caller (the
+	// Telegram path has no HTTP recovery): report it as an error so the
+	// upload logs it and goes on without a thumbnail. This covers only this
+	// goroutine: imaging.Fit runs its resize workers in goroutines of its own,
+	// and a panic there is not caught by this recover.
+	defer func() {
+		if r := recover(); r != nil {
+			info, err = nil, fmt.Errorf("thumbnail panic: %v", r)
+		}
+	}()
 	cfg, _, err := image.DecodeConfig(data)
 	if err != nil {
 		return nil, err
@@ -186,7 +196,7 @@ func makeThumb(data io.ReadSeeker) (*imageInfo, error) {
 		return nil, err
 	}
 	b := img.Bounds()
-	info := &imageInfo{Width: b.Dx(), Height: b.Dy()}
+	info = &imageInfo{Width: b.Dx(), Height: b.Dy()}
 	thumb := imaging.Fit(img, ThumbMax, ThumbMax, imaging.Lanczos)
 	var buf bytes.Buffer
 	if thumb.Opaque() {
