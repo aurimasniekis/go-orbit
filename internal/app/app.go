@@ -262,6 +262,7 @@ func (a *App) Run(ctx context.Context) error {
 	if a.Cfg.HTTP.ManagementListen != "" {
 		servers = append(servers, a.server(a.Cfg.HTTP.ManagementListen, a.ManagementHandler()))
 	}
+	a.warnOAuthProxies()
 	errc := make(chan error, len(servers))
 	for _, s := range servers {
 		for _, f := range a.onShutdown {

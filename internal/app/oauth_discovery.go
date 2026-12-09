@@ -45,6 +45,18 @@ func (a *App) oauthDiscovery() (oauthDiscovery, bool) {
 	return newOAuthDiscovery(a.Cfg.HTTP.PublicURL, o.Scopes, o.ClientMetadataDocuments, o.DynamicRegistration), true
 }
 
+// warnOAuthProxies logs a warning when OAuth is on for an https public URL
+// but no proxy is trusted: Orbit then sees every client at the address of
+// the TLS terminator or tunnel, so the per-address limits on registration,
+// token requests and sign-in are shared by everyone.
+func (a *App) warnOAuthProxies() {
+	if _, on := a.oauthDiscovery(); !on || len(a.Cfg.HTTP.TrustedProxies) > 0 || !strings.HasPrefix(a.Cfg.HTTP.PublicURL, "https://") {
+		return
+	}
+	a.Log.Warn("oauth.proxies_untrusted", "public_url_scheme", "https", "dynamic_registration", a.Cfg.MCP.OAuth.DynamicRegistration,
+		"hint", "http.trusted_proxies is empty: behind a reverse proxy or tunnel every OAuth client shares one address for rate limits; set http.trusted_proxies to the proxy's CIDR ranges")
+}
+
 // protectedResource is the RFC 9728 document.
 func (d oauthDiscovery) protectedResource() map[string]any {
 	return map[string]any{

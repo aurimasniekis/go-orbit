@@ -160,3 +160,49 @@ func TestCodeVerifierCharsetAndLength(t *testing.T) {
 		t.Error("wrong challenge accepted")
 	}
 }
+
+// Step-up: a request that adds a permission to what the user consented to
+// before pre-selects the new one; one they unticked stays unticked.
+func TestOAuthStepUpPreselection(t *testing.T) {
+	e := newOAuthEnv(t)
+	bob := e.user("bob", RoleMember)
+	c := e.client()
+	_, challenge := pkce()
+	view := func(scope string) (*OAuthRequest, string) {
+		t.Helper()
+		id := e.request(c, scope, challenge)
+		r, err := e.s.GetOAuthRequest(e.session(bob), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return r, id
+	}
+	_, id := view("items.read items.write")
+	if _, err := e.s.ApproveOAuthRequest(e.session(bob), id, []Permission{PermItemsRead}); err != nil {
+		t.Fatal(err)
+	}
+	// items.write was offered and unticked; settings.read and automations.manage
+	// are new (the latter is not available to a member and is never preselected).
+	r, id := view("items.read items.write settings.read automations.manage")
+	if want := []Permission{PermItemsRead, PermSettingsRead}; !slices.Equal(r.Preselected, want) {
+		t.Fatalf("preselected %v, want %v", r.Preselected, want)
+	}
+	if _, err := e.s.ApproveOAuthRequest(e.session(bob), id, []Permission{PermItemsRead, PermSettingsRead, PermItemsWrite}); err != nil {
+		t.Fatal(err)
+	}
+	// Ticking items.write this time clears the earlier decline; the
+	// permission the member's role lacks is no decline either.
+	r, _ = view("items.read items.write settings.read automations.manage")
+	if want := []Permission{PermItemsRead, PermItemsWrite, PermSettingsRead}; !slices.Equal(r.Preselected, want) {
+		t.Fatalf("after ticking: preselected %v, want %v", r.Preselected, want)
+	}
+	// A narrower later request keeps the earlier decisions of what it omits.
+	_, id = view("items.read")
+	if _, err := e.s.ApproveOAuthRequest(e.session(bob), id, []Permission{PermItemsRead}); err != nil {
+		t.Fatal(err)
+	}
+	r, _ = view("items.read items.write settings.read")
+	if want := []Permission{PermItemsRead, PermItemsWrite, PermSettingsRead}; !slices.Equal(r.Preselected, want) {
+		t.Fatalf("after a narrow request: preselected %v, want %v", r.Preselected, want)
+	}
+}
