@@ -35,6 +35,8 @@ type OAuthClient struct {
 	UpdatedAt       time.Time    `json:"updated_at"`
 	LastUsedAt      *time.Time   `json:"last_used_at,omitempty"`
 	Revision        int64        `json:"revision"`
+	// HasPendingRequest is set by ListOAuthClients when an app's consent request is open. Such a client is not unused: eviction spares it too.
+	HasPendingRequest bool `json:"has_pending_request,omitempty" doc:"A connection request for this client is waiting for a decision. Listing only."`
 }
 
 // Confidential reports whether the client authenticates with a secret.
@@ -222,13 +224,27 @@ func (s *Service) oauthClient(ctx context.Context, q store.Execer, where string,
 
 // ListOAuthClients returns every client, newest first.
 func (s *Service) ListOAuthClients(ctx context.Context) ([]OAuthClient, error) {
-	return store.Query(ctx, s.db.R, func(r store.Scanner) (OAuthClient, error) {
+	out, err := store.Query(ctx, s.db.R, func(r store.Scanner) (OAuthClient, error) {
 		c, err := scanOAuthClient(r)
 		if err != nil {
 			return OAuthClient{}, err
 		}
 		return *c, nil
 	}, `SELECT `+oauthClientCols+` FROM oauth_clients ORDER BY created_at DESC, id DESC`)
+	if err != nil {
+		return nil, err
+	}
+	pending, err := store.Query(ctx, s.db.R, func(r store.Scanner) (string, error) {
+		var ref string
+		return ref, r.Scan(&ref)
+	}, `SELECT DISTINCT client_ref FROM oauth_requests WHERE expires_at > ?`, ms(s.now()))
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		out[i].HasPendingRequest = slices.Contains(pending, out[i].ID)
+	}
+	return out, nil
 }
 
 // DeleteOAuthClient removes a client and, by cascade, its grants, tokens,

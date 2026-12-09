@@ -174,7 +174,8 @@ Notes:
 - With `mcp.oauth.redirect_hosts` set, loopback redirects (`localhost`, `127.0.0.1`) are refused unless listed.
 - At most 500 dynamically registered clients may be unconnected at once; at the cap the oldest one older than 15
   minutes is removed to make room, and registration answers 429 when there is none. Metadata document clients have
-  the same cap and at most 5 unconnected per host.
+  the same cap and at most 5 unconnected per host. A host is the exact host name: `a.example.com` and
+  `b.example.com` count separately, and only the overall cap and eviction bound a domain's subdomains.
 - A static client created without scopes stores the `mcp.oauth.scopes` of that moment.
 
 How it is used: [mcp.md](mcp.md) and [security.md](security.md#oauth-for-mcp-apps).

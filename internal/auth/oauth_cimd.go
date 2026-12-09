@@ -45,7 +45,9 @@ const (
 	// cimdMaxUnusedPerHost those of one host, so that one domain cannot use
 	// up the room of everyone else. At a cap a new document takes the place
 	// of the oldest unused one older than OAuthUnusedEvictAfter; when there
-	// is none, it is refused until the purge job or time makes room.
+	// is none, it is refused until the purge job or time makes room. A host is
+	// the exact host name of the document URL: subdomains count separately,
+	// so only the global cap and eviction bound a domain's many subdomains.
 	cimdMaxUnused        = 500
 	cimdMaxUnusedPerHost = 5
 )
