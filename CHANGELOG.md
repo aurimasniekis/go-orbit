@@ -4,7 +4,7 @@ All notable changes to Orbit are recorded here. The format follows [Keep a Chang
 and versions follow [Semantic Versioning](https://semver.org/). Release notes for tagged versions are also
 generated from Conventional Commits by the release workflow.
 
-## 0.2.0
+## 0.2.0 - 2026-12-09
 
 ### OAuth for MCP apps
 
@@ -69,6 +69,10 @@ generated from Conventional Commits by the release workflow.
 
 - `if_match` and `If-Match` accept an unquoted revision (`r1`) and reject `r0`.
 - OIDC sign-in returns to the page that asked for it.
+- Installed iOS 26/27 web app: no blurred band over the top of the screen, and the app fills the screen from launch
+  instead of only after opening another screen. Remove Orbit from the Home Screen and add it again to pick up the
+  new status bar style. Open any page with `?debug=viewport` to show the viewport sizes if it still looks wrong.
+- An image that makes the thumbnail decoder panic is stored without a thumbnail instead of failing the upload.
 - Dependency updates.
 
 ## 0.1.0 - 2026-12-09
