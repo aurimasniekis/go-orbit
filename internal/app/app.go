@@ -1,0 +1,316 @@
+// Package app is Orbit's composition root: it opens storage, wires services,
+// builds HTTP handlers and runs listeners and background jobs.
+package app
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"sync/atomic"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/prometheus/client_golang/prometheus/promhttp"
+
+	"github.com/aurimasniekis/go-orbit/internal/api"
+	"github.com/aurimasniekis/go-orbit/internal/audit"
+	"github.com/aurimasniekis/go-orbit/internal/auth"
+	"github.com/aurimasniekis/go-orbit/internal/config"
+	"github.com/aurimasniekis/go-orbit/internal/events"
+	"github.com/aurimasniekis/go-orbit/internal/mcp"
+	"github.com/aurimasniekis/go-orbit/internal/obs"
+	"github.com/aurimasniekis/go-orbit/internal/platform/clock"
+	"github.com/aurimasniekis/go-orbit/internal/platform/netpolicy"
+	"github.com/aurimasniekis/go-orbit/internal/platform/reqmeta"
+	"github.com/aurimasniekis/go-orbit/internal/store"
+	"github.com/aurimasniekis/go-orbit/internal/webui"
+	"github.com/aurimasniekis/go-orbit/migrations"
+)
+
+// Options configure New.
+type Options struct {
+	Version string
+	Log     *slog.Logger
+	Clock   clock.Clock
+	// BreakGlassAdmin re-enables password sign-in for this administrator
+	// while auth.password_login is false (provider outage recovery).
+	BreakGlassAdmin string
+	// FetchPolicy guards URL fetches made for users (attachment uploads by
+	// URL). The zero value allows public destinations only; tests allow
+	// loopback through AllowedCIDRs.
+	FetchPolicy netpolicy.Policy
+}
+
+// App holds the running application.
+type App struct {
+	Cfg     config.Config
+	Log     *slog.Logger
+	Metrics *obs.Metrics
+	DB      *store.DB
+	Clock   clock.Clock
+	Version string
+
+	Auth *auth.Service
+	Svc  *Services
+	API  *api.API
+	MCP  *mcp.Server
+	// Publisher drains the event outbox (nil when Pulse is disabled).
+	Publisher *events.Publisher
+	// PulseSink overrides the Pulse connection (tests).
+	PulseSink events.Sink
+
+	ready       atomic.Bool
+	readiness   []ReadinessCheck
+	jobs        []Job
+	handler     http.Handler
+	fetchPolicy netpolicy.Policy
+	// onShutdown runs when shutdown begins (ends long-lived streams).
+	onShutdown []func()
+}
+
+// ReadinessCheck reports one dependency. Required checks gate /readyz;
+// optional ones are reported but never fail it.
+type ReadinessCheck struct {
+	Name     string
+	Required bool
+	Check    func(ctx context.Context) error
+}
+
+// New opens the database, applies migrations and wires services.
+func New(ctx context.Context, cfg config.Config, o Options) (*App, error) {
+	if o.Log == nil {
+		o.Log = slog.New(slog.DiscardHandler)
+	}
+	if o.Clock == nil {
+		o.Clock = clock.Real{}
+	}
+	if o.Version == "" {
+		o.Version = "dev"
+	}
+	db, err := store.Open(ctx, store.Options{
+		Path: cfg.Database.Path, Migrations: migrations.Main(),
+		BackupBeforeMigrate: cfg.Database.BackupBeforeMigrate, Log: o.Log,
+	})
+	if err != nil {
+		return nil, err
+	}
+	a := &App{Cfg: cfg, Log: o.Log, Metrics: obs.NewMetrics(o.Version), DB: db, Clock: o.Clock, Version: o.Version, fetchPolicy: o.FetchPolicy}
+	a.readiness = append(a.readiness, ReadinessCheck{Name: "database", Required: true, Check: db.Ping})
+	if err := a.wire(o); err != nil {
+		db.Close()
+		return nil, err
+	}
+	a.handler = a.buildHandler()
+	a.ready.Store(true)
+	return a, nil
+}
+
+// Close ends live streams and releases resources.
+func (a *App) Close() error {
+	for _, f := range a.onShutdown {
+		f()
+	}
+	return a.DB.Close()
+}
+
+// Handler returns the main HTTP handler (API and web UI).
+func (a *App) Handler() http.Handler { return a.handler }
+
+func (a *App) buildHandler() http.Handler {
+	r := chi.NewRouter()
+	root := r
+	r.Use(api.RequestID, api.Recoverer(a.Log), api.SecurityHeaders, reqmeta.Middleware(a.trustedProxies()), api.AccessLog(a.Log, a.Metrics))
+	if a.Cfg.HTTP.ManagementListen == "" {
+		a.mountManagement(r)
+	}
+	r.Route(api.Prefix, func(r chi.Router) {
+		r.Use(api.NoStore, api.MaxBodyFunc(func(r *http.Request) int64 { return a.Svc.bodyLimit(r, a.Cfg.HTTP.MaxBodyBytes) }), a.Auth.Middleware)
+		r.NotFound(func(w http.ResponseWriter, r *http.Request) { api.WriteError(w, r, api.NotFound("endpoint")) })
+		r.Get("/version", func(w http.ResponseWriter, _ *http.Request) {
+			writeJSON(w, http.StatusOK, map[string]string{"version": a.Version, "api": api.Version})
+		})
+		a.API = api.New(r, a.Version)
+		a.API.Clock = a.Clock.Now
+		a.API.Reauth = a.Cfg.Auth.ReauthWindow
+		a.API.Errors = func(kind string) { a.Metrics.Errors.WithLabelValues(kind).Inc() }
+		a.API.AuditWrite = a.auditTokenWrite
+		a.API.Log = a.Log
+		RegisterOperations(a.API, a.Svc)
+		a.mountBrowserRoutes(r)
+		if a.Cfg.MCP.Enabled {
+			srv, err := mcp.New(a.API, mcp.InProcess{Handler: root}, mcp.Options{Version: a.Version, Summary: a.summary, Metrics: a.Metrics, Now: a.Clock.Now})
+			if err != nil {
+				panic(err) // a programming error in operation metadata
+			}
+			a.MCP = srv
+			r.Handle("/mcp", srv.HTTPHandler(func(r *http.Request) bool { return auth.FromContext(r.Context()).Kind == auth.KindToken }))
+		}
+	})
+	ui := webui.Handler()
+	r.Get("/sign-in", func(w http.ResponseWriter, r *http.Request) {
+		if a.Svc.AuthAPI.SignInRedirect(w, r) {
+			return
+		}
+		ui.ServeHTTP(w, r)
+	})
+	r.Handle("/*", ui)
+	return r
+}
+
+func (a *App) trustedProxies() []netip.Prefix {
+	var out []netip.Prefix
+	for _, p := range a.Cfg.HTTP.TrustedProxies {
+		if pr, err := netip.ParsePrefix(p); err == nil {
+			out = append(out, pr)
+		}
+	}
+	return out
+}
+
+// auditTokenWrite records each state-changing call made with an API token.
+func (a *App) auditTokenWrite(ctx context.Context, op api.Op, err error) {
+	e := audit.Entry{Action: "api.write", TargetKind: "operation", TargetID: op.ID, Details: map[string]any{"method": op.Method, "path": op.Path}}
+	if err != nil {
+		e.Outcome = audit.Failed
+		var ae *api.Error
+		if errors.As(err, &ae) {
+			e.Details["error"] = ae.Code()
+			if ae.Status() == http.StatusForbidden || ae.Status() == http.StatusUnauthorized {
+				e.Outcome = audit.Denied
+			}
+		}
+	}
+	if aerr := audit.Record(ctx, a.DB.W, a.Clock.Now(), e); aerr != nil {
+		a.Log.WarnContext(ctx, "audit.write_failed", "err", aerr)
+	}
+}
+
+// ManagementHandler serves /metrics, /healthz and /readyz. It is
+// unauthenticated by design and must only listen on loopback or a private
+// interface.
+func (a *App) ManagementHandler() http.Handler {
+	r := chi.NewRouter()
+	r.Use(api.RequestID, api.Recoverer(a.Log), api.AccessLog(a.Log, a.Metrics))
+	a.mountManagement(r)
+	return r
+}
+
+func (a *App) mountManagement(r chi.Router) {
+	r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+	})
+	r.Get("/readyz", a.handleReady)
+	r.Handle("/metrics", promhttp.HandlerFor(a.Metrics.Registry, promhttp.HandlerOpts{}))
+}
+
+type readyBody struct {
+	Status string            `json:"status"`
+	Checks map[string]string `json:"checks"`
+}
+
+func (a *App) handleReady(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	body := readyBody{Status: "ready", Checks: map[string]string{}}
+	status := http.StatusOK
+	if !a.ready.Load() {
+		body.Status, status = "shutting_down", http.StatusServiceUnavailable
+	}
+	for _, c := range a.readiness {
+		if err := c.Check(ctx); err != nil {
+			if c.Required {
+				body.Checks[c.Name] = "failed"
+				body.Status, status = "not_ready", http.StatusServiceUnavailable
+			} else {
+				body.Checks[c.Name] = "degraded"
+			}
+			continue
+		}
+		body.Checks[c.Name] = "ok"
+	}
+	writeJSON(w, status, body)
+}
+
+// AddReadiness registers a readiness check.
+func (a *App) AddReadiness(c ReadinessCheck) { a.readiness = append(a.readiness, c) }
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// Run serves until ctx is cancelled, then shuts down gracefully.
+func (a *App) Run(ctx context.Context) error {
+	servers := []*http.Server{a.server(a.Cfg.HTTP.Listen, a.Handler())}
+	if a.Cfg.HTTP.ManagementListen != "" {
+		servers = append(servers, a.server(a.Cfg.HTTP.ManagementListen, a.ManagementHandler()))
+	}
+	errc := make(chan error, len(servers))
+	for _, s := range servers {
+		for _, f := range a.onShutdown {
+			s.RegisterOnShutdown(f)
+		}
+		ln, err := net.Listen("tcp", s.Addr)
+		if err != nil {
+			for _, o := range servers {
+				_ = o.Close()
+			}
+			return fmt.Errorf("listen %s: %w", s.Addr, err)
+		}
+		a.Log.Info("http.listen", "addr", ln.Addr().String())
+		go func() {
+			if err := s.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				errc <- err
+			}
+		}()
+	}
+	bg, stopBG := context.WithCancel(context.WithoutCancel(ctx))
+	jobsDone := a.startJobs(bg)
+	var runErr error
+	select {
+	case <-ctx.Done():
+	case runErr = <-errc:
+	}
+	a.ready.Store(false)
+	a.Log.Info("shutdown.start")
+	sctx, cancel := context.WithTimeout(context.Background(), a.Cfg.HTTP.ShutdownTimeout)
+	defer cancel()
+	for _, s := range servers {
+		if err := s.Shutdown(sctx); err != nil {
+			a.Log.Warn("shutdown.http", "err", err)
+		}
+	}
+	stopBG()
+	<-jobsDone
+	a.Log.Info("shutdown.done")
+	return runErr
+}
+
+func (a *App) server(addr string, h http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           h,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       a.Cfg.HTTP.ReadTimeout,
+		WriteTimeout:      a.Cfg.HTTP.WriteTimeout,
+		IdleTimeout:       a.Cfg.HTTP.IdleTimeout,
+		MaxHeaderBytes:    64 << 10,
+		ErrorLog:          slog.NewLogLogger(a.Log.Handler(), slog.LevelWarn),
+	}
+}
+
+// summary is the non-secret configuration summary exposed to MCP clients.
+func (a *App) summary(context.Context) any {
+	c := a.Cfg
+	enabled := map[string]bool{
+		"pulse_events": c.Events.Pulse.Enabled,
+		"oidc":         c.Auth.OIDC.Enabled,
+	}
+	return map[string]any{"version": a.Version, "timezone": c.Locale.Timezone, "integrations": enabled}
+}

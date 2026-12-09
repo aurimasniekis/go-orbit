@@ -1,0 +1,1227 @@
+[
+ {
+  "name": "plain title",
+  "text": "Buy milk",
+  "expect": {
+   "title": "Buy milk",
+   "body_md": "",
+   "labels": {},
+   "tags": [],
+   "mentions": [],
+   "urls": [],
+   "tokens": []
+  }
+ },
+ {
+  "name": "empty text",
+  "text": "",
+  "expect": {
+   "title": "",
+   "body_md": "",
+   "labels": {},
+   "tags": [],
+   "mentions": [],
+   "urls": [],
+   "tokens": []
+  }
+ },
+ {
+  "name": "tag",
+  "text": "Buy milk #groceries",
+  "expect": {
+   "title": "Buy milk",
+   "body_md": "",
+   "labels": {},
+   "tags": [
+    "groceries"
+   ],
+   "mentions": [],
+   "urls": [],
+   "tokens": [
+    {
+     "kind": "tag",
+     "start": 9,
+     "end": 19,
+     "text": "#groceries",
+     "value": "groceries"
+    }
+   ]
+  }
+ },
+ {
+  "name": "tags are lower-cased",
+  "text": "Fix faucet #Plumbing #home",
+  "expect": {
+   "title": "Fix faucet",
+   "body_md": "",
+   "labels": {},
+   "tags": [
+    "plumbing",
+    "home"
+   ],
+   "mentions": [],
+   "urls": [],
+   "tokens": [
+    {
+     "kind": "tag",
+     "start": 11,
+     "end": 20,
+     "text": "#Plumbing",
+     "value": "plumbing"
+    },
+    {
+     "kind": "tag",
+     "start": 21,
+     "end": 26,
+     "text": "#home",
+     "value": "home"
+    }
+   ]
+  }
+ },
+ {
+  "name": "label",
+  "text": "Fix faucet urgency=high",
+  "expect": {
+   "title": "Fix faucet",
+   "body_md": "",
+   "labels": {
+    "urgency": "high"
+   },
+   "tags": [],
+   "mentions": [],
+   "urls": [],
+   "tokens": [
+    {
+     "kind": "label",
+     "start": 11,
+     "end": 23,
+     "text": "urgency=high",
+     "key": "urgency",
+     "value": "high"
+    }
+   ]
+  }
+ },
+ {
+  "name": "quoted label value",
+  "text": "Trip place=\"Trader Joe's\" #groceries",
+  "expect": {
+   "title": "Trip",
+   "body_md": "",
+   "labels": {
+    "place": "Trader Joe's"
+   },
+   "tags": [
+    "groceries"
+   ],
+   "mentions": [],
+   "urls": [],
+   "tokens": [
+    {
+     "kind": "label",
+     "start": 5,
+     "end": 25,
+     "text": "place=\"Trader Joe's\"",
+     "key": "place",
+     "value": "Trader Joe's"
+    },
+    {
+     "kind": "tag",
+     "start": 26,
+     "end": 36,
+     "text": "#groceries",
+     "value": "groceries"
+    }
+   ]
+  }
+ },
+ {
+  "name": "mention",
+  "text": "Call @partner about rent",
+  "expect": {
+   "title": "Call about rent",
+   "body_md": "",
+   "labels": {},
+   "tags": [],
+   "mentions": [
+    "partner"
+   ],
+   "urls": [],
+   "tokens": [
+    {
+     "kind": "mention",
+     "start": 5,
+     "end": 13,
+     "text": "@partner",
+     "value": "partner"
+    }
+   ]
+  }
+ },
+ {
+  "name": "mention at start",
+  "text": "@partner buy bread",
+  "expect": {
+   "title": "buy bread",
+   "body_md": "",
+   "labels": {},
+   "tags": [],
+   "mentions": [
+    "partner"
+   ],
+   "urls": [],
+   "tokens": [
+    {
+     "kind": "mention",
+     "start": 0,
+     "end": 8,
+     "text": "@partner",
+     "value": "partner"
+    }
+   ]
+  }
+ },
+ {
+  "name": "email address is not a mention",
+  "text": "Email bob@example.com today",
+  "expect": {
+   "title": "Email bob@example.com today",
+   "body_md": "",
+   "labels": {},
+   "tags": [],
+   "mentions": [],
+   "urls": [],
+   "tokens": []
+  }
+ },
+ {
+  "name": "double equals is not a label",
+  "text": "Check a==b logic",
+  "expect": {
+   "title": "Check a==b logic",
+   "body_md": "",
+   "labels": {},
+   "tags": [],
+   "mentions": [],
+   "urls": [],
+   "tokens": []
+  }
+ },
+ {
+  "name": "empty value is not a label",
+  "text": "Set x= later",
+  "expect": {
+   "title": "Set x= later",
+   "body_md": "",
+   "labels": {},
+   "tags": [],
+   "mentions": [],
+   "urls": [],
+   "tokens": []
+  }
+ },
+ {
+  "name": "empty value at end",
+  "text": "value x=",
+  "expect": {
+   "title": "value x=",
+   "body_md": "",
+   "labels": {},
+   "tags": [],
+   "mentions": [],
+   "urls": [],
+   "tokens": []
+  }
+ },
+ {
+  "name": "uppercase key is not a label",
+  "text": "Set Key=Value",
+  "expect": {
+   "title": "Set Key=Value",
+   "body_md": "",
+   "labels": {},
+   "tags": [],
+   "mentions": [],
+   "urls": [],
+   "tokens": []
+  }
+ },
+ {
+  "name": "key longer than 32 is not a label",
+  "text": "k aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa=1",
+  "expect": {
+   "title": "k aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa=1",
+   "body_md": "",
+   "labels": {},
+   "tags": [],
+   "mentions": [],
+   "urls": [],
+   "tokens": []
+  }
+ },
+ {
+  "name": "key of 32 is a label",
+  "text": "k aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa=1",
+  "expect": {
+   "title": "k",
+   "body_md": "",
+   "labels": {
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa": "1"
+   },
+   "tags": [],
+   "mentions": [],
+   "urls": [],
+   "tokens": [
+    {
+     "kind": "label",
+     "start": 2,
+     "end": 36,
+     "text": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa=1",
+     "key": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "value": "1"
+    }
+   ]
+  }
+ },
+ {
+  "name": "number value",
+  "text": "effort=3 Fix",
+  "expect": {
+   "title": "Fix",
+   "body_md": "",
+   "labels": {
+    "effort": "3"
+   },
+   "tags": [],
+   "mentions": [],
+   "urls": [],
+   "tokens": [
+    {
+     "kind": "label",
+     "start": 0,
+     "end": 8,
+     "text": "effort=3",
+     "key": "effort",
+     "value": "3"
+    }
+   ]
+  }
+ },
+ {
+  "name": "url stays in title",
+  "text": "Read https://example.com/article later",
+  "expect": {
+   "title": "Read https://example.com/article later",
+   "body_md": "",
+   "labels": {},
+   "tags": [],
+   "mentions": [],
+   "urls": [
+    "https://example.com/article"
+   ],
+   "tokens": [
+    {
+     "kind": "url",
+     "start": 5,
+     "end": 32,
+     "text": "https://example.com/article",
+     "value": "https://example.com/article"
+    }
+   ]
+  }
+ },
+ {
+  "name": "url containing # and =",
+  "text": "See https://example.com/a?b=c#frag now",
+  "expect": {
+   "title": "See https://example.com/a?b=c#frag now",
+   "body_md": "",
+   "labels": {},
+   "tags": [],
+   "mentions": [],
+   "urls": [
+    "https://example.com/a?b=c#frag"
+   ],
+   "tokens": [
+    {
+     "kind": "url",
+     "start": 4,
+     "end": 34,
+     "text": "https://example.com/a?b=c#frag",
+     "value": "https://example.com/a?b=c#frag"
+    }
+   ]
+  }
+ },
+ {
+  "name": "label-like query inside url",
+  "text": "go https://a.io/?x=1",
+  "expect": {
+   "title": "go https://a.io/?x=1",
+   "body_md": "",
+   "labels": {},
+   "tags": [],
+   "mentions": [],
+   "urls": [
+    "https://a.io/?x=1"
+   ],
+   "tokens": [
+    {
+     "kind": "url",
+     "start": 3,
+     "end": 20,
+     "text": "https://a.io/?x=1",
+     "value": "https://a.io/?x=1"
+    }
+   ]
+  }
+ },
+ {
+  "name": "url trailing period",
+  "text": "Docs at https://go.dev/doc.",
+  "expect": {
+   "title": "Docs at https://go.dev/doc.",
+   "body_md": "",
+   "labels": {},
+   "tags": [],
+   "mentions": [],
+   "urls": [
+    "https://go.dev/doc"
+   ],
+   "tokens": [
+    {
+     "kind": "url",
+     "start": 8,
+     "end": 26,
+     "text": "https://go.dev/doc",
+     "value": "https://go.dev/doc"
+    }
+   ]
+  }
+ },
+ {
+  "name": "url with balanced parentheses",
+  "text": "Notes (https://en.wikipedia.org/wiki/Foo_(bar)) here",
+  "expect": {
+   "title": "Notes (https://en.wikipedia.org/wiki/Foo_(bar)) here",
+   "body_md": "",
+   "labels": {},
+   "tags": [],
+   "mentions": [],
+   "urls": [
+    "https://en.wikipedia.org/wiki/Foo_(bar)"
+   ],
+   "tokens": [
+    {
+     "kind": "url",
+     "start": 7,
+     "end": 46,
+     "text": "https://en.wikipedia.org/wiki/Foo_(bar)",
+     "value": "https://en.wikipedia.org/wiki/Foo_(bar)"
+    }
+   ]
+  }
+ },
+ {
+  "name": "url scheme is case-insensitive",
+  "text": "HTTPS://EXAMPLE.COM ok",
+  "expect": {
+   "title": "HTTPS://EXAMPLE.COM ok",
+   "body_md": "",
+   "labels": {},
+   "tags": [],
+   "mentions": [],
+   "urls": [
+    "HTTPS://EXAMPLE.COM"
+   ],
+   "tokens": [
+    {
+     "kind": "url",
+     "start": 0,
+     "end": 19,
+     "text": "HTTPS://EXAMPLE.COM",
+     "value": "HTTPS://EXAMPLE.COM"
+    }
+   ]
+  }
+ },
+ {
+  "name": "url without host",
+  "text": "see https:// and http:///path",
+  "expect": {
+   "title": "see https:// and http:///path",
+   "body_md": "",
+   "labels": {},
+   "tags": [],
+   "mentions": [],
+   "urls": [],
+   "tokens": []
+  }
+ },
+ {
+  "name": "duplicate urls are listed once",
+  "text": "a https://x.io b https://x.io",
+  "expect": {
+   "title": "a https://x.io b https://x.io",
+   "body_md": "",
+   "labels": {},
+   "tags": [],
+   "mentions": [],
+   "urls": [
+    "https://x.io"
+   ],
+   "tokens": [
+    {
+     "kind": "url",
+     "start": 2,
+     "end": 14,
+     "text": "https://x.io",
+     "value": "https://x.io"
+    },
+    {
+     "kind": "url",
+     "start": 17,
+     "end": 29,
+     "text": "https://x.io",
+     "value": "https://x.io"
+    }
+   ]
+  }
+ },
+ {
+  "name": "url as a label value",
+  "text": "ref link=https://a.io/?q=1",
+  "expect": {
+   "title": "ref",
+   "body_md": "",
+   "labels": {
+    "link": "https://a.io/?q=1"
+   },
+   "tags": [],
+   "mentions": [],
+   "urls": [],
+   "tokens": [
+    {
+     "kind": "label",
+     "start": 4,
+     "end": 26,
+     "text": "link=https://a.io/?q=1",
+     "key": "link",
+     "value": "https://a.io/?q=1"
+    }
+   ]
+  }
+ },
+ {
+  "name": "code span hides tokens",
+  "text": "Run `x=1 #notatag` then #real",
+  "expect": {
+   "title": "Run `x=1 #notatag` then",
+   "body_md": "",
+   "labels": {},
+   "tags": [
+    "real"
+   ],
+   "mentions": [],
+   "urls": [],
+   "tokens": [
+    {
+     "kind": "tag",
+     "start": 24,
+     "end": 29,
+     "text": "#real",
+     "value": "real"
+    }
+   ]
+  }
+ },
+ {
+  "name": "double backtick code span",
+  "text": "Try ``a `#b` c`` #d",
+  "expect": {
+   "title": "Try ``a `#b` c``",
+   "body_md": "",
+   "labels": {},
+   "tags": [
+    "d"
+   ],
+   "mentions": [],
+   "urls": [],
+   "tokens": [
+    {
+     "kind": "tag",
+     "start": 17,
+     "end": 19,
+     "text": "#d",
+     "value": "d"
+    }
+   ]
+  }
+ },
+ {
+  "name": "unclosed backtick is literal",
+  "text": "Use `x=1 now",
+  "expect": {
+   "title": "Use `x=1 now",
+   "body_md": "",
+   "labels": {},
+   "tags": [],
+   "mentions": [],
+   "urls": [],
+   "tokens": []
+  }
+ },
+ {
+  "name": "fenced code block in body",
+  "text": "Deploy notes\n```\nenv=prod #x\n```\nafter #done",
+  "expect": {
+   "title": "Deploy notes",
+   "body_md": "```\nenv=prod #x\n```\nafter #done",
+   "labels": {},
+   "tags": [
+    "done"
+   ],
+   "mentions": [],
+   "urls": [],
+   "tokens": [
+    {
+     "kind": "tag",
+     "start": 39,
+     "end": 44,
+     "text": "#done",
+     "value": "done"
+    }
+   ]
+  }
+ },
+ {
+  "name": "unclosed tilde fence runs to the end",
+  "text": "Title\n~~~\na=b #c",
+  "expect": {
+   "title": "Title",
+   "body_md": "~~~\na=b #c",
+   "labels": {},
+   "tags": [],
+   "mentions": [],
+   "urls": [],
+   "tokens": []
+  }
+ },
+ {
+  "name": "fence with info string",
+  "text": "T\n```go\nx := a@b #c\n```\n#after",
+  "expect": {
+   "title": "T",
+   "body_md": "```go\nx := a@b #c\n```\n#after",
+   "labels": {},
+   "tags": [
+    "after"
+   ],
+   "mentions": [],
+   "urls": [],
+   "tokens": [
+    {
+     "kind": "tag",
+     "start": 24,
+     "end": 30,
+     "text": "#after",
+     "value": "after"
+    }
+   ]
+  }
+ },
+ {
+  "name": "emoji in title",
+  "text": "🎉 Party @mom #fun",
+  "expect": {
+   "title": "🎉 Party",
+   "body_md": "",
+   "labels": {},
+   "tags": [
+    "fun"
+   ],
+   "mentions": [
+    "mom"
+   ],
+   "urls": [],
+   "tokens": [
+    {
+     "kind": "mention",
+     "start": 9,
+     "end": 13,
+     "text": "@mom",
+     "value": "mom"
+    },
+    {
+     "kind": "tag",
+     "start": 14,
+     "end": 18,
+     "text": "#fun",
+     "value": "fun"
+    }
+   ]
+  }
+ },
+ {
+  "name": "non-ascii letters end a tag",
+  "text": "Visit #café today",
+  "expect": {
+   "title": "Visit #café today",
+   "body_md": "",
+   "labels": {},
+   "tags": [],
+   "mentions": [],
+   "urls": [],
+   "tokens": []
+  }
+ },
+ {
+  "name": "non-ascii label value",
+  "text": "Gift for=Žydrė #bday",
+  "expect": {
+   "title": "Gift",
+   "body_md": "",
+   "labels": {
+    "for": "Žydrė"
+   },
+   "tags": [
+    "bday"
+   ],
+   "mentions": [],
+   "urls": [],
+   "tokens": [
+    {
+     "kind": "label",
+     "start": 5,
+     "end": 14,
+     "text": "for=Žydrė",
+     "key": "for",
+     "value": "Žydrė"
+    },
+    {
+     "kind": "tag",
+     "start": 15,
+     "end": 20,
+     "text": "#bday",
+     "value": "bday"
+    }
+   ]
+  }
+ },
+ {
+  "name": "emoji label value counts two code units",
+  "text": "Mood mood=🙂",
+  "expect": {
+   "title": "Mood",
+   "body_md": "",
+   "labels": {
+    "mood": "🙂"
+   },
+   "tags": [],
+   "mentions": [],
+   "urls": [],
+   "tokens": [
+    {
+     "kind": "label",
+     "start": 5,
+     "end": 12,
+     "text": "mood=🙂",
+     "key": "mood",
+     "value": "🙂"
+    }
+   ]
+  }
+ },
+ {
+  "name": "cjk title",
+  "text": "買い物 #groceries",
+  "expect": {
+   "title": "買い物",
+   "body_md": "",
+   "labels": {},
+   "tags": [
+    "groceries"
+   ],
+   "mentions": [],
+   "urls": [],
+   "tokens": [
+    {
+     "kind": "tag",
+     "start": 4,
+     "end": 14,
+     "text": "#groceries",
+     "value": "groceries"
+    }
+   ]
+  }
+ },
+ {
+  "name": "trailing punctuation leaves with the token",
+  "text": "Ship it #release.",
+  "expect": {
+   "title": "Ship it",
+   "body_md": "",
+   "labels": {},
+   "tags": [
+    "release"
+   ],
+   "mentions": [],
+   "urls": [],
+   "tokens": [
+    {
+     "kind": "tag",
+     "start": 8,
+     "end": 16,
+     "text": "#release",
+     "value": "release"
+    }
+   ]
+  }
+ },
+ {
+  "name": "punctuation followed by text ends nothing",
+  "text": "Ver #v1.2",
+  "expect": {
+   "title": "Ver #v1.2",
+   "body_md": "",
+   "labels": {},
+   "tags": [],
+   "mentions": [],
+   "urls": [],
+   "tokens": []
+  }
+ },
+ {
+  "name": "markdown headings are not tags",
+  "text": "Notes\n# Heading\n## Sub",
+  "expect": {
+   "title": "Notes",
+   "body_md": "# Heading\n## Sub",
+   "labels": {},
+   "tags": [],
+   "mentions": [],
+   "urls": [],
+   "tokens": []
+  }
+ },
+ {
+  "name": "numeric tag",
+  "text": "Fix issue #123",
+  "expect": {
+   "title": "Fix issue",
+   "body_md": "",
+   "labels": {},
+   "tags": [
+    "123"
+   ],
+   "mentions": [],
+   "urls": [],
+   "tokens": [
+    {
+     "kind": "tag",
+     "start": 10,
+     "end": 14,
+     "text": "#123",
+     "value": "123"
+    }
+   ]
+  }
+ },
+ {
+  "name": "hash inside a word",
+  "text": "Learn C#sharp",
+  "expect": {
+   "title": "Learn C#sharp",
+   "body_md": "",
+   "labels": {},
+   "tags": [],
+   "mentions": [],
+   "urls": [],
+   "tokens": []
+  }
+ },
+ {
+  "name": "mention with dot and trailing period",
+  "text": "Thanks @john.doe.",
+  "expect": {
+   "title": "Thanks",
+   "body_md": "",
+   "labels": {},
+   "tags": [],
+   "mentions": [
+    "john.doe"
+   ],
+   "urls": [],
+   "tokens": [
+    {
+     "kind": "mention",
+     "start": 7,
+     "end": 16,
+     "text": "@john.doe",
+     "value": "john.doe"
+    }
+   ]
+  }
+ },
+ {
+  "name": "mention with trailing hyphen is not a mention",
+  "text": "Ask @bob- now",
+  "expect": {
+   "title": "Ask @bob- now",
+   "body_md": "",
+   "labels": {},
+   "tags": [],
+   "mentions": [],
+   "urls": [],
+   "tokens": []
+  }
+ },
+ {
+  "name": "comma after label value",
+  "text": "Pack size=large, color=red",
+  "expect": {
+   "title": "Pack",
+   "body_md": "",
+   "labels": {
+    "size": "large",
+    "color": "red"
+   },
+   "tags": [],
+   "mentions": [],
+   "urls": [],
+   "tokens": [
+    {
+     "kind": "label",
+     "start": 5,
+     "end": 15,
+     "text": "size=large",
+     "key": "size",
+     "value": "large"
+    },
+    {
+     "kind": "label",
+     "start": 17,
+     "end": 26,
+     "text": "color=red",
+     "key": "color",
+     "value": "red"
+    }
+   ]
+  }
+ },
+ {
+  "name": "unclosed quote is not a label",
+  "text": "Note key=\"open ended",
+  "expect": {
+   "title": "Note key=\"open ended",
+   "body_md": "",
+   "labels": {},
+   "tags": [],
+   "mentions": [],
+   "urls": [],
+   "tokens": []
+  }
+ },
+ {
+  "name": "quoted value must be followed by a boundary",
+  "text": "a key=\"v\"x",
+  "expect": {
+   "title": "a key=\"v\"x",
+   "body_md": "",
+   "labels": {},
+   "tags": [],
+   "mentions": [],
+   "urls": [],
+   "tokens": []
+  }
+ },
+ {
+  "name": "empty quoted value",
+  "text": "t key=\"\" end",
+  "expect": {
+   "title": "t key=\"\" end",
+   "body_md": "",
+   "labels": {},
+   "tags": [],
+   "mentions": [],
+   "urls": [],
+   "tokens": []
+  }
+ },
+ {
+  "name": "quoted value cannot span lines",
+  "text": "T k=\"a\nb\"",
+  "expect": {
+   "title": "T k=\"a",
+   "body_md": "b\"",
+   "labels": {},
+   "tags": [],
+   "mentions": [],
+   "urls": [],
+   "tokens": []
+  }
+ },
+ {
+  "name": "label in body is extracted but kept",
+  "text": "Fix sink\nurgency=high\nmore text",
+  "expect": {
+   "title": "Fix sink",
+   "body_md": "urgency=high\nmore text",
+   "labels": {
+    "urgency": "high"
+   },
+   "tags": [],
+   "mentions": [],
+   "urls": [],
+   "tokens": [
+    {
+     "kind": "label",
+     "start": 9,
+     "end": 21,
+     "text": "urgency=high",
+     "key": "urgency",
+     "value": "high"
+    }
+   ]
+  }
+ },
+ {
+  "name": "body trimming",
+  "text": "Title\n\n\n  Indented line\nlast  \n\n",
+  "expect": {
+   "title": "Title",
+   "body_md": "  Indented line\nlast",
+   "labels": {},
+   "tags": [],
+   "mentions": [],
+   "urls": [],
+   "tokens": []
+  }
+ },
+ {
+  "name": "crlf line endings",
+  "text": "Title #t\r\nBody line\r\n",
+  "expect": {
+   "title": "Title",
+   "body_md": "Body line",
+   "labels": {},
+   "tags": [
+    "t"
+   ],
+   "mentions": [],
+   "urls": [],
+   "tokens": [
+    {
+     "kind": "tag",
+     "start": 6,
+     "end": 8,
+     "text": "#t",
+     "value": "t"
+    }
+   ]
+  }
+ },
+ {
+  "name": "token in parentheses",
+  "text": "Fix (#urgent) now",
+  "expect": {
+   "title": "Fix now",
+   "body_md": "",
+   "labels": {},
+   "tags": [
+    "urgent"
+   ],
+   "mentions": [],
+   "urls": [],
+   "tokens": [
+    {
+     "kind": "tag",
+     "start": 5,
+     "end": 12,
+     "text": "#urgent",
+     "value": "urgent"
+    }
+   ]
+  }
+ },
+ {
+  "name": "mention in quotes",
+  "text": "He said \"@ana\" hi",
+  "expect": {
+   "title": "He said hi",
+   "body_md": "",
+   "labels": {},
+   "tags": [],
+   "mentions": [
+    "ana"
+   ],
+   "urls": [],
+   "tokens": [
+    {
+     "kind": "mention",
+     "start": 9,
+     "end": 13,
+     "text": "@ana",
+     "value": "ana"
+    }
+   ]
+  }
+ },
+ {
+  "name": "duplicates: tags once, last label wins",
+  "text": "x #a #A y=1 y=2",
+  "expect": {
+   "title": "x",
+   "body_md": "",
+   "labels": {
+    "y": "2"
+   },
+   "tags": [
+    "a"
+   ],
+   "mentions": [],
+   "urls": [],
+   "tokens": [
+    {
+     "kind": "tag",
+     "start": 2,
+     "end": 4,
+     "text": "#a",
+     "value": "a"
+    },
+    {
+     "kind": "tag",
+     "start": 5,
+     "end": 7,
+     "text": "#A",
+     "value": "a"
+    },
+    {
+     "kind": "label",
+     "start": 8,
+     "end": 11,
+     "text": "y=1",
+     "key": "y",
+     "value": "1"
+    },
+    {
+     "kind": "label",
+     "start": 12,
+     "end": 15,
+     "text": "y=2",
+     "key": "y",
+     "value": "2"
+    }
+   ]
+  }
+ },
+ {
+  "name": "only tokens leaves an empty title",
+  "text": "#idea",
+  "expect": {
+   "title": "",
+   "body_md": "",
+   "labels": {},
+   "tags": [
+    "idea"
+   ],
+   "mentions": [],
+   "urls": [],
+   "tokens": [
+    {
+     "kind": "tag",
+     "start": 0,
+     "end": 5,
+     "text": "#idea",
+     "value": "idea"
+    }
+   ]
+  }
+ },
+ {
+  "name": "non-breaking space is whitespace",
+  "text": "Buy #milk",
+  "expect": {
+   "title": "Buy",
+   "body_md": "",
+   "labels": {},
+   "tags": [
+    "milk"
+   ],
+   "mentions": [],
+   "urls": [],
+   "tokens": [
+    {
+     "kind": "tag",
+     "start": 4,
+     "end": 9,
+     "text": "#milk",
+     "value": "milk"
+    }
+   ]
+  }
+ },
+ {
+  "name": "tag of 48 characters",
+  "text": "t #aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "expect": {
+   "title": "t",
+   "body_md": "",
+   "labels": {},
+   "tags": [
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+   ],
+   "mentions": [],
+   "urls": [],
+   "tokens": [
+    {
+     "kind": "tag",
+     "start": 2,
+     "end": 51,
+     "text": "#aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+     "value": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    }
+   ]
+  }
+ },
+ {
+  "name": "tag of 49 characters is not a tag",
+  "text": "t #aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "expect": {
+   "title": "t #aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+   "body_md": "",
+   "labels": {},
+   "tags": [],
+   "mentions": [],
+   "urls": [],
+   "tokens": []
+  }
+ },
+ {
+  "name": "tag must start with a letter or digit",
+  "text": "t #-x #_y",
+  "expect": {
+   "title": "t #-x #_y",
+   "body_md": "",
+   "labels": {},
+   "tags": [],
+   "mentions": [],
+   "urls": [],
+   "tokens": []
+  }
+ },
+ {
+  "name": "tag followed by an apostrophe",
+  "text": "Use #tag's power",
+  "expect": {
+   "title": "Use #tag's power",
+   "body_md": "",
+   "labels": {},
+   "tags": [],
+   "mentions": [],
+   "urls": [],
+   "tokens": []
+  }
+ }
+]

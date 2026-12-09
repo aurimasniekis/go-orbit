@@ -1,0 +1,619 @@
+// Package views manages saved views: a filter expression, layout, grouping,
+// sort and display options. The four system views (inbox, today, upcoming,
+// anytime) are seeded rows that use the same filter engine; they cannot be
+// deleted and their slug is fixed.
+//
+// A custom view belongs to its creator and is visible to them and to the
+// users listed in shared_with; system views are visible to everyone. Only the
+// owner changes a custom view; any user with items.write may adjust a system
+// view's presentation.
+package views
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/aurimasniekis/go-orbit/internal/api"
+	"github.com/aurimasniekis/go-orbit/internal/changes"
+	"github.com/aurimasniekis/go-orbit/internal/domain"
+	"github.com/aurimasniekis/go-orbit/internal/events"
+	"github.com/aurimasniekis/go-orbit/internal/platform/ids"
+	"github.com/aurimasniekis/go-orbit/internal/query"
+	"github.com/aurimasniekis/go-orbit/internal/store"
+)
+
+// Layouts are the supported layouts.
+var Layouts = []string{"list", "board", "table", "gallery", "timeline", "aisle", "grid"}
+
+// SystemSlugs are reserved for the seeded views.
+var SystemSlugs = []string{"inbox", "today", "upcoming", "anytime"}
+
+// Events.
+var (
+	EvCreated = events.Register(events.Kind{Entity: "view", Action: "created", Version: 1, Trigger: "A view is created.", Example: ViewEvent{}})
+	EvUpdated = events.Register(events.Kind{Entity: "view", Action: "updated", Version: 1, Trigger: "A view is changed.", Example: ViewEvent{}})
+	EvDeleted = events.Register(events.Kind{Entity: "view", Action: "deleted", Version: 1, Trigger: "A custom view is deleted.", Example: ViewEvent{}})
+)
+
+// ViewEvent is the payload of view events.
+type ViewEvent struct {
+	ID       string `json:"id"`
+	Slug     string `json:"slug"`
+	Revision int64  `json:"revision,omitempty"`
+}
+
+// View is a saved view.
+type View struct {
+	ID            string         `json:"id"`
+	OwnerID       *string        `json:"owner_id" doc:"Creator; null for system views."`
+	Slug          string         `json:"slug"`
+	Name          string         `json:"name"`
+	Icon          string         `json:"icon"`
+	Description   string         `json:"description"`
+	Filter        string         `json:"filter" doc:"Filter expression (see the filter language)."`
+	Layout        string         `json:"layout" enum:"list,board,table,gallery,timeline,aisle,grid"`
+	GroupBy       string         `json:"group_by" doc:"\"\", status, source, due, or labels.<key>."`
+	Sort          string         `json:"sort" doc:"field:asc|desc; empty means created_at:desc."`
+	VisibleFields []string       `json:"visible_fields"`
+	Options       map[string]any `json:"options"`
+	System        bool           `json:"system"`
+	Position      int            `json:"position"`
+	SharedWith    []string       `json:"shared_with" doc:"User ids that can see this view."`
+	Personalized  bool           `json:"personalized" doc:"Built-in views: you saved your own layout, group_by, sort, visible_fields or options (reset with reset-view-preferences)."`
+	ItemCount     int            `json:"item_count" doc:"Items matching the filter that you can see."`
+	Revision      int64          `json:"revision"`
+	CreatedAt     time.Time      `json:"created_at"`
+	UpdatedAt     time.Time      `json:"updated_at"`
+}
+
+// ViewInput creates or replaces a view.
+type ViewInput struct {
+	Slug          string         `json:"slug,omitempty" maxLength:"64" doc:"URL name; derived from the name when omitted. Cannot change on system views."`
+	Name          string         `json:"name" minLength:"1" maxLength:"80"`
+	Icon          string         `json:"icon,omitempty" maxLength:"64" doc:"Lucide icon name."`
+	Description   string         `json:"description,omitempty" maxLength:"500"`
+	Filter        string         `json:"filter,omitempty" maxLength:"2000" doc:"Filter expression; validated on write."`
+	Layout        string         `json:"layout,omitempty" enum:"list,board,table,gallery,timeline,aisle,grid," doc:"Defaults to list."`
+	GroupBy       string         `json:"group_by,omitempty" maxLength:"64"`
+	Sort          string         `json:"sort,omitempty" maxLength:"64"`
+	VisibleFields []string       `json:"visible_fields,omitempty" maxItems:"30"`
+	Options       map[string]any `json:"options,omitempty"`
+	Position      *int           `json:"position,omitempty" minimum:"0"`
+	SharedWith    []string       `json:"shared_with,omitempty" maxItems:"50"`
+}
+
+// Service manages views.
+type Service struct{ domain.Deps }
+
+// New creates the service.
+func New(d domain.Deps) *Service { return &Service{Deps: d} }
+
+// cols read a view as the caller sees it: the caller's preferences (p, see
+// from) override the presentation of built-in views and the position of
+// views shared with them; a built-in view's revision includes the caller's
+// preference revision, so its ETag changes with either.
+const cols = `v.id, v.owner_id, v.slug, v.name, v.icon, v.description, v.filter, coalesce(p.layout, v.layout), coalesce(p.group_by, v.group_by),
+	coalesce(p.sort, v.sort), coalesce(p.visible_fields, v.visible_fields), coalesce(p.options, v.options), v.system, coalesce(p.position, v.position),
+	v.shared_with, v.created_at, max(v.updated_at, coalesce(p.updated_at, 0)),
+	v.revision + CASE WHEN v.system THEN coalesce(p.revision, 0) ELSE 0 END,
+	coalesce(p.layout IS NOT NULL OR p.group_by IS NOT NULL OR p.sort IS NOT NULL OR p.visible_fields IS NOT NULL OR p.options IS NOT NULL, 0)`
+
+// from is the FROM clause for cols; its one parameter is the caller's user id.
+const from = `views v LEFT JOIN view_prefs p ON p.view_id = v.id AND p.user_id = ?`
+
+func scan(sc store.Scanner) (View, error) {
+	var v View
+	var owner sql.NullString
+	var fields, opts, shared string
+	var created, updated int64
+	err := sc.Scan(&v.ID, &owner, &v.Slug, &v.Name, &v.Icon, &v.Description, &v.Filter, &v.Layout, &v.GroupBy, &v.Sort, &fields, &opts,
+		&v.System, &v.Position, &shared, &created, &updated, &v.Revision, &v.Personalized)
+	if owner.Valid {
+		v.OwnerID = &owner.String
+	}
+	v.VisibleFields, v.Options, v.SharedWith = []string{}, map[string]any{}, []string{}
+	_ = json.Unmarshal([]byte(fields), &v.VisibleFields)
+	_ = json.Unmarshal([]byte(opts), &v.Options)
+	_ = json.Unmarshal([]byte(shared), &v.SharedWith)
+	v.CreatedAt, v.UpdatedAt = domain.FromMS(created), domain.FromMS(updated)
+	return v, err
+}
+
+// visible returns the predicate for views the caller can see.
+func visible(ctx context.Context) (string, []any) {
+	uid, all := domain.Viewer(ctx)
+	if all {
+		return "1", nil
+	}
+	return "(v.owner_id IS NULL OR v.owner_id = ? OR EXISTS (SELECT 1 FROM json_each(v.shared_with) WHERE value = ?))", []any{uid, uid}
+}
+
+// Env returns the filter environment for the caller.
+func (s *Service) Env(ctx context.Context) query.Env {
+	uid, _ := domain.Viewer(ctx)
+	return query.Env{Now: s.Clock.Now(), Loc: s.Loc, UserID: uid}
+}
+
+// List returns visible views: system views first (in their fixed order),
+// then custom views by the caller's position and name.
+func (s *Service) List(ctx context.Context) ([]View, error) {
+	vis, args := visible(ctx)
+	uid, _ := domain.Viewer(ctx)
+	list, err := store.Query(ctx, s.DB.R, scan, `SELECT `+cols+` FROM `+from+` WHERE `+vis+`
+		ORDER BY v.system DESC, CASE WHEN v.system THEN v.position ELSE coalesce(p.position, v.position) END, v.name COLLATE NOCASE, v.id`,
+		append([]any{uid}, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	for i := range list {
+		if list[i].ItemCount, err = s.count(ctx, list[i].Filter); err != nil {
+			return nil, err
+		}
+	}
+	return list, nil
+}
+
+func (s *Service) count(ctx context.Context, filter string) (int, error) {
+	w, err := query.Compile(filter, s.Env(ctx))
+	if err != nil {
+		return 0, nil //nolint:nilerr // a stored filter that no longer compiles counts nothing; it was valid when saved
+	}
+	vis, args := domain.VisibleItems(ctx, "i")
+	var n int
+	err = s.DB.R.QueryRowContext(ctx, `SELECT count(*) FROM items i WHERE `+vis+` AND (`+w.SQL+`)`, append(args, w.Args...)...).Scan(&n)
+	return n, err
+}
+
+func (s *Service) get(ctx context.Context, q store.Execer, idOrSlug string) (*View, error) {
+	vis, args := visible(ctx)
+	uid, _ := domain.Viewer(ctx)
+	var v View
+	var err error
+	if strings.HasPrefix(idOrSlug, ids.View+"_") {
+		v, err = scan(q.QueryRowContext(ctx, `SELECT `+cols+` FROM `+from+` WHERE v.id = ? AND `+vis, append([]any{uid, idOrSlug}, args...)...))
+	} else {
+		// The caller's own view wins over a system view, which wins over a shared one.
+		v, err = scan(q.QueryRowContext(ctx, `SELECT `+cols+` FROM `+from+` WHERE v.slug = ? AND `+vis+`
+			ORDER BY coalesce(v.owner_id = ?, 0) DESC, v.system DESC, v.created_at LIMIT 1`, append(append([]any{uid, idOrSlug}, args...), uid)...))
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, domain.NotFound("view")
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &v, nil
+}
+
+// Get returns a view by id or slug, with its item count.
+func (s *Service) Get(ctx context.Context, idOrSlug string) (*View, error) {
+	v, err := s.get(ctx, s.DB.R, idOrSlug)
+	if err != nil {
+		return nil, err
+	}
+	v.ItemCount, err = s.count(ctx, v.Filter)
+	return v, err
+}
+
+var (
+	slugRE  = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
+	iconRE  = regexp.MustCompile(`^[a-z0-9-]{0,64}$`)
+	fieldRE = regexp.MustCompile(`^[a-z_]{1,32}(\.[a-z][a-z0-9_]{0,31})?$`)
+)
+
+// Slugify derives a slug from a name.
+func Slugify(name string) string {
+	var b strings.Builder
+	dash := false
+	for _, r := range strings.ToLower(name) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') {
+			b.WriteRune(r)
+			dash = false
+		} else if !dash && b.Len() > 0 {
+			b.WriteByte('-')
+			dash = true
+		}
+	}
+	out := strings.Trim(b.String(), "-")
+	if len(out) > 64 {
+		out = strings.Trim(out[:64], "-")
+	}
+	if out == "" {
+		out = "view"
+	}
+	return out
+}
+
+// FilterError reports an invalid filter with its position (UTF-16 units).
+func FilterError(err error) error {
+	var qe *query.Error
+	if errors.As(err, &qe) {
+		return api.Errorf(http.StatusUnprocessableEntity, "invalid_filter", "filter: "+qe.Message).WithDetails(map[string]any{
+			"fields": []api.FieldError{api.Field("filter", qe.Message)}, "position": qe.Position})
+	}
+	return err
+}
+
+// ValidateGroupBy checks a group_by value.
+func ValidateGroupBy(g string) bool {
+	switch g {
+	case "", "status", "source", "due":
+		return true
+	}
+	key, ok := strings.CutPrefix(g, "labels.")
+	return ok && query.LabelKeyRE.MatchString(key)
+}
+
+func (s *Service) validate(ctx context.Context, q store.Execer, in *ViewInput, system bool) error {
+	if err := query.Validate(in.Filter); err != nil {
+		return FilterError(err)
+	}
+	var v domain.Validator
+	in.Name = strings.TrimSpace(in.Name)
+	if in.Name == "" || len([]rune(in.Name)) > 80 {
+		v.Add("name", "must be 1-80 characters")
+	}
+	if in.Slug == "" {
+		in.Slug = Slugify(in.Name)
+	}
+	if !slugRE.MatchString(in.Slug) {
+		v.Add("slug", "must be lowercase letters, digits and -, up to 64 characters")
+	}
+	if !system && slices.Contains(SystemSlugs, in.Slug) {
+		v.Add("slug", "%q is reserved for a built-in view", in.Slug)
+	}
+	if !iconRE.MatchString(in.Icon) {
+		v.Add("icon", "must be a lucide icon name (lowercase letters, digits and -)")
+	}
+	if len([]rune(in.Description)) > 500 {
+		v.Add("description", "must be at most 500 characters")
+	}
+	if in.Layout == "" {
+		in.Layout = "list"
+	}
+	if !slices.Contains(Layouts, in.Layout) {
+		v.Add("layout", "must be one of %s", strings.Join(Layouts, ", "))
+	}
+	if !ValidateGroupBy(in.GroupBy) {
+		v.Add("group_by", "must be empty, status, source, due or labels.<key>")
+	}
+	if in.Sort != "" {
+		if srt, err := query.ParseSort(in.Sort); err != nil || srt.Field == "distance" || srt.Field == "relevance" {
+			v.Add("sort", "must be field:asc|desc with field created_at, updated_at, due_at, start_at, title, sort_key or labels.<key>")
+		} else {
+			in.Sort = srt.String()
+		}
+	}
+	if in.VisibleFields == nil {
+		in.VisibleFields = []string{}
+	}
+	for _, f := range in.VisibleFields {
+		if !fieldRE.MatchString(f) {
+			v.Add("visible_fields", "%q is not a field name", f)
+		}
+	}
+	if in.Options == nil {
+		in.Options = map[string]any{}
+	}
+	if b, _ := json.Marshal(in.Options); len(b) > 8<<10 {
+		v.Add("options", "must be at most 8 KiB of JSON")
+	}
+	if in.SharedWith == nil {
+		in.SharedWith = []string{}
+	}
+	if system && len(in.SharedWith) > 0 {
+		v.Add("shared_with", "built-in views are visible to everyone already")
+	}
+	for _, uid := range in.SharedWith {
+		var n int
+		if err := q.QueryRowContext(ctx, `SELECT count(*) FROM users WHERE id = ?`, uid).Scan(&n); err != nil {
+			return err
+		}
+		if n == 0 {
+			v.Add("shared_with", "unknown user %q", uid)
+		}
+	}
+	return v.Err()
+}
+
+func record(ctx context.Context, tx *sql.Tx, now time.Time, ev *events.Recorder, kind events.Kind, action string, v *View, rev int64) error {
+	owner := ""
+	if v.OwnerID != nil {
+		owner = *v.OwnerID
+	}
+	c := changes.Change{Kind: changes.KindView, ID: v.ID, Action: action, OwnerID: owner, Household: len(v.SharedWith) > 0}
+	if err := changes.Record(ctx, tx, now, c); err != nil {
+		return err
+	}
+	return ev.Append(ctx, tx, now, kind, v.ID, ViewEvent{ID: v.ID, Slug: v.Slug, Revision: rev})
+}
+
+func marshal(in ViewInput) (fields, opts, shared string) {
+	a, _ := json.Marshal(in.VisibleFields)
+	b, _ := json.Marshal(in.Options)
+	c, _ := json.Marshal(in.SharedWith)
+	return string(a), string(b), string(c)
+}
+
+// Create adds a custom view owned by the caller.
+func (s *Service) Create(ctx context.Context, in ViewInput) (*View, error) {
+	uid, all := domain.Viewer(ctx)
+	if all {
+		return nil, domain.Invalid("owner", "views are created by a user")
+	}
+	var id string
+	err := s.Tx(ctx, func(tx *sql.Tx, now time.Time) error {
+		if err := s.validate(ctx, tx, &in, false); err != nil {
+			return err
+		}
+		id = ids.NewAt(ids.View, now)
+		pos := 0
+		if in.Position != nil {
+			pos = *in.Position
+		} else if err := tx.QueryRowContext(ctx, `SELECT coalesce(max(position) + 1, 0) FROM views WHERE owner_id = ?`, uid).Scan(&pos); err != nil {
+			return err
+		}
+		fields, opts, shared := marshal(in)
+		if _, err := tx.ExecContext(ctx, `INSERT INTO views(id, owner_id, slug, name, icon, description, filter, layout, group_by, sort, visible_fields,
+			options, position, shared_with, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			id, uid, in.Slug, in.Name, in.Icon, in.Description, in.Filter, in.Layout, in.GroupBy, in.Sort, fields, opts, pos, shared,
+			domain.MS(now), domain.MS(now)); err != nil {
+			if domain.IsUnique(err) {
+				return domain.Invalid("slug", "you already have a view called %q", in.Slug)
+			}
+			return err
+		}
+		if err := domain.Audit(ctx, tx, now, "view.create", "view", id, map[string]any{"slug": in.Slug}); err != nil {
+			return err
+		}
+		return record(ctx, tx, now, s.Events, EvCreated, changes.Created, &View{ID: id, OwnerID: &uid, Slug: in.Slug, SharedWith: in.SharedWith}, 1)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.Get(ctx, id)
+}
+
+func (s *Service) editable(ctx context.Context, v *View) error {
+	uid, all := domain.Viewer(ctx)
+	if all || v.System || (v.OwnerID != nil && *v.OwnerID == uid) {
+		return nil
+	}
+	return domain.ConflictError{Message: "only the owner can change a shared view"}
+}
+
+// Update replaces a view's editable fields. System views keep their slug.
+func (s *Service) Update(ctx context.Context, idOrSlug string, rev int64, in ViewInput) (*View, error) {
+	var id string
+	err := s.Tx(ctx, func(tx *sql.Tx, now time.Time) error {
+		cur, err := s.get(ctx, tx, idOrSlug)
+		if err != nil {
+			return err
+		}
+		if err := s.editable(ctx, cur); err != nil {
+			return err
+		}
+		if err := domain.CheckRevision(rev, cur.Revision); err != nil {
+			return err
+		}
+		if cur.System {
+			if in.Slug != "" && in.Slug != cur.Slug {
+				return domain.Invalid("slug", "the slug of a built-in view cannot change")
+			}
+			in.Slug = cur.Slug
+		}
+		if err := s.validate(ctx, tx, &in, cur.System); err != nil {
+			return err
+		}
+		if uid, all := domain.Viewer(ctx); cur.System && !all {
+			id = cur.ID
+			return s.updateSystemForUser(ctx, tx, now, uid, cur, in)
+		}
+		pos := cur.Position
+		if in.Position != nil {
+			pos = *in.Position
+		}
+		id = cur.ID
+		fields, opts, shared := marshal(in)
+		if _, err := tx.ExecContext(ctx, `UPDATE views SET slug = ?, name = ?, icon = ?, description = ?, filter = ?, layout = ?, group_by = ?, sort = ?,
+			visible_fields = ?, options = ?, position = ?, shared_with = ?, updated_at = ?, revision = revision + 1 WHERE id = ?`,
+			in.Slug, in.Name, in.Icon, in.Description, in.Filter, in.Layout, in.GroupBy, in.Sort, fields, opts, pos, shared, domain.MS(now), id); err != nil {
+			if domain.IsUnique(err) {
+				return domain.Invalid("slug", "you already have a view called %q", in.Slug)
+			}
+			return err
+		}
+		if err := domain.Audit(ctx, tx, now, "view.update", "view", id, map[string]any{"slug": in.Slug}); err != nil {
+			return err
+		}
+		next := *cur
+		next.Slug = in.Slug
+		if len(cur.SharedWith) > 0 || len(in.SharedWith) > 0 {
+			// Tell users who lose access too.
+			next.SharedWith = []string{"*"}
+		}
+		return record(ctx, tx, now, s.Events, EvUpdated, changes.Updated, &next, cur.Revision+1)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.Get(ctx, id)
+}
+
+// updateSystemForUser applies a user's change to a built-in view: the
+// presentation (layout, group_by, sort, visible_fields, options) is saved as
+// the user's preference; name, icon, description, filter and position are
+// shared and change for everyone, only when they differ.
+func (s *Service) updateSystemForUser(ctx context.Context, tx *sql.Tx, now time.Time, uid string, cur *View, in ViewInput) error {
+	pos := cur.Position
+	if in.Position != nil {
+		pos = *in.Position
+	}
+	if in.Name != cur.Name || in.Icon != cur.Icon || in.Description != cur.Description || in.Filter != cur.Filter || pos != cur.Position {
+		if _, err := tx.ExecContext(ctx, `UPDATE views SET name = ?, icon = ?, description = ?, filter = ?, position = ?, updated_at = ?,
+			revision = revision + 1 WHERE id = ?`, in.Name, in.Icon, in.Description, in.Filter, pos, domain.MS(now), cur.ID); err != nil {
+			return err
+		}
+		if err := domain.Audit(ctx, tx, now, "view.update", "view", cur.ID, map[string]any{"slug": cur.Slug}); err != nil {
+			return err
+		}
+		if err := record(ctx, tx, now, s.Events, EvUpdated, changes.Updated, cur, cur.Revision+1); err != nil {
+			return err
+		}
+	}
+	fields, opts, _ := marshal(in)
+	curFields, _ := json.Marshal(cur.VisibleFields)
+	curOpts, _ := json.Marshal(cur.Options)
+	if in.Layout == cur.Layout && in.GroupBy == cur.GroupBy && in.Sort == cur.Sort && fields == string(curFields) && opts == string(curOpts) {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO view_prefs(view_id, user_id, layout, group_by, sort, visible_fields, options, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(view_id, user_id) DO UPDATE SET layout = excluded.layout, group_by = excluded.group_by,
+		sort = excluded.sort, visible_fields = excluded.visible_fields, options = excluded.options, updated_at = excluded.updated_at,
+		revision = view_prefs.revision + 1`, cur.ID, uid, in.Layout, in.GroupBy, in.Sort, fields, opts, domain.MS(now), domain.MS(now)); err != nil {
+		return err
+	}
+	if err := domain.Audit(ctx, tx, now, "view.prefs.update", "view", cur.ID, map[string]any{"slug": cur.Slug, "layout": in.Layout}); err != nil {
+		return err
+	}
+	return changes.Record(ctx, tx, now, changes.Change{Kind: changes.KindView, ID: cur.ID, Action: changes.Updated, OwnerID: uid})
+}
+
+// ResetPreferences drops the caller's own layout, grouping, sort, fields and
+// options of a built-in view (back to the shared ones). Their position for
+// shared views is kept.
+func (s *Service) ResetPreferences(ctx context.Context, idOrSlug string) (*View, error) {
+	uid, all := domain.Viewer(ctx)
+	if all {
+		return nil, domain.Invalid("user", "view preferences belong to a user")
+	}
+	var id string
+	err := s.Tx(ctx, func(tx *sql.Tx, now time.Time) error {
+		cur, err := s.get(ctx, tx, idOrSlug)
+		if err != nil {
+			return err
+		}
+		id = cur.ID
+		if !cur.Personalized {
+			return nil
+		}
+		// The row stays (with a higher revision) so the view's ETag never
+		// goes back to an earlier value.
+		if _, err := tx.ExecContext(ctx, `UPDATE view_prefs SET layout = NULL, group_by = NULL, sort = NULL, visible_fields = NULL, options = NULL,
+			updated_at = ?, revision = revision + 1 WHERE view_id = ? AND user_id = ?`, domain.MS(now), cur.ID, uid); err != nil {
+			return err
+		}
+		if err := domain.Audit(ctx, tx, now, "view.prefs.reset", "view", cur.ID, map[string]any{"slug": cur.Slug}); err != nil {
+			return err
+		}
+		return changes.Record(ctx, tx, now, changes.Change{Kind: changes.KindView, ID: cur.ID, Action: changes.Updated, OwnerID: uid})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.Get(ctx, id)
+}
+
+// MaxOrder bounds the views one reorder lists.
+const MaxOrder = 200
+
+// Order places custom views in the given order (positions 1..n). Views the
+// caller owns get the new position for everyone who sees them; views shared
+// with the caller get it as the caller's own preference. Built-in views keep
+// their fixed place first; unlisted views keep their positions.
+func (s *Service) Order(ctx context.Context, list []string) ([]View, error) {
+	uid, all := domain.Viewer(ctx)
+	if all {
+		return nil, domain.Invalid("user", "view order belongs to a user")
+	}
+	if len(list) == 0 || len(list) > MaxOrder {
+		return nil, domain.Invalid("ids", "list 1-%d view ids", MaxOrder)
+	}
+	err := s.Tx(ctx, func(tx *sql.Tx, now time.Time) error {
+		seen := map[string]bool{}
+		var moved []string
+		for i, ref := range list {
+			field := "ids[" + strconv.Itoa(i) + "]"
+			v, err := s.get(ctx, tx, ref)
+			var nf domain.NotFoundError
+			if errors.As(err, &nf) {
+				return domain.Invalid(field, "no view %q", ref)
+			}
+			if err != nil {
+				return err
+			}
+			if v.System {
+				return domain.Invalid(field, "built-in views keep their place; list custom views only")
+			}
+			if seen[v.ID] {
+				return domain.Invalid(field, "listed twice")
+			}
+			seen[v.ID] = true
+			pos := i + 1
+			if v.Position == pos {
+				continue
+			}
+			moved = append(moved, v.ID)
+			if v.OwnerID != nil && *v.OwnerID == uid {
+				if _, err := tx.ExecContext(ctx, `UPDATE views SET position = ?, updated_at = ?, revision = revision + 1 WHERE id = ?`,
+					pos, domain.MS(now), v.ID); err != nil {
+					return err
+				}
+				if err := record(ctx, tx, now, s.Events, EvUpdated, changes.Updated, v, v.Revision+1); err != nil {
+					return err
+				}
+				continue
+			}
+			if _, err := tx.ExecContext(ctx, `INSERT INTO view_prefs(view_id, user_id, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?)
+				ON CONFLICT(view_id, user_id) DO UPDATE SET position = excluded.position, updated_at = excluded.updated_at,
+				revision = view_prefs.revision + 1`, v.ID, uid, pos, domain.MS(now), domain.MS(now)); err != nil {
+				return err
+			}
+			if err := changes.Record(ctx, tx, now, changes.Change{Kind: changes.KindView, ID: v.ID, Action: changes.Updated, OwnerID: uid}); err != nil {
+				return err
+			}
+		}
+		if len(moved) == 0 {
+			return nil
+		}
+		return domain.Audit(ctx, tx, now, "view.reorder", "view", moved[0], map[string]any{"moved": moved})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.List(ctx)
+}
+
+// Delete removes a custom view. System views cannot be deleted.
+func (s *Service) Delete(ctx context.Context, idOrSlug string, rev int64) error {
+	return s.Tx(ctx, func(tx *sql.Tx, now time.Time) error {
+		cur, err := s.get(ctx, tx, idOrSlug)
+		if err != nil {
+			return err
+		}
+		if cur.System {
+			return domain.Conflict("built-in views cannot be deleted; change their layout or options instead")
+		}
+		if err := s.editable(ctx, cur); err != nil {
+			return err
+		}
+		if err := domain.CheckRevision(rev, cur.Revision); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM views WHERE id = ?`, cur.ID); err != nil {
+			return err
+		}
+		if err := domain.Audit(ctx, tx, now, "view.delete", "view", cur.ID, map[string]any{"slug": cur.Slug}); err != nil {
+			return err
+		}
+		return record(ctx, tx, now, s.Events, EvDeleted, changes.Deleted, cur, 0)
+	})
+}
