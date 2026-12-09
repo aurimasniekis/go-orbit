@@ -9,6 +9,7 @@ import { ActivityCard } from './ActivityCard'
 import { AgentInbox } from './AgentInbox'
 import { AssistantsCard } from './AssistantsCard'
 import { ConnectCard } from './ConnectCard'
+import { OAuthCard } from './OAuthCard'
 import { CreateAssistantDialog, type IssuedToken } from './CreateAssistantDialog'
 import { ToolsCard } from './ToolsCard'
 
@@ -27,6 +28,7 @@ export function McpPage() {
         <PageHeader title="MCP" icon={Box} back={{ to: '/more', label: 'More' }} description="Connect an AI assistant over the Model Context Protocol and see what it has been doing." />
         <div className="flex flex-col gap-8 pb-10">
           <ConnectCard origin={window.location.origin} issued={issued} canCreate={canTokens} onCreate={() => setCreating(true)} onClear={() => setIssued(undefined)} />
+          <OAuthCard origin={window.location.origin} canManage={canTokens} />
           {can(s, 'items.read') && <AgentInbox onOpen={inspector.open} />}
           <div className="grid items-start gap-8 lg:grid-cols-2">
             <AssistantsCard canManage={canTokens} onCreate={() => setCreating(true)} />

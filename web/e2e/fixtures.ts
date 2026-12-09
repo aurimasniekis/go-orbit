@@ -13,11 +13,13 @@ let current: { key: string; server: OrbitServer } | undefined
  * baseURL, freezes the browser clock when the server's is frozen, and fails on
  * any console error so broken pages cannot pass silently.
  */
-export const test = base.extend<{ consoleErrors: string[]; allowedConsoleErrors: RegExp[]; demoSeed: DemoSeed }, { orbitServers: void }>({
+export const test = base.extend<{ consoleErrors: string[]; allowedConsoleErrors: RegExp[]; demoSeed: DemoSeed; demoOAuth: boolean }, { orbitServers: void }>({
   /** Console errors matching one of these do not fail the test (4xx responses never do). */
   allowedConsoleErrors: [[], { option: true }],
   /** The server's starting data (set per spec file with test.use; specs seed their own by default). */
   demoSeed: ['none', { option: true }],
+  /** Start the server with OAuth for MCP apps on (per spec file with test.use). */
+  demoOAuth: [false, { option: true }],
   orbitServers: [
     async ({}, use) => {
       await use()
@@ -26,12 +28,12 @@ export const test = base.extend<{ consoleErrors: string[]; allowedConsoleErrors:
     },
     { scope: 'worker', auto: true },
   ],
-  baseURL: async ({ demoSeed }, use, testInfo) => {
+  baseURL: async ({ demoSeed, demoOAuth }, use, testInfo) => {
     const key = `${testInfo.project.name}-${path.basename(testInfo.file).replace(/\.spec\.ts$/, '')}`
     if (current?.key !== key) {
       await current?.server.stop()
       current = undefined
-      current = { key, server: await startServer(key, demoSeed) }
+      current = { key, server: await startServer(key, demoSeed, demoOAuth) }
     }
     await use(current.server.url)
   },

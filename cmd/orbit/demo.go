@@ -37,6 +37,7 @@ func cmdDemo(args []string, _, stderr io.Writer) error {
 	listen := fs.String("listen", "127.0.0.1:8080", "listen address")
 	dataDir := fs.String("data-dir", ".data-demo", "data directory (created if missing)")
 	clockAt := fs.String("clock", "", "freeze the clock at this RFC 3339 time (deterministic screenshots and tests)")
+	oauth := fs.Bool("oauth", false, "let apps connect with OAuth (mcp.oauth.enabled, with dynamic registration)")
 	seed := fs.String("seed", "auto", "sample data: rich (items, views, pictures, a bot and Pulse rules, dated relative to the clock), "+
 		"none (only the demo user), or auto: rich unless --clock is set")
 	if err := fs.Parse(args); err != nil {
@@ -61,6 +62,9 @@ func cmdDemo(args []string, _, stderr io.Writer) error {
 	cfg.HTTP.ManagementListen = ""
 	cfg.HTTP.PublicURL = "http://" + *listen
 	cfg.Auth.CookieSecure = false
+	if *oauth {
+		cfg.MCP.OAuth.Enabled, cfg.MCP.OAuth.DynamicRegistration = true, true
+	}
 	cfg.Database.Path = filepath.Join(*dataDir, "orbit.db")
 	cfg.Storage.Path = filepath.Join(*dataDir, "blobs")
 	cfg.Log.Format = "text"

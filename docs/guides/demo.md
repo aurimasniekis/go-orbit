@@ -22,6 +22,7 @@ command for real data.
 | `--listen` | `127.0.0.1:8080` | Address to serve on. |
 | `--data-dir` | `.data-demo` | Database, attachment files and generated key; created if missing. |
 | `--clock` | (real clock) | Freeze the clock at an RFC 3339 time, for deterministic screenshots and tests. |
+| `--oauth` | off | Let apps connect with OAuth (`mcp.oauth.enabled` with dynamic registration), to try the connected-apps screens. The public URL is the loopback listen address, which OAuth accepts over plain http. |
 | `--seed` | `auto` | `rich` seeds the sample data, `none` only the demo user, `auto` is `rich` unless `--clock` is set (the end-to-end tests run with a frozen clock and create their own data). |
 
 ## The sample data

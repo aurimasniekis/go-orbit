@@ -74,7 +74,7 @@ function tail(file: string): string {
 }
 
 /** startServer starts `orbit demo` on a free port with a fresh data directory named after `name`. */
-export async function startServer(name: string, seed: DemoSeed = 'none'): Promise<OrbitServer> {
+export async function startServer(name: string, seed: DemoSeed = 'none', oauth = false): Promise<OrbitServer> {
   const dataDir = path.join(DATA_ROOT, name)
   rmSync(dataDir, { recursive: true, force: true })
   mkdirSync(dataDir, { recursive: true })
@@ -86,6 +86,7 @@ export async function startServer(name: string, seed: DemoSeed = 'none'): Promis
     const url = `http://127.0.0.1:${port}`
     const args = ['demo', '--listen', `127.0.0.1:${port}`, '--data-dir', dataDir, '--seed', seed]
     if (CLOCK) args.push('--clock', CLOCK)
+    if (oauth) args.push('--oauth')
     const fd = openSync(logFile, 'a')
     const child = spawn(BIN, args, { stdio: ['ignore', fd, fd] })
     closeSync(fd)
