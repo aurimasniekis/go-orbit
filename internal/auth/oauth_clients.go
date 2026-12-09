@@ -158,6 +158,11 @@ func (s *Service) CreateOAuthClient(ctx context.Context, in OAuthClientInput) (*
 		ip = in.RegisteredIP
 	}
 	err := s.tx(ctx, func(tx *sql.Tx) error {
+		if in.Kind == OAuthKindDCR {
+			if err := checkUnusedClientCap(ctx, tx); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO oauth_clients (id, client_id, kind, client_name, client_uri, redirect_uris, grant_types,
 			auth_method, client_secret_hash, created_by, metadata, fetched_at, cache_until, registered_ip, created_at, updated_at)
 			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
