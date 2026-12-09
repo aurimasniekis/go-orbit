@@ -23,6 +23,8 @@ RUN corepack enable && corepack prepare pnpm@11.23.0 --activate
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml web/.npmrc ./
 RUN pnpm install --frozen-lockfile
 COPY web/ ./
+# Test files type-checked by the build import the shared capture-grammar vectors.
+COPY testdata/parse-vectors.json /src/testdata/parse-vectors.json
 RUN mkdir -p /src/internal/webui/dist && pnpm run build
 
 # ---- Binary ----
