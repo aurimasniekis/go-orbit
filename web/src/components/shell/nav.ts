@@ -1,5 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
-import { AppWindow, Bell, Box, CalendarDays, KeyRound, Plug, Settings, ShieldCheck, Tags, UserRound, Users, Webhook, Zap } from 'lucide-react'
+import { AppWindow, Bell, Box, CalendarDays, KeyRound, Plug, Settings, ShieldCheck, Tags, Trash2, UserRound, Users, Webhook, Zap } from 'lucide-react'
 import type { Permission, SessionInfo } from '@/lib/session'
 import { can } from '@/lib/session'
 
@@ -45,6 +45,7 @@ export const systemNav: NavSection = {
   items: [
     { id: 'mcp', to: '/mcp', label: 'MCP', icon: Box, keywords: ['assistant', 'claude', 'agent', 'model context protocol'], description: 'Connect your AI assistant' },
     { id: 'people', to: '/people', label: 'People & bots', icon: Users, keywords: ['mentions', 'personas', 'household'], description: 'Who and what you can mention' },
+    { id: 'trash', to: '/trash', label: 'Trash', icon: Trash2, perm: 'items.read', keywords: ['deleted', 'restore', 'bin', 'recycle'], description: 'Restore deleted items' },
     { id: 'settings', to: '/settings', label: 'Settings', icon: Settings, keywords: ['preferences'], shortcut: 'g s', description: 'Account, security and access' },
   ],
 }

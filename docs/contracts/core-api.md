@@ -81,9 +81,9 @@ Deleting an item moves it to its owner's trash; nothing is lost until the purge.
 - It is absent from every read path except get-item and the trash operations: list-items (filters, `q`, views,
   `near`), view and label counts, tags and mentions, reminders (they do not fire), notifications (pending ones are
   never sent), calendar events (the event is removed), webhook deliveries (`item_title` is `null`, redelivery is
-  409), MCP tools and resources. People it was shared with (household, mentions) get 404, and so do its
+  409, and a pending delivery is marked dead when the worker claims it), MCP tools and resources. People it was shared with (household, mentions) get 404, and so do its
   attachments and reminders. `internal/acceptance/trash_leak_test.go` checks every operation.
-- get-item returns it to its owner with `trashed_at`, `trashed_by` and `purge_at`. Every change to it, by its owner,
+- get-item returns it to its owner and to whoever deleted it, with `trashed_at`, `trashed_by` and `purge_at`. Every change to it, by its owner,
   is `409 item_trashed`.
 - The change feed reports it `deleted` when trashed and `created` when restored.
 
@@ -94,13 +94,14 @@ with an item.
 
 | Operation | Method and path | Notes |
 |---|---|---|
-| list-trash | `GET /trash` | the caller's trashed items, most recently trashed first; `cursor`, `limit` |
+| list-trash | `GET /trash` | the trashed items the caller owns or deleted, most recently trashed first; `cursor`, `limit`; the page also carries `total` (the whole trash) and `owned` (what empty-trash deletes) |
 | restore-item | `POST /items/{id}/restore` | puts the item back as it was; reminders whose time passed meanwhile become `fired` without a notification; the calendar event comes back if its account still exists. `409 item_not_trashed` for a live item. Audits `item.restore`, emits `item.restored`. If-Match optional. |
 | delete-forever | `DELETE /trash/{id}` | deletes a trashed item for good; `409 item_not_trashed` for a live item. Audits `item.delete`, emits `item.deleted`. If-Match optional. |
 | empty-trash | `DELETE /trash` | deletes every item the caller has in the trash for good → `{ "deleted": n }`. Audits `item.delete` per item and `trash.empty`. |
 
-Only the owner sees, restores or deletes a trashed item (a household member who deleted it gets 404). delete-item
-audits `item.trash` and emits `item.trashed`.
+The owner sees a trashed item, restores it and deletes it for good. A household member who deleted it sees it in
+list-trash and get-item and can restore it (so Undo works), but delete-forever and empty-trash only act on items
+they own (delete-forever on someone else's item is 404). delete-item audits `item.trash` and emits `item.trashed`.
 
 ## Attachment
 

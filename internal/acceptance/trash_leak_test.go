@@ -13,6 +13,8 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/go-chi/chi/v5"
+
 	"github.com/aurimasniekis/go-orbit/internal/apptest"
 )
 
@@ -192,6 +194,106 @@ func init() {
 		"deny-oauth-request", "get-integrations-status", "explode")
 }
 
+// leakBrowserProbes are the routes under /api/v1 that are not API operations
+// (bytes and streams) and show item data: each must hide a trashed item.
+var leakBrowserProbes = map[string]func(t *testing.T, f *leakFixture, trashed bool){
+	// The owner still reads a trashed item's file (get-item shows it for
+	// restoring); anyone else gets nothing.
+	"GET /api/v1/attachments/{id}/content": func(t *testing.T, f *leakFixture, trashed bool) { browserFile(t, f, "content", trashed) },
+	"GET /api/v1/attachments/{id}/thumb":   func(t *testing.T, f *leakFixture, trashed bool) { browserFile(t, f, "thumb", trashed) },
+	"GET /api/v1/watch":                    func(t *testing.T, f *leakFixture, trashed bool) { browserWatch(t, f, trashed) },
+}
+
+// leakBrowserExempt lists the other non-operation routes, with the reason.
+var leakBrowserExempt = map[string]string{
+	"POST /api/v1/attachments":             "a raw upload creates a file; it reads no item",
+	"GET /api/v1/push/vapid-key":           "a public key",
+	"POST /api/v1/telegram/webhook":        "Telegram's webhook; items are reached through services that hide the trash",
+	"* /api/v1/mcp":                        "the MCP endpoint; its tools are the API operations, probed above and in mcpReads",
+	"GET /api/v1/openapi.json":             "the API description",
+	"GET /api/v1/openapi.yaml":             "the API description",
+	"GET /api/v1/openapi-3.0.json":         "the API description",
+	"GET /api/v1/openapi-3.0.yaml":         "the API description",
+	"GET /api/v1/calendar/google/connect":  "a redirect to Google",
+	"GET /api/v1/calendar/google/callback": "a redirect back from Google",
+	"GET /api/v1/auth/oidc/start":          "sign-in redirect",
+	"GET /api/v1/auth/oidc/callback":       "sign-in redirect",
+	"GET /api/v1/version":                  "the version",
+}
+
+func browserFile(t *testing.T, f *leakFixture, kind string, trashed bool) {
+	t.Helper()
+	path := "/attachments/" + f.attID + "/" + kind
+	resp, _ := fetch(t, f.bob, path)
+	if trashed && resp.StatusCode != 404 {
+		t.Errorf("bob reads a trashed item's %s: %d", kind, resp.StatusCode)
+	}
+	if !trashed && resp.StatusCode != 200 {
+		t.Errorf("bob reads %s of a live item: %d", kind, resp.StatusCode)
+	}
+	if resp, _ := fetch(t, f.owner, path); resp.StatusCode != 200 {
+		t.Errorf("owner reads the %s of their item (trashed %v): %d", kind, trashed, resp.StatusCode)
+	}
+}
+
+// browserWatch has nothing to read here: the stream is endless and carries
+// ids, not titles. TestTrashWatchAndRecipients checks who receives the
+// deletion and restore changes.
+func browserWatch(t *testing.T, f *leakFixture, trashed bool) { t.Helper() }
+
+// TestTrashedItemLeaksNowhereBrowserRoutes makes every non-operation route
+// under /api/v1 either probed or exempt with a reason, so a new route cannot
+// skip the trash.
+func TestTrashedItemLeaksNowhereBrowserRoutes(t *testing.T) {
+	f := newLeakFixture(t)
+	ops := map[string]bool{}
+	for _, op := range f.e.App.API.Ops {
+		ops[op.Method+" /api/v1"+op.Path] = true
+	}
+	r, ok := f.e.App.Handler().(chi.Router)
+	if !ok {
+		t.Fatalf("the handler is %T, not a chi router", f.e.App.Handler())
+	}
+	routes := map[string]bool{}
+	err := chi.Walk(r, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {
+		route = strings.TrimSuffix(strings.ReplaceAll(route, "/*/", "/"), "/*")
+		if route == "/api/v1/mcp" {
+			method = "*"
+		}
+		if strings.HasPrefix(route, "/api/v1/") && !ops[method+" "+route] {
+			routes[method+" "+route] = true
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for route := range routes {
+		_, probed := leakBrowserProbes[route]
+		_, exempt := leakBrowserExempt[route]
+		if !probed && !exempt {
+			t.Errorf("route %s is neither an API operation, nor in leakBrowserProbes, nor in leakBrowserExempt", route)
+		}
+	}
+	for route := range leakBrowserProbes {
+		if !routes[route] {
+			t.Errorf("leakBrowserProbes names a route that does not exist: %s", route)
+		}
+	}
+	for route := range leakBrowserExempt {
+		if !routes[route] {
+			t.Errorf("leakBrowserExempt names a route that does not exist: %s", route)
+		}
+	}
+	for _, probe := range leakBrowserProbes {
+		probe(t, f, false)
+	}
+	f.owner.MustDo(http.MethodDelete, "/items/"+f.itemID, nil, 204, nil)
+	for _, probe := range leakBrowserProbes {
+		probe(t, f, true)
+	}
+}
+
 // newLeakFixture builds the item and everything that refers to it.
 func newLeakFixture(t *testing.T) *leakFixture {
 	t.Helper()
@@ -351,6 +453,40 @@ func TestTrashedItemLeaksNowhere(t *testing.T) {
 	var status string
 	if err := f.e.App.DB.R.QueryRow(`SELECT status FROM notifications WHERE id = 'ntf_leak'`).Scan(&status); err != nil || status != "dead" {
 		t.Errorf("notification of a trashed item: %q %v", status, err)
+	}
+	// So is the pending webhook delivery, unless an attempt is in flight (its
+	// lease is live): that one is marked when the attempt finishes.
+	db := f.e.App.DB
+	deliveryStatus := func() string {
+		var s string
+		if err := db.R.QueryRow(`SELECT status FROM webhook_deliveries WHERE id = ?`, f.deliveryID).Scan(&s); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	if _, err := db.W.Exec(`UPDATE webhook_deliveries SET status = 'sending', lease_until = ? WHERE id = ?`, time.Now().Add(time.Hour).UnixMilli(), f.deliveryID); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.e.App.RunJob(context.Background(), "webhooks.deliver"); err != nil {
+		t.Fatal(err)
+	}
+	if s := deliveryStatus(); s != "sending" {
+		t.Errorf("webhook delivery with a live lease: %q", s)
+	}
+	if _, err := db.W.Exec(`UPDATE webhook_deliveries SET lease_until = 1 WHERE id = ?`, f.deliveryID); err != nil {
+		t.Fatal(err)
+	}
+	var seq int64
+	_ = db.R.QueryRow(`SELECT coalesce(max(seq), 0) FROM changes`).Scan(&seq)
+	if err := f.e.App.RunJob(context.Background(), "webhooks.deliver"); err != nil {
+		t.Fatal(err)
+	}
+	if s := deliveryStatus(); s != "dead" {
+		t.Errorf("webhook delivery of a trashed item: %q", s)
+	}
+	var n int
+	if err := db.R.QueryRow(`SELECT count(*) FROM changes WHERE kind = 'webhook_delivery' AND id = ? AND seq > ?`, f.deliveryID, seq).Scan(&n); err != nil || n == 0 {
+		t.Errorf("no webhook_delivery change for the dead delivery: %d %v", n, err)
 	}
 }
 

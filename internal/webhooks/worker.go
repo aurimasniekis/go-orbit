@@ -43,12 +43,32 @@ func (s *Service) claim(ctx context.Context, now time.Time) ([]claimed, error) {
 	claimID := ids.NewAt("clm", now)
 	var out []claimed
 	err := s.DB.Tx(ctx, func(tx *sql.Tx) error {
+		// Deliveries about an item in the trash are never sent (restoring it
+		// does not bring them back; redeliver one after restoring).
+		// A delivery whose lease is still live is being sent right now: it is
+		// marked dead when that attempt finishes (see finish).
+		trashed, err := store.Query(ctx, tx, func(sc store.Scanner) (string, error) {
+			var id string
+			return id, sc.Scan(&id)
+		}, `SELECT id FROM webhook_deliveries WHERE (status = 'pending' OR (status = 'sending' AND lease_until <= ?))
+			AND item_id IN (SELECT id FROM items WHERE trashed_at IS NOT NULL)`, domain.MS(now))
+		if err != nil {
+			return err
+		}
+		for _, id := range trashed {
+			if _, err := tx.ExecContext(ctx, `UPDATE webhook_deliveries SET status = 'dead', error = ?, lease_until = NULL, claim_id = NULL,
+				updated_at = ?, revision = revision + 1 WHERE id = ?`, errInTrash, domain.MS(now), id); err != nil {
+				return err
+			}
+			if err := recordDelivery(ctx, tx, now, id, changes.Updated); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE webhook_deliveries SET status = 'sending', lease_until = ?, claim_id = ?, updated_at = ?
 			WHERE id IN (SELECT id FROM webhook_deliveries WHERE (status = 'pending' AND next_attempt_at <= ?) OR (status = 'sending' AND lease_until <= ?)
 			ORDER BY next_attempt_at, id LIMIT ?)`, domain.MS(now.Add(lease)), claimID, domain.MS(now), domain.MS(now), domain.MS(now), batch); err != nil {
 			return err
 		}
-		var err error
 		out, err = store.Query(ctx, tx, func(sc store.Scanner) (claimed, error) {
 			c := claimed{ClaimID: claimID}
 			return c, sc.Scan(&c.ID, &c.PersonID, &c.EventType, &c.Body, &c.Log, &c.Attempts, &c.MaxAttempts)
@@ -120,6 +140,8 @@ func (s *Service) attempt(ctx context.Context, c claimed) error {
 	return s.finish(ctx, c, r, disabled)
 }
 
+const errInTrash = "the item is in the trash"
+
 func (s *Service) backoff(attempts int, retryAfter time.Duration) time.Duration {
 	d := MaxDelay
 	if attempts <= 20 {
@@ -160,10 +182,23 @@ func (s *Service) finish(ctx context.Context, c claimed, r result, disabled bool
 		latency = r.Latency.Milliseconds()
 	}
 	err := s.DB.Tx(ctx, func(tx *sql.Tx) error {
+		// The item was trashed while this attempt was in flight: a delivery
+		// that would be retried is dead instead (restoring does not revive it).
+		errText := r.Err
+		if status == StatusPending {
+			var trashed int
+			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM webhook_deliveries d JOIN items i ON i.id = d.item_id
+				WHERE d.id = ? AND i.trashed_at IS NOT NULL`, c.ID).Scan(&trashed); err != nil {
+				return err
+			}
+			if trashed > 0 {
+				status, errText = StatusDead, errInTrash
+			}
+		}
 		res, err := tx.ExecContext(ctx, `UPDATE webhook_deliveries SET status = ?, attempts = ?, next_attempt_at = ?, lease_until = NULL, claim_id = NULL,
 			last_attempt_at = ?, delivered_at = coalesce(?, delivered_at), response_status = ?, response_body = ?, latency_ms = ?, error = ?,
 			attempt_log = ?, updated_at = ?, revision = revision + 1 WHERE id = ? AND claim_id = ?`,
-			status, attempts, domain.MS(next), domain.MS(now), deliveredAt, respStatus, r.Body, latency, r.Err, string(logText), domain.MS(now),
+			status, attempts, domain.MS(next), domain.MS(now), deliveredAt, respStatus, r.Body, latency, errText, string(logText), domain.MS(now),
 			c.ID, c.ClaimID)
 		if err != nil {
 			return err

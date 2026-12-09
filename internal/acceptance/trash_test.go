@@ -28,6 +28,8 @@ type trashItem struct {
 
 type trashPage struct {
 	Items      []trashItem `json:"items"`
+	Total      int         `json:"total"`
+	Owned      int         `json:"owned"`
 	NextCursor string      `json:"next_cursor"`
 }
 
@@ -59,13 +61,14 @@ func TestTrashRestoreAndDeleteForever(t *testing.T) {
 		t.Fatalf("stale delete: %d", r.Status)
 	}
 	bob.MustDo(http.MethodDelete, "/items/"+it.ID, nil, 204, nil)
-	if r := bob.Do(http.MethodDelete, "/items/"+it.ID, nil); r.Status != 404 {
+	if r := bob.Do(http.MethodDelete, "/items/"+it.ID, nil); r.Status != 409 || r.Code != "item_trashed" {
 		t.Fatalf("bob deletes a trashed item again: %d", r.Status)
 	}
 	if r := e.Admin.Do(http.MethodDelete, "/items/"+it.ID, nil); r.Status != 409 || r.Code != "item_trashed" {
 		t.Fatalf("owner deletes a trashed item again: %d %s", r.Status, r.Body)
 	}
-	if p := listTrash(t, bob, ""); len(p.Items) != 0 {
+	// Whoever trashed it sees it in their own trash too.
+	if p := listTrash(t, bob, ""); len(p.Items) != 1 || p.Items[0].ID != it.ID {
 		t.Fatalf("bob's trash %v", trashIDs(p))
 	}
 	p := listTrash(t, e.Admin, "")
@@ -77,11 +80,9 @@ func TestTrashRestoreAndDeleteForever(t *testing.T) {
 		got.TrashedBy == "" || got.Revision != it.Revision+1 {
 		t.Fatalf("trashed %+v", got)
 	}
-	// Only the owner restores or deletes it for good.
-	for _, r := range []*apptest.Response{bob.Do(http.MethodPost, "/items/"+it.ID+"/restore", nil), bob.Do(http.MethodDelete, "/trash/"+it.ID, nil)} {
-		if r.Status != 404 {
-			t.Fatalf("bob on the owner's trash: %d %s", r.Status, r.Body)
-		}
+	// Only the owner deletes it for good.
+	if r := bob.Do(http.MethodDelete, "/trash/"+it.ID, nil); r.Status != 404 {
+		t.Fatalf("bob deletes the owner's trashed item for good: %d %s", r.Status, r.Body)
 	}
 
 	// The first reminder comes due while the item is in the trash: it does
@@ -309,5 +310,93 @@ func TestTrashTakesTheEventOffTheCalendarAndRestoreBringsItBack(t *testing.T) {
 	}
 	if got := getCalItem(t, e.Admin, it.ID); got.Calendar == nil || got.Calendar.State != "synced" {
 		t.Fatalf("restored item's calendar after sync %+v", got.Calendar)
+	}
+}
+
+// Whoever moved an item to the trash can read and restore it (the undo
+// toast works for household members); nobody else can, and emptying the
+// trash only touches the caller's own items.
+func TestTrashRestoreByWhoTrashedIt(t *testing.T) {
+	e := apptest.Start(t)
+	bob := e.NewMember("bob")
+	carol := e.NewMember("carol")
+	it := createItem(t, e.Admin, map[string]any{"title": "Shared shopping", "visibility": "household"})
+	bob.MustDo(http.MethodDelete, "/items/"+it.ID, nil, 204, nil)
+
+	var got trashItem
+	bob.MustDo(http.MethodGet, "/items/"+it.ID, nil, 200, &got)
+	if got.TrashedAt == nil || got.TrashedBy == "" {
+		t.Fatalf("get-item by who trashed it: %+v", got)
+	}
+	if r := carol.Do(http.MethodGet, "/items/"+it.ID, nil); r.Status != 404 {
+		t.Fatalf("a third member reads the trashed item: %d", r.Status)
+	}
+	if r := carol.Do(http.MethodPost, "/items/"+it.ID+"/restore", nil); r.Status != 404 {
+		t.Fatalf("a third member restores: %d", r.Status)
+	}
+	// Bob's empty-trash leaves the owner's item alone.
+	var out struct{ Deleted int }
+	bob.MustDo(http.MethodDelete, "/trash", nil, 200, &out)
+	if out.Deleted != 0 || len(listTrash(t, e.Admin, "").Items) != 1 {
+		t.Fatalf("bob emptied the owner's trash: %d", out.Deleted)
+	}
+	var back trashItem
+	bob.MustDo(http.MethodPost, "/items/"+it.ID+"/restore", nil, 200, &back)
+	if back.TrashedAt != nil {
+		t.Fatalf("restored %+v", back)
+	}
+	if len(listTrash(t, bob, "").Items) != 0 || len(listTrash(t, e.Admin, "").Items) != 0 {
+		t.Fatal("the restored item is still in a trash")
+	}
+}
+
+// Anyone who can see an item can trash it, a mentioned user included (that
+// predates the trash). They see it in their Trash and can restore it, but
+// not delete it for good; its owner can do all three.
+func TestTrashMentionedUserTrashesAndRestores(t *testing.T) {
+	e := apptest.Start(t)
+	bob := e.NewMember("bob")
+	it := createItem(t, e.Admin, map[string]any{"title": "Plan the trip", "mentions": []string{"bob"}})
+	bob.MustDo(http.MethodDelete, "/items/"+it.ID, nil, 204, nil)
+
+	p := listTrash(t, bob, "")
+	if len(p.Items) != 1 || p.Items[0].ID != it.ID || p.Total != 1 || p.Owned != 0 {
+		t.Fatalf("mentioned user's trash %+v", p)
+	}
+	if r := bob.Do(http.MethodDelete, "/trash/"+it.ID, nil); r.Status != 404 {
+		t.Fatalf("a mentioned user deletes for good: %d", r.Status)
+	}
+	var back trashItem
+	bob.MustDo(http.MethodPost, "/items/"+it.ID+"/restore", nil, 200, &back)
+	if back.TrashedAt != nil {
+		t.Fatalf("restored %+v", back)
+	}
+	bob.MustDo(http.MethodGet, "/items/"+it.ID, nil, 200, nil)
+
+	// The owner trashes it again; the mentioned user no longer sees it.
+	e.Admin.MustDo(http.MethodDelete, "/items/"+it.ID, nil, 204, nil)
+	if r := bob.Do(http.MethodPost, "/items/"+it.ID+"/restore", nil); r.Status != 404 {
+		t.Fatalf("a mentioned user restores the owner's trashed item: %d", r.Status)
+	}
+	e.Admin.MustDo(http.MethodPost, "/items/"+it.ID+"/restore", nil, 200, nil)
+}
+
+// The counts cover the whole trash, not the page that was read.
+func TestTrashCountsIgnorePaging(t *testing.T) {
+	e := apptest.Start(t)
+	bob := e.NewMember("bob")
+	for i := range 3 {
+		it := createItem(t, e.Admin, map[string]any{"title": fmt.Sprintf("own %d", i)})
+		e.Admin.MustDo(http.MethodDelete, "/items/"+it.ID, nil, 204, nil)
+	}
+	other := createItem(t, bob, map[string]any{"title": "bob's", "visibility": "household"})
+	e.Admin.MustDo(http.MethodDelete, "/items/"+other.ID, nil, 204, nil)
+	p := listTrash(t, e.Admin, "?limit=1")
+	if len(p.Items) != 1 || p.NextCursor == "" || p.Total != 4 || p.Owned != 3 {
+		t.Fatalf("first page %+v", p)
+	}
+	p = listTrash(t, e.Admin, "?limit=1&cursor="+url.QueryEscape(p.NextCursor))
+	if p.Total != 4 || p.Owned != 3 {
+		t.Fatalf("second page %+v", p)
 	}
 }

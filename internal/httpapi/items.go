@@ -292,23 +292,29 @@ func (h *Items) registerTrash(a *api.API) {
 		api.PageParams
 	}
 	type listOut struct {
-		Body api.Page[items.Item]
+		Body struct {
+			api.Page[items.Item]
+			items.TrashCounts
+		}
 	}
 	api.Register(a, api.Op{ID: "list-trash", Method: http.MethodGet, Path: "/trash", Summary: "List the items in your trash",
-		Description: "Your deleted items, most recently deleted first, with trashed_at and purge_at (when the item is deleted for good). " +
-			"Items in the trash appear nowhere else except get-item.",
+		Description: "The trashed items you own or deleted yourself, most recently deleted first, with trashed_at and purge_at (when the item " +
+			"is deleted for good). Items in the trash appear nowhere else except get-item.",
 		Tags: tags, Permission: auth.PermItemsRead, MCP: api.MCPRead},
 		func(ctx context.Context, in *listIn) (*listOut, error) {
-			list, next, err := h.Svc.ListTrash(ctx, in.Cursor, in.NormalizeLimit())
+			list, next, counts, err := h.Svc.ListTrash(ctx, in.Cursor, in.NormalizeLimit())
 			if err != nil {
 				return nil, err
 			}
-			return &listOut{Body: api.Page[items.Item]{Items: list, NextCursor: next}}, nil
+			out := &listOut{}
+			out.Body.Page = api.Page[items.Item]{Items: list, NextCursor: next}
+			out.Body.TrashCounts = counts
+			return out, nil
 		})
 
 	api.Register(a, api.Op{ID: "restore-item", Method: http.MethodPost, Path: "/items/{id}/restore", Summary: "Restore an item from the trash",
-		Description: "Puts one of your trashed items back exactly as it was. Reminders whose time passed while it was in the trash are marked " +
-			"fired without a notification. An item that is not in the trash is 409 item_not_trashed.",
+		Description: "Puts a trashed item back exactly as it was. Its owner and whoever deleted it can restore it. Reminders whose time passed " +
+			"while it was in the trash are marked fired without a notification. An item that is not in the trash is 409 item_not_trashed.",
 		Tags: tags, Permission: auth.PermItemsWrite, MCP: api.MCPWrite},
 		func(ctx context.Context, in *itemMatchPath) (*itemOut, error) {
 			rev, err := in.Revision(false)
@@ -319,7 +325,7 @@ func (h *Items) registerTrash(a *api.API) {
 		})
 
 	api.Register(a, api.Op{ID: "delete-forever", Method: http.MethodDelete, Path: "/trash/{id}", Summary: "Delete a trashed item for good",
-		Description: "Permanently deletes one of your trashed items and its attachments. It cannot be undone. An item that is not in the " +
+		Description: "Permanently deletes one of your own trashed items and its attachments. Only the owner can, not whoever deleted it. It cannot be undone. An item that is not in the " +
 			"trash is 409 item_not_trashed: delete it (delete-item) first.",
 		Tags: tags, Permission: auth.PermItemsWrite, Status: http.StatusNoContent, MCP: api.MCPDestructive},
 		func(ctx context.Context, in *itemMatchPath) (*struct{}, error) {

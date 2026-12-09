@@ -22,6 +22,7 @@ import { Route as AppPulseRouteImport } from './routes/_app/pulse'
 import { Route as AppSearchRouteImport } from './routes/_app/search'
 import { Route as AppSettingsRouteImport } from './routes/_app/settings'
 import { Route as AppTodayRouteImport } from './routes/_app/today'
+import { Route as AppTrashRouteImport } from './routes/_app/trash'
 import { Route as AppUpcomingRouteImport } from './routes/_app/upcoming'
 import { Route as AppWebhooksRouteImport } from './routes/_app/webhooks'
 import { Route as AppSettingsIndexRouteImport } from './routes/_app/settings.index'
@@ -99,6 +100,11 @@ const AppSettingsRoute = AppSettingsRouteImport.update({
 const AppTodayRoute = AppTodayRouteImport.update({
   id: '/today',
   path: '/today',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppTrashRoute = AppTrashRouteImport.update({
+  id: '/trash',
+  path: '/trash',
   getParentRoute: () => AppRoute,
 } as any)
 const AppUpcomingRoute = AppUpcomingRouteImport.update({
@@ -186,6 +192,7 @@ export interface FileRoutesByFullPath {
   '/search': typeof AppSearchRoute
   '/settings': typeof AppSettingsRouteWithChildren
   '/today': typeof AppTodayRoute
+  '/trash': typeof AppTrashRoute
   '/upcoming': typeof AppUpcomingRoute
   '/webhooks': typeof AppWebhooksRoute
   '/settings/apps': typeof AppSettingsAppsRoute
@@ -212,6 +219,7 @@ export interface FileRoutesByTo {
   '/pulse': typeof AppPulseRoute
   '/search': typeof AppSearchRoute
   '/today': typeof AppTodayRoute
+  '/trash': typeof AppTrashRoute
   '/upcoming': typeof AppUpcomingRoute
   '/webhooks': typeof AppWebhooksRoute
   '/': typeof AppIndexRoute
@@ -242,6 +250,7 @@ export interface FileRoutesById {
   '/_app/search': typeof AppSearchRoute
   '/_app/settings': typeof AppSettingsRouteWithChildren
   '/_app/today': typeof AppTodayRoute
+  '/_app/trash': typeof AppTrashRoute
   '/_app/upcoming': typeof AppUpcomingRoute
   '/_app/webhooks': typeof AppWebhooksRoute
   '/_app/': typeof AppIndexRoute
@@ -273,6 +282,7 @@ export interface FileRouteTypes {
     | '/search'
     | '/settings'
     | '/today'
+    | '/trash'
     | '/upcoming'
     | '/webhooks'
     | '/settings/apps'
@@ -299,6 +309,7 @@ export interface FileRouteTypes {
     | '/pulse'
     | '/search'
     | '/today'
+    | '/trash'
     | '/upcoming'
     | '/webhooks'
     | '/'
@@ -328,6 +339,7 @@ export interface FileRouteTypes {
     | '/_app/search'
     | '/_app/settings'
     | '/_app/today'
+    | '/_app/trash'
     | '/_app/upcoming'
     | '/_app/webhooks'
     | '/_app/'
@@ -442,6 +454,13 @@ declare module '@tanstack/react-router' {
       path: '/today'
       fullPath: '/today'
       preLoaderRoute: typeof AppTodayRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/trash': {
+      id: '/_app/trash'
+      path: '/trash'
+      fullPath: '/trash'
+      preLoaderRoute: typeof AppTrashRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/upcoming': {
@@ -585,6 +604,7 @@ interface AppRouteChildren {
   AppSearchRoute: typeof AppSearchRoute
   AppSettingsRoute: typeof AppSettingsRouteWithChildren
   AppTodayRoute: typeof AppTodayRoute
+  AppTrashRoute: typeof AppTrashRoute
   AppUpcomingRoute: typeof AppUpcomingRoute
   AppWebhooksRoute: typeof AppWebhooksRoute
   AppIndexRoute: typeof AppIndexRoute
@@ -602,6 +622,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppSearchRoute: AppSearchRoute,
   AppSettingsRoute: AppSettingsRouteWithChildren,
   AppTodayRoute: AppTodayRoute,
+  AppTrashRoute: AppTrashRoute,
   AppUpcomingRoute: AppUpcomingRoute,
   AppWebhooksRoute: AppWebhooksRoute,
   AppIndexRoute: AppIndexRoute,
