@@ -247,8 +247,8 @@ func (s *Service) ListIn(ctx context.Context, folder string) ([]View, error) {
 	return out, s.counts(ctx, out)
 }
 
-// renumberUnlisted gives the caller's own folders and views that sit in the
-// target folder but were not listed the positions n+1.. after the listed
+// renumberUnlisted gives the caller's own folders and the views they see (own
+// or shared in) that sit in the target folder but were not listed the positions n+1.. after the listed
 // ones, keeping their current order, and writes only the rows whose position
 // changes. It returns the ids it changed.
 func (s *Service) renumberUnlisted(ctx context.Context, tx *sql.Tx, now time.Time, uid string, a Arrangement) (folders, views []string, err error) {
@@ -285,7 +285,7 @@ func (s *Service) renumberUnlisted(ctx context.Context, tx *sql.Tx, now time.Tim
 		return out, rows.Err()
 	}
 
-	fs, err := read(`SELECT id, 'own', position FROM view_folders WHERE owner_id = ? AND parent_id IS ? ORDER BY position, id`, uid, domain.NullString(a.FolderID))
+	fs, err := read(`SELECT id, 'own', position FROM view_folders WHERE owner_id = ? AND parent_id IS ? ORDER BY position, name COLLATE NOCASE, id`, uid, domain.NullString(a.FolderID))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -317,10 +317,12 @@ func (s *Service) renumberUnlisted(ctx context.Context, tx *sql.Tx, now time.Tim
 	}
 
 	// Views: the caller's own, and the shared-in ones they filed here.
-	vs, err := read(`SELECT id, 'own', position FROM views WHERE NOT system AND owner_id = ? AND folder_id IS ?
-		UNION ALL SELECT p.view_id, 'pref', p.position FROM view_prefs p JOIN views v ON v.id = p.view_id
-			WHERE p.user_id = ? AND p.folder_id IS ? AND p.position IS NOT NULL AND NOT v.system AND v.owner_id IS NOT ?
-		ORDER BY 3, 1`, uid, domain.NullString(a.FolderID), uid, domain.NullString(a.FolderID), uid)
+	// Same siblings, placement and order as the list: shared-in views without
+	// a position of their own count at the owner's.
+	vs, err := read(`SELECT v.id, CASE WHEN v.owner_id = ? THEN 'own' ELSE 'pref' END, coalesce(p.position, v.position)
+		FROM views v LEFT JOIN view_prefs p ON p.view_id = v.id AND p.user_id = ?
+		WHERE NOT v.system AND (v.owner_id = ? OR EXISTS (SELECT 1 FROM json_each(v.shared_with) WHERE value = ?)) AND `+placementSQL+` IS ?
+		ORDER BY 3, v.name COLLATE NOCASE, v.id`, uid, uid, uid, uid, uid, domain.NullString(a.FolderID))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -346,7 +348,9 @@ func (s *Service) renumberUnlisted(ctx context.Context, tx *sql.Tx, now time.Tim
 				return nil, nil, err
 			}
 		} else {
-			if _, err := tx.ExecContext(ctx, `UPDATE view_prefs SET position = ?, updated_at = ?, revision = revision + 1 WHERE view_id = ? AND user_id = ?`, pos, domain.MS(now), x.id, uid); err != nil {
+			if _, err := tx.ExecContext(ctx, `INSERT INTO view_prefs(view_id, user_id, folder_id, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)
+				ON CONFLICT(view_id, user_id) DO UPDATE SET position = excluded.position, updated_at = excluded.updated_at, revision = view_prefs.revision + 1`,
+				x.id, uid, domain.NullString(a.FolderID), pos, domain.MS(now), domain.MS(now)); err != nil {
 				return nil, nil, err
 			}
 			if err := changes.Record(ctx, tx, now, changes.Change{Kind: changes.KindView, ID: x.id, Action: changes.Updated, OwnerID: uid}); err != nil {

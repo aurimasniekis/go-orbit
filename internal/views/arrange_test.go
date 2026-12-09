@@ -180,6 +180,37 @@ func TestArrangeRenumbersUnlistedSiblings(t *testing.T) {
 	}
 }
 
+// Shared-in views without a position of their own are renumbered too, and
+// ties break like the list: position, name, id.
+func TestArrangeRenumbersSharedInAndTies(t *testing.T) {
+	e := newFolderEnv(t)
+	bs := e.view(t, e.ann, "BobShared", "usr_bob")
+	r1, r2 := e.view(t, e.bob, "R1"), e.view(t, e.bob, "R2")
+	e.exec(t, `UPDATE views SET position = 2 WHERE id = ?`, bs.ID)
+	e.exec(t, `UPDATE views SET position = 4 WHERE id = ?`, r1.ID)
+	e.exec(t, `UPDATE views SET position = 5 WHERE id = ?`, r2.ID)
+	if _, err := e.svc.Arrange(e.bob, Arrangement{Views: []string{r2.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	pos := func(id string) string {
+		return e.scalar(t, `SELECT coalesce((SELECT position FROM view_prefs WHERE view_id = ?1 AND user_id = 'usr_bob'), (SELECT position FROM views WHERE id = ?1))`, id)
+	}
+	if pos(r2.ID) != "1" || pos(bs.ID) != "2" || pos(r1.ID) != "3" {
+		t.Fatalf("R2=%s BobShared=%s R1=%s (want 1 2 3)", pos(r2.ID), pos(bs.ID), pos(r1.ID))
+	}
+
+	// Equal positions order by name, as the list does.
+	lead := e.view(t, e.bob, "Lead")
+	zeta, alpha := e.view(t, e.bob, "Zeta"), e.view(t, e.bob, "Alpha")
+	e.exec(t, `UPDATE views SET position = 5 WHERE id IN (?, ?)`, zeta.ID, alpha.ID)
+	if _, err := e.svc.Arrange(e.bob, Arrangement{Views: []string{lead.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	if a, z := pos(alpha.ID), pos(zeta.ID); a >= z {
+		t.Fatalf("Alpha=%s Zeta=%s (want Alpha first)", a, z)
+	}
+}
+
 // deepest returns a new chain of folders four levels deep and its last one.
 func deepest(t *testing.T, e *folderEnv) string {
 	t.Helper()
