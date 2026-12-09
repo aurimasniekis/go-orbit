@@ -4,6 +4,33 @@ All notable changes to Orbit are recorded here. The format follows [Keep a Chang
 and versions follow [Semantic Versioning](https://semver.org/). Release notes for tagged versions are also
 generated from Conventional Commits by the release workflow.
 
+## 0.2.0
+
+### OAuth for MCP apps
+
+- Apps such as ChatGPT can connect to the MCP endpoint with OAuth 2.1 (authorization code with PKCE, protected
+  resource and authorization server metadata, token refresh with rotation and revocation). Off by default
+  (`mcp.oauth.enabled`); API tokens work as before. Access tokens are accepted on the MCP endpoint only.
+- Clients: dynamic registration, client ID metadata documents and static clients added by an administrator
+  (`orbit admin oauth-client`, **Settings → OAuth clients**), with a secret shown once for confidential ones.
+- A consent page at `/connect`. What you granted an app before is remembered, as are permissions you declined.
+  **Settings → Connected apps** lists connections and disconnects them; the MCP screen shows the OAuth status.
+- Permissions that can never be granted to an app: `users.manage`, `tokens.manage`, `audit.read`, `settings.write`.
+- Hardening: unconnected clients are capped and the oldest are evicted, metadata document clients are capped per
+  host, failed client authentications are limited per client, the binding cookie is cleared after a decision and
+  percent-encoded paths and dot segments are refused.
+- A new migration adds `oauth_consents.declined`.
+
+### Views
+
+- View folders: file views into folders, and an arrange-views operation, over the API and as MCP tools.
+
+### Fixes
+
+- `if_match` and `If-Match` accept an unquoted revision (`r1`) and reject `r0`.
+- OIDC sign-in returns to the page that asked for it.
+- Dependency updates.
+
 ## 0.1.0 - 2026-12-09
 
 The first version. Everything below is new.

@@ -174,8 +174,9 @@ function Consent({ consent: c, id }: { consent: OAuthConsent; id: string }) {
             )}
           </div>
           {clientHost && (
-            <p className="text-meta break-all text-muted">
-              Identified by <span className="font-mono text-secondary">{clientHost}</span>
+            <p className="text-[13px] leading-5 break-all text-secondary">
+              This app is identified by <span className="font-mono font-medium text-primary">{clientHost}</span>. The name above is
+              the app&apos;s own claim; check this address.
             </p>
           )}
           {!c.client.verified && <p className="text-meta text-muted">Anyone can register an app under any name. Connect it only if you started this from that app.</p>}

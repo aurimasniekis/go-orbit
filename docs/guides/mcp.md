@@ -124,6 +124,8 @@ API tokens work either way. Everything below happens only for the MCP endpoint: 
    when it last called. **Disconnect** ends its access at once; the app's next call is `401` and it asks you to connect
    again.
 
+![Settings, Connected apps: one app with its permissions, when it connected and when it last called, and a Disconnect button](../../site/public/screenshots/connected-apps.png "Connected apps: each connection with its permissions, and Disconnect")
+
 This has been exercised with a fake OAuth client in the test suite; it has not been verified against ChatGPT itself
 yet (see [Known limits](../../README.md#known-limits)).
 
@@ -193,6 +195,8 @@ orbit admin oauth-client list
 orbit admin oauth-client rotate-secret --id ocl_…
 orbit admin oauth-client delete --id ocl_…
 ```
+
+![Settings, OAuth clients: two static clients, one public and one with a secret, with Rotate secret and Delete, and the list of apps that registered themselves](../../site/public/screenshots/oauth-clients.png "OAuth clients: static clients and the apps that registered themselves")
 
 - A **public** client proves itself with PKCE only. A **confidential** one also has a secret (`orb_cs_…`) that Orbit
   generates and shows **once**, on create and on rotate, with a copy button in the web UI; Orbit keeps only a hash and
