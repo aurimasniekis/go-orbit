@@ -95,7 +95,7 @@ func (h *People) Register(a *api.API) {
 	}
 	api.Register(a, api.Op{ID: "update-person", Method: http.MethodPatch, Path: "/people/{id}", Summary: "Change a person or persona",
 		Description: "Changes only the fields you send. url, enabled, when and headers apply to webhook personas; headers replaces every static " +
-			"header. Mentions written with the old handle keep their access until the item is next saved. Send the ETag as If-Match (or *).",
+			"header. Mentions written with the old handle keep their access until the item is next saved. Send the revision as If-Match, quoted or not (r3 or \"r3\"), or * to overwrite.",
 		Tags: tags, Permission: auth.PermAutomate, MCP: api.MCPWrite},
 		func(ctx context.Context, in *patchIn) (*personOut, error) {
 			rev, err := in.Revision(true)
@@ -110,7 +110,7 @@ func (h *People) Register(a *api.API) {
 		Body people.OwnPersonPatch
 	}
 	api.Register(a, api.Op{ID: "update-my-person", Method: http.MethodPatch, Path: "/people/me", Summary: "Change your own person",
-		Description: "Changes your handle, display name, colour or icon. Send the ETag as If-Match (or *).",
+		Description: "Changes your handle, display name, colour or icon. Send the revision as If-Match, quoted or not (r3 or \"r3\"), or * to overwrite.",
 		Tags:        tags, Permission: auth.PermItemsWrite, MCP: api.MCPWrite},
 		func(ctx context.Context, in *ownIn) (*personOut, error) {
 			rev, err := in.Revision(true)

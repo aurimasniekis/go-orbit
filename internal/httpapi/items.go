@@ -209,8 +209,8 @@ func (h *Items) Register(a *api.API) {
 	}
 	api.Register(a, api.Op{ID: "update-item", Method: http.MethodPatch, Path: "/items/{id}", Summary: "Change an item",
 		Description: "Changes only the fields you send. labels/tags/mentions replace the whole set; set_labels/unset_labels and add_tags/remove_tags " +
-			"change parts. Send null for due_at, start_at, end_at or place to clear it. status done completes the item. Send the ETag as If-Match " +
-			"(or * to overwrite).",
+			"change parts. Send null for due_at, start_at, end_at or place to clear it. status done completes the item. Send the revision as If-Match, " +
+			"quoted or not (r3 or \"r3\"), or * to overwrite.",
 		Tags: tags, Permission: auth.PermItemsWrite, MCP: api.MCPWrite},
 		func(ctx context.Context, in *patchIn) (*itemOut, error) {
 			rev, err := in.Revision(true)

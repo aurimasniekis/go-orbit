@@ -2,7 +2,7 @@
 
 The shapes the backend serves and the web UI, MCP tools and Terraform provider consume. All paths are under
 `/api/v1`. Times are RFC 3339 UTC strings, or `null`. Lists return `{ "items": [...], "next_cursor": "..." }`.
-Updates need `If-Match: "r<revision>"` (or `*`).
+Updates need `If-Match: "r<revision>"` (or `*`). The quotes are optional: `r3` and `"r3"` are the same, and a weak `W/"r3"` is accepted. This is lenient on purpose (RFC 9110 requires quotes) so MCP agents that send the bare revision still work; anything else is `422` with the expected form.
 
 ## Item
 

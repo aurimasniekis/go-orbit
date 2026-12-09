@@ -392,7 +392,7 @@ export interface paths {
         head?: never;
         /**
          * Change a calendar account
-         * @description Renames the account, changes its default calendar, or (CalDAV) changes the server URL, user name or password. New credentials are checked first; then the account is active again and its queued event changes are retried. Send the ETag as If-Match (or *).
+         * @description Renames the account, changes its default calendar, or (CalDAV) changes the server URL, user name or password. New credentials are checked first; then the account is active again and its queued event changes are retried. Send the revision as If-Match, quoted or not (r3 or "r3"), or * to overwrite.
          */
         patch: operations["update-calendar-account"];
         trace?: never;
@@ -564,7 +564,7 @@ export interface paths {
         head?: never;
         /**
          * Change an item
-         * @description Changes only the fields you send. labels/tags/mentions replace the whole set; set_labels/unset_labels and add_tags/remove_tags change parts. Send null for due_at, start_at, end_at or place to clear it. status done completes the item. Send the ETag as If-Match (or * to overwrite).
+         * @description Changes only the fields you send. labels/tags/mentions replace the whole set; set_labels/unset_labels and add_tags/remove_tags change parts. Send null for due_at, start_at, end_at or place to clear it. status done completes the item. Send the revision as If-Match, quoted or not (r3 or "r3"), or * to overwrite.
          */
         patch: operations["update-item"];
         trace?: never;
@@ -735,7 +735,7 @@ export interface paths {
         get: operations["get-label-key"];
         /**
          * Replace a label key
-         * @description Replaces the name, type, icon, values and position. The key itself cannot change. Send the ETag as If-Match (or *).
+         * @description Replaces the name, type, icon, values and position. The key itself cannot change. Send the revision as If-Match, quoted or not (r3 or "r3"), or * to overwrite.
          */
         put: operations["update-label-key"];
         post?: never;
@@ -912,7 +912,7 @@ export interface paths {
         head?: never;
         /**
          * Change your own person
-         * @description Changes your handle, display name, colour or icon. Send the ETag as If-Match (or *).
+         * @description Changes your handle, display name, colour or icon. Send the revision as If-Match, quoted or not (r3 or "r3"), or * to overwrite.
          */
         patch: operations["update-my-person"];
         trace?: never;
@@ -940,7 +940,7 @@ export interface paths {
         head?: never;
         /**
          * Change a person or persona
-         * @description Changes only the fields you send. url, enabled, when and headers apply to webhook personas; headers replaces every static header. Mentions written with the old handle keep their access until the item is next saved. Send the ETag as If-Match (or *).
+         * @description Changes only the fields you send. url, enabled, when and headers apply to webhook personas; headers replaces every static header. Mentions written with the old handle keep their access until the item is next saved. Send the revision as If-Match, quoted or not (r3 or "r3"), or * to overwrite.
          */
         patch: operations["update-person"];
         trace?: never;
@@ -1103,7 +1103,7 @@ export interface paths {
         get: operations["get-pulse-rule"];
         /**
          * Replace a Pulse rule
-         * @description Replaces the whole rule (send every field; enabled defaults to true). Expressions are compiled as on create. Send the ETag as If-Match (or *). A changed subject moves the rule to another durable consumer, which starts with new events.
+         * @description Replaces the whole rule (send every field; enabled defaults to true). Expressions are compiled as on create. Send the revision as If-Match, quoted or not (r3 or "r3"), or * to overwrite. A changed subject moves the rule to another durable consumer, which starts with new events.
          */
         put: operations["update-pulse-rule"];
         post?: never;
@@ -1512,7 +1512,7 @@ export interface paths {
         get: operations["get-view"];
         /**
          * Replace a view
-         * @description Replaces every editable field. Built-in views keep their slug; on them your layout, group_by, sort, visible_fields and options are saved for you only (personalized), while name, icon, description, filter and position change for everyone. Only the owner changes a custom view. Send the ETag as If-Match (or *).
+         * @description Replaces every editable field. Built-in views keep their slug; on them your layout, group_by, sort, visible_fields and options are saved for you only (personalized), while name, icon, description, filter and position change for everyone. Only the owner changes a custom view. Send the revision as If-Match, quoted or not (r3 or "r3"), or * to overwrite.
          */
         put: operations["update-view"];
         post?: never;
@@ -3409,7 +3409,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -3442,7 +3442,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -4041,7 +4041,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -4074,7 +4074,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -4426,7 +4426,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -4459,7 +4459,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -4499,7 +4499,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -4539,7 +4539,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -4575,7 +4575,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -4680,7 +4680,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -4753,7 +4753,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -4888,7 +4888,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -4928,7 +4928,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -5127,7 +5127,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path?: never;
@@ -5266,7 +5266,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path?: never;
@@ -5336,7 +5336,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -5369,7 +5369,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -5444,7 +5444,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -5715,7 +5715,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -5755,7 +5755,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -5971,7 +5971,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -6004,7 +6004,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -6044,7 +6044,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -6512,7 +6512,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -6680,7 +6680,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
@@ -6720,7 +6720,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
-                /** @description ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check. */
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
                 "If-Match"?: string;
             };
             path: {
