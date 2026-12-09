@@ -23,6 +23,9 @@ Updates need `If-Match: "r<revision>"` (or `*`). The quotes are optional: `r3` a
   "sort_key": "",                         // manual order key (lexicographic) for drag and drop
   "attachments": [ Attachment ], "reminders": [ Reminder ], "calendar": null,
   "links": [ { "url": "https://example.com/tap", "title": "Kitchen tap repair", "site": "Example", "image": "https://…" } ],
+  "trashed_at": null,                     // set while the item is in the trash (see "Trash")
+  "trashed_by": "usr_01…",                // who trashed it; omitted when not trashed
+  "purge_at": "…",                        // trashed_at + trash.retention; omitted when not trashed
   "created_at": "…", "updated_at": "…", "revision": 3
 }
 ```
@@ -36,7 +39,7 @@ Updates need `If-Match: "r<revision>"` (or `*`). The quotes are optional: `r3` a
   `telegram` start untriaged (`triaged_at: null`), items created by `user` start triaged.
 - Visibility: a user sees their own items, every `household` item and every item that mentions them (by `@handle`
   in the title or notes, or in `mentions`; see `people.md`), and may change and delete all of these. Other users'
-  `private` items answer 404.
+  `private` items answer 404. Items in the trash are hidden from everyone but their owner (see "Trash").
 - `reminders` are the item's reminders (shape and rules in `notifications.md`); create-item accepts
   `reminders: [{ at | offset, anchor?, channels? }]` and update-item replaces them (entries with `id` are kept,
   others added, the rest deleted). Completing or archiving an item cancels its reminders; moving `due_at` /
@@ -48,7 +51,7 @@ Updates need `If-Match: "r<revision>"` (or `*`). The quotes are optional: `r3` a
   the item has no URLs.
 - Writes are atomic: the item row, the label/tag/mention index rows, the search index, new label keys, the audit
   entry, the change-feed row and the outbox events (`item.created`, `item.updated`, `item.completed`,
-  `item.deleted`; see `events.md`) commit together.
+  `item.trashed`, `item.restored`, `item.deleted`; see `events.md`) commit together.
 
 | Operation | Method and path | Notes |
 |---|---|---|
@@ -59,7 +62,7 @@ Updates need `If-Match: "r<revision>"` (or `*`). The quotes are optional: `r3` a
 | get-item | `GET /items/{id}` | |
 | update-item | `PATCH /items/{id}` | partial: only present fields change; `labels`, `tags`, `mentions` replace the whole set; `set_labels` / `unset_labels`, `add_tags` / `remove_tags` change parts; `null` clears `due_at`, `start_at`, `end_at`, `place`; `triaged: true/false` moves the item out of / back into the Inbox. If-Match required. |
 | complete-item | `POST /items/{id}/complete` | status `done` (same as update-item with `status: "done"`); If-Match optional |
-| delete-item | `DELETE /items/{id}` | also deletes its attachments; If-Match optional |
+| delete-item | `DELETE /items/{id}` | moves the item to its owner's trash (see "Trash"); `409 item_trashed` when it is there already; If-Match optional |
 | triage-item | `POST /items/{id}/triage` | marks triaged (leaves Inbox); no change when already triaged; If-Match optional |
 | reopen-item | `POST /items/{id}/reopen` | status `open` from `done` or `archived` (same as update-item with `status: "open"`): clears `completed_at`, re-arms reminders that have not fired, audits `item.reopen`, emits `item.updated`. An `open` or `in_progress` item is returned unchanged (same revision). If-Match optional. MCP `reopen_item`. |
 
@@ -68,8 +71,36 @@ Updates need `If-Match: "r<revision>"` (or `*`). The quotes are optional: `r3` a
 user's key covers all their sessions, a token's key only that token. Within 24 hours, the same key with the same
 operation and body returns the item it created with **200**, `ETag` and `Idempotent-Replayed: true` (the item as it
 is now; nothing is written, audited or emitted); a first request answers **201**. The same key with another body
-or the other operation is **409 `idempotency_key_reused`**; a key whose item was deleted is 409 too. A malformed key
+or the other operation is **409 `idempotency_key_reused`**; a key whose item was deleted (or is in the trash) is 409 too. A malformed key
 is 422. Keys expire after 24 hours (pruned hourly) and may then be reused.
+
+### Trash
+
+Deleting an item moves it to its owner's trash; nothing is lost until the purge. While an item is in the trash:
+
+- It is absent from every read path except get-item and the trash operations: list-items (filters, `q`, views,
+  `near`), view and label counts, tags and mentions, reminders (they do not fire), notifications (pending ones are
+  never sent), calendar events (the event is removed), webhook deliveries (`item_title` is `null`, redelivery is
+  409), MCP tools and resources. People it was shared with (household, mentions) get 404, and so do its
+  attachments and reminders. `internal/acceptance/trash_leak_test.go` checks every operation.
+- get-item returns it to its owner with `trashed_at`, `trashed_by` and `purge_at`. Every change to it, by its owner,
+  is `409 item_trashed`.
+- The change feed reports it `deleted` when trashed and `created` when restored.
+
+The purge (`items.trash.purge`, hourly) deletes items trashed more than `trash.retention` (default `720h`) ago for
+good, with their attachments (their files go with the next `attachments.purge`), index and full-text rows, in
+batches of 100; it audits `item.purge` and emits `item.deleted`. Orbit has no sub-items, so nothing else moves
+with an item.
+
+| Operation | Method and path | Notes |
+|---|---|---|
+| list-trash | `GET /trash` | the caller's trashed items, most recently trashed first; `cursor`, `limit` |
+| restore-item | `POST /items/{id}/restore` | puts the item back as it was; reminders whose time passed meanwhile become `fired` without a notification; the calendar event comes back if its account still exists. `409 item_not_trashed` for a live item. Audits `item.restore`, emits `item.restored`. If-Match optional. |
+| delete-forever | `DELETE /trash/{id}` | deletes a trashed item for good; `409 item_not_trashed` for a live item. Audits `item.delete`, emits `item.deleted`. If-Match optional. |
+| empty-trash | `DELETE /trash` | deletes every item the caller has in the trash for good → `{ "deleted": n }`. Audits `item.delete` per item and `trash.empty`. |
+
+Only the owner sees, restores or deletes a trashed item (a household member who deleted it gets 404). delete-item
+audits `item.trash` and emits `item.trashed`.
 
 ## Attachment
 
@@ -85,7 +116,8 @@ is 422. Keys expire after 24 hours (pruned hourly) and may then be reused.
 the declared type only tells audio from video in shared containers. `thumb_url` is null when there is none
 (images get a JPEG or PNG thumbnail, at most 640 px, EXIF orientation applied; images over 24 megapixels get none,
 and at most two images are decoded at a time).
-An attachment is visible to whoever can see its item; an unlinked upload only to its uploader.
+An attachment is visible to whoever can see its item; an unlinked upload only to its uploader; the attachments of a
+trashed item only to the item's owner, read-only.
 
 | Operation | Method and path | Notes |
 |---|---|---|

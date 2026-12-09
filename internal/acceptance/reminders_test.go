@@ -152,11 +152,12 @@ func TestRemindersScheduleRecomputeFireSnoozeAndCancel(t *testing.T) {
 		t.Fatalf("a cancelled reminder fired: %d events", n)
 	}
 
-	// Deleting the item deletes its reminders.
+	// Trashing the item hides its reminders; deleting it for good deletes them.
 	c.MustDo(http.MethodDelete, "/items/"+it.ID, nil, 204, nil)
 	if resp := c.Do(http.MethodGet, "/reminders/"+rel.ID, nil); resp.Status != 404 {
-		t.Fatalf("reminder of a deleted item: %d", resp.Status)
+		t.Fatalf("reminder of a trashed item: %d", resp.Status)
 	}
+	c.MustDo(http.MethodDelete, "/trash/"+it.ID, nil, 204, nil)
 	if n := countRows(t, e, `SELECT count(*) FROM reminders`); n != 0 {
 		t.Fatalf("%d reminders left", n)
 	}

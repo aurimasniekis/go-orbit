@@ -267,14 +267,84 @@ func (h *Items) Register(a *api.API) {
 			return itemResult(h.Svc.Triage(ctx, in.ID, rev))
 		})
 
-	api.Register(a, api.Op{ID: "delete-item", Method: http.MethodDelete, Path: "/items/{id}", Summary: "Delete an item",
-		Description: "Permanently deletes the item and its attachments. Prefer completing (status done) or archiving (status archived).",
-		Tags:        tags, Permission: auth.PermItemsWrite, Status: http.StatusNoContent, MCP: api.MCPDestructive},
+	api.Register(a, api.Op{ID: "delete-item", Method: http.MethodDelete, Path: "/items/{id}", Summary: "Delete an item (move it to the trash)",
+		Description: "Moves the item to its owner's trash. It disappears from lists, search, views, counts, reminders and calendars, and people " +
+			"it was shared with lose access; restore-item brings it back as it was. Items in the trash are deleted for good, with their " +
+			"attachments, after trash.retention (30 days by default), or at once with delete-forever or empty-trash. An item already in the " +
+			"trash is 409 item_trashed. Prefer completing (status done) or archiving (status archived).",
+		Tags: tags, Permission: auth.PermItemsWrite, Status: http.StatusNoContent, MCP: api.MCPDestructive},
 		func(ctx context.Context, in *itemMatchPath) (*struct{}, error) {
 			rev, err := in.Revision(false)
 			if err != nil {
 				return nil, err
 			}
 			return nil, h.Svc.Delete(ctx, in.ID, rev)
+		})
+
+	h.registerTrash(a)
+}
+
+// registerTrash adds the trash operations. Only an item's owner sees it in
+// the trash and can restore or delete it.
+func (h *Items) registerTrash(a *api.API) {
+	tags := []string{"Trash"}
+	type listIn struct {
+		api.PageParams
+	}
+	type listOut struct {
+		Body api.Page[items.Item]
+	}
+	api.Register(a, api.Op{ID: "list-trash", Method: http.MethodGet, Path: "/trash", Summary: "List the items in your trash",
+		Description: "Your deleted items, most recently deleted first, with trashed_at and purge_at (when the item is deleted for good). " +
+			"Items in the trash appear nowhere else except get-item.",
+		Tags: tags, Permission: auth.PermItemsRead, MCP: api.MCPRead},
+		func(ctx context.Context, in *listIn) (*listOut, error) {
+			list, next, err := h.Svc.ListTrash(ctx, in.Cursor, in.NormalizeLimit())
+			if err != nil {
+				return nil, err
+			}
+			return &listOut{Body: api.Page[items.Item]{Items: list, NextCursor: next}}, nil
+		})
+
+	api.Register(a, api.Op{ID: "restore-item", Method: http.MethodPost, Path: "/items/{id}/restore", Summary: "Restore an item from the trash",
+		Description: "Puts one of your trashed items back exactly as it was. Reminders whose time passed while it was in the trash are marked " +
+			"fired without a notification. An item that is not in the trash is 409 item_not_trashed.",
+		Tags: tags, Permission: auth.PermItemsWrite, MCP: api.MCPWrite},
+		func(ctx context.Context, in *itemMatchPath) (*itemOut, error) {
+			rev, err := in.Revision(false)
+			if err != nil {
+				return nil, err
+			}
+			return itemResult(h.Svc.Restore(ctx, in.ID, rev))
+		})
+
+	api.Register(a, api.Op{ID: "delete-forever", Method: http.MethodDelete, Path: "/trash/{id}", Summary: "Delete a trashed item for good",
+		Description: "Permanently deletes one of your trashed items and its attachments. It cannot be undone. An item that is not in the " +
+			"trash is 409 item_not_trashed: delete it (delete-item) first.",
+		Tags: tags, Permission: auth.PermItemsWrite, Status: http.StatusNoContent, MCP: api.MCPDestructive},
+		func(ctx context.Context, in *itemMatchPath) (*struct{}, error) {
+			rev, err := in.Revision(false)
+			if err != nil {
+				return nil, err
+			}
+			return nil, h.Svc.DeleteForever(ctx, in.ID, rev)
+		})
+
+	type emptyOut struct {
+		Body struct {
+			Deleted int `json:"deleted" doc:"How many items were deleted for good."`
+		}
+	}
+	api.Register(a, api.Op{ID: "empty-trash", Method: http.MethodDelete, Path: "/trash", Summary: "Empty your trash",
+		Description: "Permanently deletes every item in your trash, with their attachments. It cannot be undone.",
+		Tags:        tags, Permission: auth.PermItemsWrite, MCP: api.MCPDestructive},
+		func(ctx context.Context, _ *struct{}) (*emptyOut, error) {
+			n, err := h.Svc.EmptyTrash(ctx)
+			if err != nil {
+				return nil, err
+			}
+			out := &emptyOut{}
+			out.Body.Deleted = n
+			return out, nil
 		})
 }

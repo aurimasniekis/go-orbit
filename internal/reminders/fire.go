@@ -66,7 +66,7 @@ func (s *Service) fireBatch(ctx context.Context) (int, error) {
 func dueRows(ctx context.Context, tx *sql.Tx, now int64) ([]due, error) {
 	rows, err := tx.QueryContext(ctx, `SELECT `+cols+`, i.owner_id, i.title, i.visibility, i.all_day, i.due_at, i.start_at
 		FROM reminders r JOIN items i ON i.id = r.item_id
-		WHERE r.next_fire_at IS NOT NULL AND r.next_fire_at <= ? ORDER BY r.next_fire_at, r.id LIMIT ?`, now, fireBatch)
+		WHERE r.next_fire_at IS NOT NULL AND r.next_fire_at <= ? AND i.trashed_at IS NULL ORDER BY r.next_fire_at, r.id LIMIT ?`, now, fireBatch)
 	if err != nil {
 		return nil, err
 	}

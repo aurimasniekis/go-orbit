@@ -218,6 +218,14 @@ See [Secrets](#secrets) above and [security.md](security.md#secrets-at-rest).
 
 `max_attempts` is 1 to 50.
 
+## `trash`
+
+| Key and environment variable | Default | Meaning |
+|---|---|---|
+| `trash.retention`<br>`ORBIT_TRASH_RETENTION` | `720h` | How long a deleted item stays in its owner's trash before it is deleted for good, with its attachments. At least 1h. |
+
+The purge runs hourly. Durations use Go syntax (`720h` is 30 days; `d` is not a unit).
+
 ## `push`
 
 | Key and environment variable | Default | Meaning |

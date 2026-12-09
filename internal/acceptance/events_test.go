@@ -95,14 +95,18 @@ func TestItemEventsAreAtomicWithTheChange(t *testing.T) {
 	e.Admin.MustDo(http.MethodPatch, "/items/"+it.ID, map[string]any{"title": "Water the plants"}, 200, nil, "If-Match", "*")
 	e.Admin.MustDo(http.MethodPost, "/items/"+it.ID+"/complete", nil, 200, nil)
 	e.Admin.MustDo(http.MethodDelete, "/items/"+it.ID, nil, 204, nil)
-	if got := outboxTypes(t, e)[2:]; !slices.Equal(got, []string{"orbit.item.updated.v1", "orbit.item.completed.v1", "orbit.item.deleted.v1"}) {
+	e.Admin.MustDo(http.MethodPost, "/items/"+it.ID+"/restore", nil, 200, nil)
+	e.Admin.MustDo(http.MethodDelete, "/items/"+it.ID, nil, 204, nil)
+	e.Admin.MustDo(http.MethodDelete, "/trash/"+it.ID, nil, 204, nil)
+	if got := outboxTypes(t, e)[2:]; !slices.Equal(got, []string{"orbit.item.updated.v1", "orbit.item.completed.v1", "orbit.item.trashed.v1",
+		"orbit.item.restored.v1", "orbit.item.trashed.v1", "orbit.item.deleted.v1"}) {
 		t.Fatalf("outbox %v", got)
 	}
 
 	if _, err := e.App.Publisher.Drain(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if len(sink.types) != 5 {
+	if len(sink.types) != 8 {
 		t.Fatalf("published %v", sink.types)
 	}
 	var created string

@@ -94,7 +94,8 @@ func TestLoadReportsAllProblemsWithKeys(t *testing.T) {
 		"bogus: 1",
 		"links:",
 		"  per_minute: 0", // validation
-
+		"trash:",
+		"  retention: 30m", // validation
 	}, "\n")
 	_, err := Load(Options{
 		Path: "c.yaml", LookupEnv: envFrom(map[string]string{"ORBIT_HTTP_MAX_BODY_BYTES": "lots"}),
@@ -109,6 +110,7 @@ func TestLoadReportsAllProblemsWithKeys(t *testing.T) {
 		"log.level: must be one of",
 		"bogus (line 9): unknown key",
 		"ORBIT_HTTP_MAX_BODY_BYTES: invalid integer",
+		"trash.retention: must be at least 1h",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing problem %q in:\n%s", want, got)

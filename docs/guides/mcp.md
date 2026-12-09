@@ -182,7 +182,7 @@ whenever a call may be retried, so a timeout does not create the item twice.
 - The same key with the same request, from the same token, within 24 hours returns the item that the first call
   created. Nothing is written again.
 - The same key with a different request is a `409 idempotency_key_reused` error.
-- A key whose item was deleted is also 409. Keys can be reused after 24 hours.
+- A key whose item was deleted (or is in the trash) is also 409. Keys can be reused after 24 hours.
 
 ## Resources
 

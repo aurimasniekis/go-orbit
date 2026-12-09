@@ -39,6 +39,12 @@ type Config struct {
 	Telegram Telegram `yaml:"telegram"`
 	Calendar Calendar `yaml:"calendar"`
 	Links    Links    `yaml:"links"`
+	Trash    Trash    `yaml:"trash"`
+}
+
+// Trash configures the trash deleted items land in.
+type Trash struct {
+	Retention time.Duration `yaml:"retention" desc:"How long a deleted item stays in its owner's trash before it is deleted for good, with its attachments. At least 1h."`
 }
 
 // Links configures link previews (POST /links/preview).
@@ -247,6 +253,7 @@ func Defaults() Config {
 		Telegram: Telegram{Mode: "polling", APIBaseURL: "https://api.telegram.org", PollTimeout: 25 * time.Second},
 		Calendar: calendarDefaults(),
 		Links:    Links{Previews: true, PerMinute: 20},
+		Trash:    Trash{Retention: 30 * 24 * time.Hour},
 	}
 }
 
@@ -350,6 +357,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Secrets.Key != "" && !validSecretKey(c.Secrets.Key) {
 		add("secrets.key", "must be 32 bytes encoded as base64 or hex")
+	}
+	if c.Trash.Retention < time.Hour {
+		add("trash.retention", "must be at least 1h")
 	}
 	if w := c.Webhooks; w.PollInterval <= 0 || w.Retention <= 0 {
 		add("webhooks", "poll_interval and retention must be positive durations")
