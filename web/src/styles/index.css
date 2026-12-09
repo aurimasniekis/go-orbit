@@ -182,6 +182,32 @@
     /* No rubber-band bounce or pull-to-refresh of the whole app in the PWA. */
     overscroll-behavior: none;
   }
+  /* iOS 26+ standalone: a fixed, opaque, full-width box at the top edge lets
+     WebKit tint the status bar with the canvas colour instead of drawing its
+     scroll-edge blur. Zero height wherever there is no inset. No
+     backdrop-filter and no pointer-events dependence: WebKit's hit test ignores
+     both. Above the compact title bar (z-30), below the tab bar and overlays. */
+  #status-fill {
+    position: fixed;
+    inset: 0 0 auto 0;
+    z-index: 35;
+    height: env(safe-area-inset-top);
+    background-color: var(--bg-canvas);
+    pointer-events: none;
+  }
+  /* The installed iOS app can launch with a viewport one status bar short
+     (bottom bar floating above an empty band) while 100dvh matches that short
+     viewport. A root of 100vh is taller, which makes iOS grow the app to the
+     full screen. data-standalone is set from navigator.standalone (lib/standalone.ts)
+     because iOS 26 can report display-mode: standalone as false. */
+  @media (display-mode: standalone) {
+    html {
+      min-height: 100vh;
+    }
+  }
+  html[data-standalone] {
+    min-height: 100vh;
+  }
   body {
     min-height: 100dvh;
     background-color: var(--bg-canvas);
