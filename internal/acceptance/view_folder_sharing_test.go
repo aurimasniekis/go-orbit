@@ -17,15 +17,6 @@ import (
 	"github.com/aurimasniekis/go-orbit/internal/query"
 )
 
-func userID(t *testing.T, e *apptest.Env, name string) string {
-	t.Helper()
-	var id string
-	if err := e.App.DB.R.QueryRow(`SELECT id FROM users WHERE username = ?`, name).Scan(&id); err != nil {
-		t.Fatal(err)
-	}
-	return id
-}
-
 // sharedTree is ann's tree in the sharing tests:
 //
 //	Hidden (private)
