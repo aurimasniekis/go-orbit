@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"net/netip"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -276,7 +277,7 @@ func TestCIMDClientIDURLRules(t *testing.T) {
 	base := d.url("")
 	for _, id := range []string{
 		"https://", base, base + "/", base + "/client.json#frag", strings.Replace(base, "https://", "https://user:pw@", 1) + "/client.json",
-		base + "/a/../client.json", base + "/./client.json", base + "/" + strings.Repeat("a", 2048),
+		base + "/a/../client.json", base + "/./client.json", base + "/a/%2e%2e/client.json", base + "/a/%2E%2E/client.json", base + "/%2e/client.json", base + "/a/.%2e/client.json", base + "/a/%2e./client.json", base + "/" + strings.Repeat("a", 2048),
 	} {
 		_, err := e.s.ResolveOAuthClient(context.Background(), id)
 		metaErr(t, err)
@@ -503,13 +504,36 @@ func TestCIMDConcurrentResolveFetchesOnce(t *testing.T) {
 	}
 }
 
+// fillUnused inserts n unused clients of kind created at created; their
+// client_id is https://<host>/c<i> for metadata document clients.
+func (e *oauthEnv) fillUnused(kind, host string, n int, created time.Time) {
+	e.t.Helper()
+	for i := range n {
+		id := "ocl_" + kind + host + strings.Repeat("0", 4) + strconv.Itoa(i)
+		cid := id
+		if kind == OAuthKindCIMD {
+			cid = "https://" + host + "/c" + strconv.Itoa(i)
+		}
+		if _, err := e.s.db.W.Exec(`INSERT INTO oauth_clients (id, client_id, kind, client_name, redirect_uris, grant_types, created_at, updated_at)
+			VALUES (?, ?, ?, 'x', '[]', '[]', ?, ?)`, id, cid, kind, ms(created), ms(created)); err != nil {
+			e.t.Fatal(err)
+		}
+	}
+}
+
+func (e *oauthEnv) clientCount(kind string) int {
+	var n int
+	if err := e.s.db.R.QueryRow(`SELECT count(*) FROM oauth_clients WHERE kind = ?`, kind).Scan(&n); err != nil {
+		e.t.Fatal(err)
+	}
+	return n
+}
+
 func TestCIMDUnusedCap(t *testing.T) {
 	e, d := cimdEnv(t)
-	for i := range cimdMaxUnused {
-		if _, err := e.s.db.W.Exec(`INSERT INTO oauth_clients (id, client_id, kind, client_name, redirect_uris, grant_types, created_at, updated_at)
-			VALUES (?, ?, 'cimd', 'x', '[]', '[]', 0, 0)`, "ocl_cap"+strings.Repeat("0", 3)+string(rune('a'+i%26))+strings.Repeat("z", i/26), "https://example.com/c"+string(rune('a'+i%26))+strings.Repeat("z", i/26)); err != nil {
-			t.Fatal(err)
-		}
+	// Spread over hosts so only the global cap applies; all are fresh.
+	for i := range cimdMaxUnused / cimdMaxUnusedPerHost {
+		e.fillUnused(OAuthKindCIMD, "host"+strconv.Itoa(i)+".example.com", cimdMaxUnusedPerHost, e.clk.Now())
 	}
 	id := d.url("/client.json")
 	d.serve("/client.json", chatGPTDoc(id))
@@ -519,5 +543,128 @@ func TestCIMDUnusedCap(t *testing.T) {
 	}
 	if d.hits.Load() != 0 {
 		t.Error("fetched above the cap")
+	}
+	// Once the oldest are 15 minutes old, a new document takes a place
+	// instead of being refused, and the cap holds.
+	e.clk.Advance(OAuthUnusedEvictAfter + time.Second)
+	c, err := e.s.ResolveOAuthClient(context.Background(), id)
+	if err != nil || c.ClientID != id {
+		t.Fatalf("after the eviction age: %+v %v", c, err)
+	}
+	if n := e.clientCount(OAuthKindCIMD); n != cimdMaxUnused {
+		t.Fatalf("%d clients, want the cap %d", n, cimdMaxUnused)
+	}
+	if e.auditCount("oauth.client.evict") != 1 {
+		t.Fatal("eviction not audited")
+	}
+}
+
+// One host cannot use up the room of others: its own cap applies first.
+func TestCIMDUnusedCapPerHost(t *testing.T) {
+	e, d := cimdEnv(t)
+	e.fillUnused(OAuthKindCIMD, "127.0.0.1", cimdMaxUnusedPerHost, e.clk.Now())
+	e.fillUnused(OAuthKindCIMD, "other.example.com", 3, e.clk.Now())
+	id := d.url("/client.json") // https://127.0.0.1:<port>/client.json
+	d.serve("/client.json", chatGPTDoc(id))
+	_, err := e.s.ResolveOAuthClient(context.Background(), id)
+	if me := metaErr(t, err); !strings.Contains(me.Reason, "too many") {
+		t.Fatalf("reason %q", me.Reason)
+	}
+	// Another host still fits (the global cap is far away).
+	e.s.o.OAuth.RedirectHosts = nil
+	e.fillUnused(OAuthKindCIMD, "third.example.com", 1, e.clk.Now())
+	if n := e.clientCount(OAuthKindCIMD); n != cimdMaxUnusedPerHost+4 {
+		t.Fatalf("%d clients", n)
+	}
+	// A client with a grant does not count against the host.
+	e.clk.Advance(OAuthUnusedEvictAfter + time.Second)
+	if _, err := e.s.ResolveOAuthClient(context.Background(), id); err != nil {
+		t.Fatalf("after the eviction age: %v", err)
+	}
+	if n := e.clientCount(OAuthKindCIMD); n != cimdMaxUnusedPerHost+4 {
+		t.Fatalf("%d clients after eviction", n)
+	}
+}
+
+// Counting and inserting happen in one transaction: concurrent new
+// documents cannot overshoot the per-host cap.
+func TestCIMDUnusedCapConcurrent(t *testing.T) {
+	e, d := cimdEnv(t)
+	var wg sync.WaitGroup
+	n := cimdMaxUnusedPerHost * 3
+	errs := make([]error, n)
+	for i := range n {
+		id := d.url("/c" + strconv.Itoa(i) + ".json")
+		d.serve("/c"+strconv.Itoa(i)+".json", chatGPTDoc(id))
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_, errs[i] = e.s.ResolveOAuthClient(context.Background(), id)
+		}()
+	}
+	wg.Wait()
+	ok := 0
+	for _, err := range errs {
+		if err == nil {
+			ok++
+		}
+	}
+	if got := e.clientCount(OAuthKindCIMD); got != cimdMaxUnusedPerHost || ok != cimdMaxUnusedPerHost {
+		t.Fatalf("stored %d, succeeded %d, want %d", got, ok, cimdMaxUnusedPerHost)
+	}
+}
+
+// A changed document drops the requests that were waiting under the old
+// redirect URIs, and the audit entry has the same shape as for a static
+// client.
+func TestCIMDRefreshChangedRedirectsDropsRequests(t *testing.T) {
+	e, d := cimdEnv(t)
+	ctx := context.Background()
+	id := d.url("/client.json")
+	d.serve("/client.json", chatGPTDoc(id))
+	c, err := e.s.ResolveOAuthClient(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, challenge := pkce()
+	req := e.request(c, "items.read", challenge)
+	if _, err := e.s.GetOAuthRequest(e.session(e.admin), req); err != nil {
+		t.Fatal(err)
+	}
+	// Unchanged redirect URIs keep it; a changed name alone is audited.
+	e.clk.Advance(CIMDMinCache + time.Minute)
+	doc := chatGPTDoc(id)
+	doc["client_name"] = "ChatGPT 2"
+	d.serve("/client.json", doc)
+	if _, err := e.s.ResolveOAuthClient(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.s.GetOAuthRequest(e.session(e.admin), req); err != nil {
+		t.Fatalf("a name change dropped the request: %v", err)
+	}
+	e.clk.Advance(CIMDMinCache + time.Minute)
+	doc["redirect_uris"] = []string{"https://chatgpt.com/other"}
+	d.serve("/client.json", doc)
+	if _, err := e.s.ResolveOAuthClient(ctx, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.s.GetOAuthRequest(e.session(e.admin), req); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("request survived new redirect URIs: %v", err)
+	}
+	var details string
+	if err := e.s.db.R.QueryRow(`SELECT details FROM audit_log WHERE action = 'oauth.client.update' ORDER BY rowid DESC LIMIT 1`).Scan(&details); err != nil {
+		t.Fatal(err)
+	}
+	var m map[string]any
+	if err := json.Unmarshal([]byte(details), &m); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"client_id", "changed", "client_name", "redirect_uris"} {
+		if _, ok := m[k]; !ok {
+			t.Errorf("update audit lacks %q: %s", k, details)
+		}
+	}
+	if ch, _ := m["changed"].([]any); len(ch) != 1 || ch[0] != "redirect_uris" {
+		t.Errorf("changed %v", m["changed"])
 	}
 }
