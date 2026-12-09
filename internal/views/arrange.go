@@ -64,7 +64,8 @@ func subtreeOf(ctx context.Context, q interface {
 
 // Arrange makes the listed folders and views the children of one folder, in
 // this order (positions 1..n for each kind), moving any that were elsewhere.
-// Siblings that are not listed keep their positions. Your own views and
+// Siblings that are not listed follow them (n+1.. in their current order), so
+// no two siblings share a position. Your own views and
 // folders move for everyone; views shared with you move for you only. All of
 // it happens in one transaction.
 func (s *Service) Arrange(ctx context.Context, a Arrangement) (*Arranged, error) {
@@ -87,6 +88,11 @@ func (s *Service) Arrange(ctx context.Context, a Arrangement) (*Arranged, error)
 		if err != nil {
 			return err
 		}
+		moreFolders, moreViews, err := s.renumberUnlisted(ctx, tx, now, uid, a)
+		if err != nil {
+			return err
+		}
+		movedFolders, movedViews = append(movedFolders, moreFolders...), append(movedViews, moreViews...)
 		if len(movedFolders)+len(movedViews) == 0 {
 			return nil
 		}
@@ -228,7 +234,7 @@ func (s *Service) ListIn(ctx context.Context, folder string) ([]View, error) {
 			return nil, err
 		}
 	}
-	list, err := s.List(ctx)
+	list, err := s.list(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -238,5 +244,116 @@ func (s *Service) ListIn(ctx context.Context, folder string) ([]View, error) {
 			out = append(out, v)
 		}
 	}
-	return out, nil
+	return out, s.counts(ctx, out)
+}
+
+// renumberUnlisted gives the caller's own folders and views that sit in the
+// target folder but were not listed the positions n+1.. after the listed
+// ones, keeping their current order, and writes only the rows whose position
+// changes. It returns the ids it changed.
+func (s *Service) renumberUnlisted(ctx context.Context, tx *sql.Tx, now time.Time, uid string, a Arrangement) (folders, views []string, err error) {
+	folders, views = []string{}, []string{}
+	listedF, listedV := map[string]bool{}, map[string]bool{}
+	for _, id := range a.Folders {
+		listedF[id] = true
+	}
+	for _, ref := range a.Views {
+		v, err := s.get(ctx, tx, ref)
+		if err != nil {
+			return nil, nil, err
+		}
+		listedV[v.ID] = true
+	}
+	type sib struct {
+		id, kind string // kind: "own" or "pref" for views
+		pos      int
+	}
+	read := func(q string, args ...any) ([]sib, error) {
+		rows, err := tx.QueryContext(ctx, q, args...)
+		if err != nil {
+			return nil, err
+		}
+		defer rows.Close()
+		var out []sib
+		for rows.Next() {
+			var x sib
+			if err := rows.Scan(&x.id, &x.kind, &x.pos); err != nil {
+				return nil, err
+			}
+			out = append(out, x)
+		}
+		return out, rows.Err()
+	}
+
+	fs, err := read(`SELECT id, 'own', position FROM view_folders WHERE owner_id = ? AND parent_id IS ? ORDER BY position, id`, uid, domain.NullString(a.FolderID))
+	if err != nil {
+		return nil, nil, err
+	}
+	n := 0
+	for _, x := range fs {
+		if listedF[x.id] {
+			continue
+		}
+		n++
+		pos := len(a.Folders) + n
+		if x.pos == pos {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE view_folders SET position = ?, updated_at = ?, revision = revision + 1 WHERE id = ?`, pos, domain.MS(now), x.id); err != nil {
+			return nil, nil, err
+		}
+		f, err := s.getFolder(ctx, tx, x.id)
+		if err != nil {
+			return nil, nil, err
+		}
+		shared, err := sharedFrom(ctx, tx, x.id)
+		if err != nil {
+			return nil, nil, err
+		}
+		if err := recordFolder(ctx, tx, now, s.Events, EvFolderUpdated, changes.Updated, x.id, uid, shared, f.Revision); err != nil {
+			return nil, nil, err
+		}
+		folders = append(folders, x.id)
+	}
+
+	// Views: the caller's own, and the shared-in ones they filed here.
+	vs, err := read(`SELECT id, 'own', position FROM views WHERE NOT system AND owner_id = ? AND folder_id IS ?
+		UNION ALL SELECT p.view_id, 'pref', p.position FROM view_prefs p JOIN views v ON v.id = p.view_id
+			WHERE p.user_id = ? AND p.folder_id IS ? AND p.position IS NOT NULL AND NOT v.system AND v.owner_id IS NOT ?
+		ORDER BY 3, 1`, uid, domain.NullString(a.FolderID), uid, domain.NullString(a.FolderID), uid)
+	if err != nil {
+		return nil, nil, err
+	}
+	n = 0
+	for _, x := range vs {
+		if listedV[x.id] {
+			continue
+		}
+		n++
+		pos := len(a.Views) + n
+		if x.pos == pos {
+			continue
+		}
+		if x.kind == "own" {
+			if _, err := tx.ExecContext(ctx, `UPDATE views SET position = ?, updated_at = ?, revision = revision + 1 WHERE id = ?`, pos, domain.MS(now), x.id); err != nil {
+				return nil, nil, err
+			}
+			v, err := s.get(ctx, tx, x.id)
+			if err != nil {
+				return nil, nil, err
+			}
+			if err := record(ctx, tx, now, s.Events, EvUpdated, changes.Updated, v, v.Revision); err != nil {
+				return nil, nil, err
+			}
+		} else {
+			if _, err := tx.ExecContext(ctx, `UPDATE view_prefs SET position = ?, updated_at = ?, revision = revision + 1 WHERE view_id = ? AND user_id = ?`, pos, domain.MS(now), x.id, uid); err != nil {
+				return nil, nil, err
+			}
+			if err := changes.Record(ctx, tx, now, changes.Change{Kind: changes.KindView, ID: x.id, Action: changes.Updated, OwnerID: uid}); err != nil {
+				return nil, nil, err
+			}
+		}
+		views = append(views, x.id)
+	}
+	return folders, views, nil
 }

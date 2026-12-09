@@ -127,6 +127,59 @@ func TestArrange(t *testing.T) {
 	}
 }
 
+// Unlisted siblings follow the listed ones instead of tying with them.
+func TestArrangeRenumbersUnlistedSiblings(t *testing.T) {
+	e := newFolderEnv(t)
+	x := e.folder(t, e.ann, "X", "")
+	y := e.folder(t, e.ann, "Y", "")
+	z := e.folder(t, e.ann, "Z", "")
+	if _, err := e.svc.Arrange(e.ann, Arrangement{Folders: []string{z.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := e.svc.Arrange(e.ann, Arrangement{Folders: []string{z.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pos := map[string]int{}
+	for _, f := range out.Folders {
+		pos[f.ID] = f.Position
+	}
+	if pos[z.ID] != 1 || pos[x.ID] != 2 || pos[y.ID] != 3 {
+		t.Fatalf("positions after arrange: %v (want Z=1 X=2 Y=3)", pos)
+	}
+	if got := e.scalar(t, `SELECT group_concat(name) FROM (SELECT name FROM view_folders ORDER BY position, name)`); got != "Z,X,Y" {
+		t.Fatalf("order %s", got)
+	}
+
+	// One view moved into a folder goes where asked, ahead of what is there.
+	dest := e.folder(t, e.ann, "Dest", "")
+	a, b, c := e.view(t, e.ann, "A"), e.view(t, e.ann, "B"), e.view(t, e.ann, "C")
+	if _, err := e.svc.Arrange(e.ann, Arrangement{FolderID: dest.ID, Views: []string{a.ID, b.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	out, err = e.svc.Arrange(e.ann, Arrangement{FolderID: dest.ID, Views: []string{c.ID}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]int{}
+	for _, v := range out.Views {
+		if folderOf(&View{FolderID: v.FolderID}) == dest.ID {
+			got[v.ID] = v.Position
+		}
+	}
+	if got[c.ID] != 1 || got[a.ID] != 2 || got[b.ID] != 3 {
+		t.Fatalf("views in dest: %v (want C=1 A=2 B=3)", got)
+	}
+	// Rows already in place are not touched.
+	rev := e.scalar(t, `SELECT revision FROM views WHERE id = ?`, b.ID)
+	if _, err := e.svc.Arrange(e.ann, Arrangement{FolderID: dest.ID, Views: []string{c.ID}}); err != nil {
+		t.Fatal(err)
+	}
+	if after := e.scalar(t, `SELECT revision FROM views WHERE id = ?`, b.ID); after != rev {
+		t.Fatalf("an unchanged sibling was rewritten: %s -> %s", rev, after)
+	}
+}
+
 // deepest returns a new chain of folders four levels deep and its last one.
 func deepest(t *testing.T, e *folderEnv) string {
 	t.Helper()

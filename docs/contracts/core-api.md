@@ -186,8 +186,8 @@ the audit row `view_folder.delete` counts them.
 
 `arrange-views` (`PUT /views/arrange`) takes `{ "folder_id": "" | "vfd_…", "folders": [ids], "views": [ids or slugs] }`
 (at most 200 of each, at least one in all) and makes them the children of that folder in this order, with positions 1..n
-per kind, moving any that were elsewhere, in one transaction with one `view.arrange` audit row. Unlisted siblings keep
-their positions; built-in, unknown or repeated ids are 422; the target must be one of the caller's own folders. Own
+per kind, moving any that were elsewhere, in one transaction with one `view.arrange` audit row. Unlisted siblings of the caller's
+in the target follow them (n+1.. in their current order, only rows whose position changes are written); built-in, unknown or repeated ids are 422; the target must be one of the caller's own folders. Own
 views and folders move for everyone, views shared with the caller are filed for the caller only. It returns
 `{ views, folders }` as the two list operations. `list-views` takes `folder` (a folder id, or `root`) to list the views
 directly in one folder. `order-views` keeps working: positions only matter among siblings.
