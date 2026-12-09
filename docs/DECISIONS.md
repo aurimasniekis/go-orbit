@@ -80,7 +80,11 @@ configurable `mcp.oauth.scopes` (default `items.read`, `items.write`, `settings.
 `tokens.manage`, `audit.read`, `settings.write` and root are never grantable and config validation refuses them.
 Redirect hosts are configurable (`mcp.oauth.redirect_hosts`; empty accepts any https host). Clients are dynamically
 registered, described by a metadata document, or static (created by an admin, public or with a client secret, stored
-as a hash and checked in constant time). An administrator's password reset or disabling an account disconnects the
+as a hash and checked in constant time). A metadata document (an https `client_id`, as ChatGPT uses) is fetched at
+authorization time through the network policy (public addresses only, https, no redirects, 5 s, 16 KiB), must name
+itself as `client_id` and allow the public-client method `none`, and is cached per its HTTP headers clamped to
+5 minutes-24 hours; a transient refetch failure keeps a copy younger than 24 hours. Its redirect URIs outside
+`mcp.oauth.redirect_hosts` are dropped. An administrator's password reset or disabling an account disconnects the
 user's apps; the user's own password change does not. Existing `orb_` API tokens work as before, and OAuth is off by
 default.
 **Why.** ChatGPT and other assistants connect with a sign-in and consent, not a pasted token. Opaque hashed tokens in

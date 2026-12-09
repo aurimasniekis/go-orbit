@@ -4,6 +4,7 @@ package app
 
 import (
 	"context"
+	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -44,6 +45,9 @@ type Options struct {
 	// URL). The zero value allows public destinations only; tests allow
 	// loopback through AllowedCIDRs.
 	FetchPolicy netpolicy.Policy
+	// OAuthMetadataRootCAs replaces the system roots for OAuth client
+	// metadata document fetches (tests serve documents over httptest TLS).
+	OAuthMetadataRootCAs *x509.CertPool
 }
 
 // App holds the running application.

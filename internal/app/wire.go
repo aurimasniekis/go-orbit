@@ -155,6 +155,7 @@ func (a *App) wire(o Options) error {
 			Scopes: c.Auth.OIDC.Scopes, RedirectURL: redirect, DisplayName: c.Auth.OIDC.DisplayName, AllowProvisioning: c.Auth.OIDC.AllowProvisioning}
 	}
 	ao.OAuth = oauthOptions(c)
+	ao.OAuth.MetadataFetcher = &auth.MetadataFetcher{Policy: a.fetchPolicy, RootCAs: o.OAuthMetadataRootCAs}
 	a.Auth = auth.New(a.DB, a.Clock, ao, a.Log, a.Metrics)
 	authapi.SetAuditDB(a.DB)
 	loc, err := time.LoadLocation(c.Locale.Timezone)
@@ -189,8 +190,8 @@ func oauthOptions(c config.Config) *auth.OAuthOptions {
 	for i, s := range o.Scopes {
 		scopes[i] = auth.Permission(s)
 	}
-	return &auth.OAuthOptions{Enabled: o.Enabled && c.MCP.Enabled, Resource: resource, Scopes: scopes, RedirectHosts: o.RedirectHosts, AccessTTL: o.AccessTokenTTL,
-		RefreshTTL: o.RefreshTokenTTL, GrantMaxAge: o.GrantMaxAge, UnusedClientTTL: o.UnusedClientTTL}
+	return &auth.OAuthOptions{Enabled: o.Enabled && c.MCP.Enabled, Resource: resource, Scopes: scopes, RedirectHosts: o.RedirectHosts,
+		ClientMetadataDocuments: o.ClientMetadataDocuments, AccessTTL: o.AccessTokenTTL, RefreshTTL: o.RefreshTokenTTL, GrantMaxAge: o.GrantMaxAge, UnusedClientTTL: o.UnusedClientTTL}
 }
 
 // OpenAPI returns the API document without opening a database.

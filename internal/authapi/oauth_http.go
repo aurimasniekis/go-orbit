@@ -123,12 +123,21 @@ func (h *Handlers) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
 			"The connection request has no valid client_id. Start again from the app; if this keeps happening, the app is misconfigured.")
 		return
 	}
-	// Clients that publish a metadata document are resolved here once
-	// that is supported; until then every client must be registered.
-	c, err := h.Auth.OAuthClientByClientID(ctx, clientID)
+	// A registered client is read from the store; an https client_id is
+	// resolved from its metadata document (fetched or cached).
+	c, err := h.Auth.ResolveOAuthClient(ctx, clientID)
 	if errors.Is(err, auth.ErrNotFound) {
 		oauthErrorPage(w, http.StatusBadRequest, "Unknown app",
 			"This app is not registered with Orbit. Start again from the app so it can register, or ask your administrator to add it.")
+		return
+	}
+	var me *auth.ClientMetadataError
+	if errors.As(err, &me) {
+		status, title := http.StatusBadRequest, "Orbit cannot verify this app"
+		if me.Transient {
+			status, title = http.StatusBadGateway, "Orbit could not reach this app"
+		}
+		oauthErrorPage(w, status, title, "The app's metadata document at "+clientID+" cannot be used: "+me.Reason+". Start again from the app; if this keeps happening, the app is misconfigured.")
 		return
 	}
 	if err != nil {

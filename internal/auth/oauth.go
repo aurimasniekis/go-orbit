@@ -67,7 +67,13 @@ type OAuthOptions struct {
 	Scopes []Permission
 	// RedirectHosts limits redirect URI hosts (exact, or *.example.com for
 	// subdomains); empty accepts any.
-	RedirectHosts   []string
+	RedirectHosts []string
+	// ClientMetadataDocuments accepts https client_ids whose metadata
+	// document Orbit fetches (mcp.oauth.client_metadata_documents).
+	ClientMetadataDocuments bool
+	// MetadataFetcher fetches those documents; nil uses a fetcher that
+	// reaches public addresses only.
+	MetadataFetcher *MetadataFetcher
 	AccessTTL       time.Duration
 	RefreshTTL      time.Duration
 	GrantMaxAge     time.Duration // 0 = no limit
