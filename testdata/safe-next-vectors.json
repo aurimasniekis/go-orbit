@@ -1,0 +1,110 @@
+[
+ {
+  "next": "/inbox",
+  "ok": true
+ },
+ {
+  "next": "/views/diy?layout=board#x",
+  "ok": true
+ },
+ {
+  "next": "/connect?request=x",
+  "ok": true
+ },
+ {
+  "next": "/connect?request=x&y=%2Fz",
+  "ok": true
+ },
+ {
+  "next": "/",
+  "ok": true
+ },
+ {
+  "next": "/apis",
+  "ok": true
+ },
+ {
+  "next": "/api",
+  "ok": true
+ },
+ {
+  "next": null,
+  "ok": false
+ },
+ {
+  "next": "",
+  "ok": false
+ },
+ {
+  "next": "inbox",
+  "ok": false
+ },
+ {
+  "next": "https://evil.example",
+  "ok": false
+ },
+ {
+  "next": "//evil.example",
+  "ok": false
+ },
+ {
+  "next": "/\\evil.example",
+  "ok": false
+ },
+ {
+  "next": "/%2fevil.example",
+  "ok": false
+ },
+ {
+  "next": "/%2Fevil.example",
+  "ok": false
+ },
+ {
+  "next": "/%5Cevil",
+  "ok": false
+ },
+ {
+  "next": "/%5cevil",
+  "ok": false
+ },
+ {
+  "next": "javascript:alert(1)",
+  "ok": false
+ },
+ {
+  "next": "/sign-in",
+  "ok": false
+ },
+ {
+  "next": "/sign-in?next=/x",
+  "ok": false
+ },
+ {
+  "next": "/sign-in#x",
+  "ok": false
+ },
+ {
+  "next": "/api/v1/auth/sign-out",
+  "ok": false
+ },
+ {
+  "next": "/foo\nbar",
+  "ok": false
+ },
+ {
+  "next": "/foo\tbar",
+  "ok": false
+ },
+ {
+  "next": "/a\\b",
+  "ok": false
+ },
+ {
+  "next": "/./sign-in",
+  "ok": false
+ },
+ {
+  "next": "/x/../api/v1/x",
+  "ok": false
+ }
+]

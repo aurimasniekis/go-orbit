@@ -23,19 +23,34 @@ export const DEFAULT_AFTER_SIGN_IN = '/today'
  * or loop back to the sign-in page falls back to Today.
  */
 export function safeNext(next: string | undefined | null): string {
-  if (!next || typeof next !== 'string') return DEFAULT_AFTER_SIGN_IN
-  if (!next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\')) return DEFAULT_AFTER_SIGN_IN
-  if (next.includes('\\') || [...next].some((ch) => ch.charCodeAt(0) < 0x20)) return DEFAULT_AFTER_SIGN_IN
-  if (/^\/(%2f|%5c)/i.test(next)) return DEFAULT_AFTER_SIGN_IN
+  return checkedNext(next) ?? DEFAULT_AFTER_SIGN_IN
+}
+
+/**
+ * checkedNext is safeNext without the fallback: the safe path, or undefined.
+ * It mirrors SafeNext in internal/auth/safenext.go; both run
+ * testdata/safe-next-vectors.json, so change them together.
+ */
+export function checkedNext(next: string | undefined | null): string | undefined {
+  if (!next || typeof next !== 'string') return undefined
+  if (!next.startsWith('/') || next.startsWith('//') || next.startsWith('/\\')) return undefined
+  if (next.includes('\\') || [...next].some((ch) => ch.charCodeAt(0) < 0x20)) return undefined
+  if (/^\/(%2f|%5c)/i.test(next)) return undefined
   let url: URL
   try {
     url = new URL(next, 'http://orbit.invalid')
   } catch {
-    return DEFAULT_AFTER_SIGN_IN
+    return undefined
   }
-  if (url.origin !== 'http://orbit.invalid') return DEFAULT_AFTER_SIGN_IN
-  if (url.pathname === '/sign-in' || url.pathname.startsWith('/api/')) return DEFAULT_AFTER_SIGN_IN
+  if (url.origin !== 'http://orbit.invalid') return undefined
+  if (url.pathname === '/sign-in' || url.pathname.startsWith('/api/')) return undefined
   return url.pathname + url.search + url.hash
+}
+
+/** oidcStartHref is the single sign-on start link, carrying a safe `next` through the provider round trip. */
+export function oidcStartHref(next: string | undefined | null): string {
+  const safe = checkedNext(next)
+  return '/api/v1/auth/oidc/start?purpose=login' + (safe ? `&next=${encodeURIComponent(safe)}` : '')
 }
 
 const errorText: Record<string, string> = {

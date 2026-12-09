@@ -300,7 +300,17 @@ func oidcEnv(t *testing.T, idp *fakeIdP, f func(*config.Config), opts ...apptest
 // oidcLogin drives the browser through start -> provider -> callback.
 func oidcLogin(t *testing.T, e *apptest.Env, idp *fakeIdP, c *apptest.Client, purpose string) *apptest.Response {
 	t.Helper()
-	r := c.Do(http.MethodGet, "/auth/oidc/start?purpose="+purpose, nil)
+	return oidcLoginNext(t, e, idp, c, purpose, "")
+}
+
+// oidcLoginNext is oidcLogin with the sign-in page's next parameter.
+func oidcLoginNext(t *testing.T, e *apptest.Env, idp *fakeIdP, c *apptest.Client, purpose, next string) *apptest.Response {
+	t.Helper()
+	start := "/auth/oidc/start?purpose=" + purpose
+	if next != "" {
+		start += "&next=" + url.QueryEscape(next)
+	}
+	r := c.Do(http.MethodGet, start, nil)
 	if r.Status != 302 {
 		t.Fatalf("start: %d %s", r.Status, r.Body)
 	}
@@ -373,6 +383,25 @@ func TestOIDCProvisioningAndVerification(t *testing.T) {
 	}
 }
 
+func TestOIDCLoginKeepsNext(t *testing.T) {
+	idp := newFakeIdP(t)
+	e := oidcEnv(t, idp, func(c *config.Config) { c.Auth.OIDC.AllowProvisioning = true })
+	for _, tc := range []struct{ next, want string }{
+		{"/connect?request=x", "/connect?request=x"},
+		{"", "/"},
+		{"https://evil.example", "/"},
+		{"//evil.example", "/"},
+		{"/\\evil.example", "/"},
+		{"/sign-in", "/"},
+		{"/api/v1/auth/sign-out", "/"},
+	} {
+		r := oidcLoginNext(t, e, idp, e.NewBrowser(), "login", tc.next)
+		if r.Status != 302 || r.Header.Get("Location") != tc.want {
+			t.Errorf("next=%q: %d %q, want %q", tc.next, r.Status, r.Header.Get("Location"), tc.want)
+		}
+	}
+}
+
 func TestPasswordLoginDisabledRedirectsToOIDC(t *testing.T) {
 	idp := newFakeIdP(t)
 	e := oidcEnv(t, idp, func(c *config.Config) { c.Auth.PasswordLogin = true })
@@ -382,6 +411,14 @@ func TestPasswordLoginDisabledRedirectsToOIDC(t *testing.T) {
 	r := c.Do(http.MethodGet, "!/sign-in", nil)
 	if r.Status != 302 || r.Header.Get("Location") != "/api/v1/auth/oidc/start?purpose=login" {
 		t.Fatalf("sign-in page did not redirect: %d %s", r.Status, r.Header.Get("Location"))
+	}
+	r = c.Do(http.MethodGet, "!/sign-in?next="+url.QueryEscape("/connect?request=x"), nil)
+	if want := "/api/v1/auth/oidc/start?purpose=login&next=" + url.QueryEscape("/connect?request=x"); r.Header.Get("Location") != want {
+		t.Fatalf("next not carried: %q", r.Header.Get("Location"))
+	}
+	r = c.Do(http.MethodGet, "!/sign-in?next="+url.QueryEscape("https://evil.example"), nil)
+	if r.Header.Get("Location") != "/api/v1/auth/oidc/start?purpose=login" {
+		t.Fatalf("unsafe next carried: %q", r.Header.Get("Location"))
 	}
 	if r := c.Do(http.MethodPost, "/auth/sign-in", map[string]string{"username": "admin", "password": apptest.AdminPassword}); r.Code != "password_login_disabled" {
 		t.Fatalf("password sign-in allowed: %d %s", r.Status, r.Body)
