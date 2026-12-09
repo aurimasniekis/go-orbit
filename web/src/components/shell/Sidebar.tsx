@@ -1,12 +1,13 @@
 import * as React from 'react'
 import { Link } from '@tanstack/react-router'
 import type { LucideIcon } from 'lucide-react'
-import { PanelLeftClose, PanelLeftOpen, Plus, Zap } from 'lucide-react'
+import { FolderPlus, PanelLeftClose, PanelLeftOpen, Plus, Zap } from 'lucide-react'
 import { Logo } from '@/components/brand/Logo'
 import { IconButton } from '@/components/ui/button'
 import { KbdCombo } from '@/components/ui/kbd'
 import { Tooltip } from '@/components/ui/tooltip'
 import { openComposer } from '@/features/composer/composer-store'
+import { openNewFolder } from '@/features/views/folder-dialogs'
 import { openNewView } from '@/features/views/new-view'
 import { SidebarViews } from '@/features/views/SidebarViews'
 import { useViews } from '@/features/views/useViews'
@@ -80,7 +81,8 @@ export function Sidebar({ collapsed, canToggle }: { collapsed: boolean; canToggl
 
         <NavGroup label="Views" collapsed={collapsed}>
           <SidebarViews collapsed={collapsed} />
-          <NavButton label="New view" icon={Plus} onClick={openNewView} collapsed={collapsed} muted />
+          <NavButton label="New view" icon={Plus} onClick={() => openNewView()} collapsed={collapsed} muted />
+          <NavButton label="New folder" icon={FolderPlus} onClick={() => openNewFolder()} collapsed={collapsed} muted />
         </NavGroup>
 
         {automations.length > 0 && (

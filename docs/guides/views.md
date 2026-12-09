@@ -32,7 +32,7 @@ Create one from **New view** in the sidebar. A view has:
 | `options` | Per-layout settings and quick filters (below). Free-form JSON, at most 8 KiB. |
 | `shared_with` | User ids who also see the view. Only the creator can change or delete it. |
 
-Views are ordered by dragging them in the sidebar. Sharing a view does not share the items: each person sees the
+Views are ordered by dragging them in the sidebar, and can be filed into [folders](#folders). Sharing a view does not share the items: each person sees the
 items that they can see and that match the filter.
 
 ### Editing
@@ -51,6 +51,87 @@ bottom sheet on phones). The page previews your draft (filter, sort, layout, opt
 If someone else saved the view while you were editing, Save shows a conflict banner instead of overwriting.
 
 ![The Edit view drawer beside a board: name, description, a filter builder with three conditions marked Valid filter, and the layout choices](../../site/public/screenshots/view-editor.png "Edit view: the filter builder, with the page previewing the draft")
+
+## Folders
+
+Folders keep a long list of views tidy. A folder holds views and other folders, up to four levels deep, and each
+person can have 200. Built-in views (Inbox, Today, Upcoming, Anytime) stay at the top and cannot be filed.
+
+![The sidebar with a Trips folder open: Japan inside it holds the Flights view, and Hotels sits next to Japan](../../site/public/screenshots/folders-sidebar.png "The sidebar: folders first, then views, nested")
+
+### On a computer
+
+- **New folder** in the sidebar (or the command palette) makes one. Give it a name, an icon and a description.
+- The chevron opens and closes a folder, and the sidebar remembers which are open on this device. A folder that
+  holds the page you are on opens by itself. Clicking the name opens the folder page.
+- The **⋯** on every folder and view has Open, Edit, Share, New view here, New folder here, **Move to…** and
+  Delete. Drag the grip beside a row (or use the keyboard on it) to reorder it among its neighbours.
+- **Move to…** opens a list of your folders. Places that would put a folder inside itself, past four levels or
+  where it already is are greyed out with the reason. Dragging a row into another folder is not supported; use
+  Move to….
+- The **Folder** row of the Edit view drawer files a view; **New view here** starts one inside a folder.
+
+![The Move Hotels dialog: Top level and the folders, with Trips marked Already here](../../site/public/screenshots/folders-move.png "Move to…")
+
+### On a phone
+
+The Views tab lists your folders as cards above your views. A card opens the folder page; its **⋯** (always
+visible) has the same actions as on a computer, and Move to… is a sheet with large rows.
+
+![The Views tab on a phone: the smart views, a Trips folder card with its menu, and New view and New folder](../../site/public/screenshots/phone-folders.png "The Views tab")
+
+### The folder page
+
+`/folders/<id>` has two tabs:
+
+- **Contents** shows the subfolders and views of the folder as cards.
+- **All items** lists every item that matches **any** view in the folder or in a folder below it, each item once.
+
+![The Trips folder, All items tab: three items that match the Flights and Hotels views, newest first](../../site/public/screenshots/folders-all-items.png "All items")
+
+How All items works:
+
+- The views' filters are combined with OR. A view with an empty filter makes All items everything you can see.
+- Each filter is read **as you**: `me()` is you, and you only get items you may see. In a view shared with you,
+  `owner == me()` therefore lists your items, not the owner's.
+- Sort it with the menu (newest first by default). It is a plain list: no grouping or layouts, and no count.
+- At most 50 views are combined; a bigger folder says so, and you open a subfolder. A view whose filter no
+  longer compiles is skipped.
+
+### Deleting a folder
+
+Delete asks what to do with what is inside. By default **nothing is deleted**: the subfolders and views move to
+the folder's parent (or the top level). Tick **Also delete the N views inside** to delete the folder, its
+subfolders and your views in them for good. Views shared with you and shared folders you had filed there are only
+moved to the parent. The box is off by default and disabled when there are no views of yours inside.
+
+![The delete dialog: one view directly inside moves to Trips, with the box Also delete the 1 view inside unchecked](../../site/public/screenshots/folders-delete.png "Delete a folder")
+
+### Sharing a folder
+
+**Share…** in a folder's ⋯ menu picks people (anyone with an Orbit account who appears in People & bots).
+
+![The Share Trips dialog with Bea ticked](../../site/public/screenshots/folders-share.png "Share a folder")
+
+- Sharing a folder shares **every view and subfolder in it, now and later**, with the people you chose, read-only:
+  they can open and duplicate the views, but only you change them. Each person still sees only the items they may
+  see, matched by the view's filter.
+- **Moving shares too.** A view or folder you move into a shared folder is shared with its people; moving it out
+  stops that, unless it is shared another way. The Move to… dialog says who gains or loses sight before you
+  confirm. Views shared with you that you filed in your own folder are never passed on.
+- The people you share with see the folder at the top of their list (or in one of their own folders if they
+  move it there with Move to…) and below it your folders and order. Nothing above it is shown to them. They
+  cannot edit, share, delete or file things in it, and they cannot hide it; you can stop sharing at any time and
+  it disappears from their screens at once.
+- Deleting a shared folder deletes it for everyone, and the views deleted with it too.
+
+### Assistants and Terraform
+
+- The MCP tools `list_view_folders`, `get_view_folder`, `create_view_folder`, `update_view_folder`,
+  `delete_view_folder` (destructive; `delete_views=true` also deletes your views inside) and `arrange_views`
+  (move and order folders and views in one call) work on the same folders. `find_items` takes `folder` for All
+  items, `list_views` takes `folder` to list one folder's views, and `orbit://view-folders` lists the tree.
+- Views carry `folder_id`. An update that leaves it out keeps the view where it is.
 
 ## Layouts
 
@@ -158,4 +239,7 @@ change the filter instead.
 - `list_views` and the `orbit://views` resource give an assistant every view with its filter and item count.
   `find_items` takes `view=<slug>`.
 - `orbit_view` in the Terraform provider manages views, and can adopt the built-in ones.
-- `order_views` (`PUT /api/v1/views/order`) sets the order of custom views.
+- `order_views` (`PUT /api/v1/views/order`) sets the order of custom views. Views inside a folder shared with you keep
+  their owner's order: `order_views` skips them without an error, while `arrange_views` refuses them with 422
+  `folder_not_yours`.
+- Folders have their own tools; see [Folders](#folders).
