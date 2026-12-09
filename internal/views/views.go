@@ -170,20 +170,31 @@ func (s *Service) Env(ctx context.Context) query.Env {
 // List returns visible views: system views first (in their fixed order),
 // then custom views by the caller's position and name.
 func (s *Service) List(ctx context.Context) ([]View, error) {
+	list, err := s.list(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return list, s.counts(ctx, list)
+}
+
+// list returns the visible views without their item counts.
+func (s *Service) list(ctx context.Context) ([]View, error) {
 	vis, args := visible(ctx)
 	sel, sargs := selectView(ctx)
 	list, err := store.Query(ctx, s.DB.R, scan, sel+` WHERE `+vis+`
 		ORDER BY v.system DESC, CASE WHEN v.system THEN v.position ELSE coalesce(p.position, v.position) END, v.name COLLATE NOCASE, v.id`,
 		append(sargs, args...)...)
-	if err != nil {
-		return nil, err
-	}
+	return list, err
+}
+
+// counts fills in the item count of each view.
+func (s *Service) counts(ctx context.Context, list []View) (err error) {
 	for i := range list {
 		if list[i].ItemCount, err = s.count(ctx, list[i].Filter); err != nil {
-			return nil, err
+			return err
 		}
 	}
-	return list, nil
+	return nil
 }
 
 func (s *Service) count(ctx context.Context, filter string) (int, error) {
@@ -474,7 +485,9 @@ func (s *Service) Update(ctx context.Context, idOrSlug string, rev int64, in Vie
 				return err
 			}
 		}
-		if in.Position != nil {
+		// A move to another folder goes last there; a position that merely
+		// repeats the current one (a full PUT sends it back) must not undo that.
+		if in.Position != nil && (folder == oldFolder || *in.Position != cur.Position) {
 			pos = *in.Position
 		}
 		id = cur.ID

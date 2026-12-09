@@ -30,12 +30,24 @@ func viewResult(v *views.View, err error) (*viewOut, error) {
 
 // Register adds the view operations.
 func (h *Views) Register(a *api.API) {
+	h.registerFolders(a)
 	tags := []string{"Views"}
 	api.Register(a, api.Op{ID: "list-views", Method: http.MethodGet, Path: "/views", Summary: "List views",
 		Description: "Saved views you can see: the built-in inbox, today, upcoming and anytime first, then custom views by position. Each has a " +
 			"filter, layout and item_count. Pass a view's slug to find_items (view=…) to list its items.",
 		Tags: tags, Permission: auth.PermItemsRead, MCP: api.MCPRead},
-		func(ctx context.Context, _ *struct{}) (*itemsBody[views.View], error) { return wrap(h.Svc.List(ctx)) })
+		func(ctx context.Context, in *struct {
+			Folder string `query:"folder" maxLength:"64" doc:"List only the views directly in this folder: a view folder id (vfd_…), or root for the top level."`
+		}) (*itemsBody[views.View], error) {
+			if in.Folder == "" {
+				return wrap(h.Svc.List(ctx))
+			}
+			folder, err := folderParam(in.Folder)
+			if err != nil {
+				return nil, err
+			}
+			return wrap(h.Svc.ListIn(ctx, folder))
+		})
 	type viewPath struct {
 		ID string `path:"id" maxLength:"64" doc:"View id (viw_…) or slug (e.g. today)."`
 	}

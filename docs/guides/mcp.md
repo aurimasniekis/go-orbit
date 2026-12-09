@@ -172,6 +172,7 @@ whenever a call may be retried, so a timeout does not create the item twice.
 |---|---|
 | `orbit://label-keys` | Every label key with its display name, type, defined values and the values in use with counts. |
 | `orbit://views` | The built-in and custom views with their filters and item counts. |
+| `orbit://view-folders` | The user's folders of views, flat and in tree order, with depth and view counts. |
 | `orbit://people` | Everyone who can be mentioned: users and webhook personas. |
 | `orbit://summary` | Version, timezone and which integrations are enabled. No secrets. |
 
