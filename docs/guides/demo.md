@@ -9,7 +9,8 @@ orbit demo --listen 127.0.0.1:8091 --data-dir /tmp/orbit-demo
 ```
 
 Sign in as **demo** / **orbit-demo-password**. These credentials are for the demo only; never use the demo
-command for real data.
+command for real data. OAuth for MCP apps is switched on in the demo when it listens on a loopback address
+(the default), so the Connect page can be tried.
 
 ![The Today view of the demo: eight items with overdue, place, urgency and project chips, beside the sidebar with smart views, custom views and automations](../../site/public/screenshots/today.png "Today on the demo data")
 
@@ -22,7 +23,6 @@ command for real data.
 | `--listen` | `127.0.0.1:8080` | Address to serve on. |
 | `--data-dir` | `.data-demo` | Database, attachment files and generated key; created if missing. |
 | `--clock` | (real clock) | Freeze the clock at an RFC 3339 time, for deterministic screenshots and tests. |
-| `--oauth` | off | Let apps connect with OAuth (`mcp.oauth.enabled` with dynamic registration), to try the connected-apps screens. The public URL is the loopback listen address, which OAuth accepts over plain http. |
 | `--seed` | `auto` | `rich` seeds the sample data, `none` only the demo user, `auto` is `rich` unless `--clock` is set (the end-to-end tests run with a frozen clock and create their own data). |
 
 ## The sample data

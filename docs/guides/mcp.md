@@ -127,6 +127,23 @@ API tokens work either way. Everything below happens only for the MCP endpoint: 
 This has been exercised with a fake OAuth client in the test suite; it has not been verified against ChatGPT itself
 yet (see [Known limits](../../README.md#known-limits)).
 
+### The consent page
+
+The app sends you to Orbit's **Connect** page
+(`/connect`), after you sign in if you are not already. The page shows:
+
+- **Who is asking**: the app's name and, for an app that registered itself, an *Unverified app* badge, because anyone
+  can register an app under any name. Apps an administrator added show *Added by an administrator*.
+- **Where you will be sent** after you decide, with a warning when the app runs on your own device (localhost).
+- **What it may do**, as checkboxes. `items.read` is always needed and cannot be unticked. The app's requested
+  permissions start ticked, as do the ones you granted it before. Untick what you do not want to give; Orbit grants only
+  the ticked permissions. Permissions an app can never receive (user, token, audit and settings-write access) are listed
+  as not available to apps.
+
+**Approve** needs a recent sign-in; Orbit asks for your password or authenticator code if yours is older than
+`auth.reauth_window`. **Deny** tells the app you refused. A request that expired, was already decided or was started in
+another browser shows *This request has expired*: start again from the app.
+
 ### How an app is identified
 
 | Kind | How it comes to exist | Shown on the consent page as |
@@ -272,6 +289,7 @@ whenever a call may be retried, so a timeout does not create the item twice.
 |---|---|
 | `orbit://label-keys` | Every label key with its display name, type, defined values and the values in use with counts. |
 | `orbit://views` | The built-in and custom views with their filters and item counts. |
+| `orbit://view-folders` | The user's folders of views, flat and in tree order, with depth and view counts. |
 | `orbit://people` | Everyone who can be mentioned: users and webhook personas. |
 | `orbit://summary` | Version, timezone and which integrations are enabled. No secrets. |
 

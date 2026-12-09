@@ -25,9 +25,11 @@ declare const self: ServiceWorkerGlobalScope
 
 /**
  * Paths the worker must never answer, even for navigations. /sign-in stays on
- * the network because the server may redirect it straight to single sign-on.
+ * the network because the server may redirect it straight to single sign-on;
+ * /oauth/ and /.well-known/ are server endpoints (an app's authorization
+ * request must reach the server, not the app shell).
  */
-const NETWORK_ONLY = [/^\/api\//, /^\/healthz/, /^\/readyz/, /^\/metrics/, /^\/sign-in/]
+const NETWORK_ONLY = [/^\/api\//, /^\/healthz/, /^\/readyz/, /^\/metrics/, /^\/sign-in/, /^\/oauth\//, /^\/\.well-known\//]
 
 /** Keep in step with lib/offline (persist.ts THUMBS_CACHE, index.ts SYNC_TAG). */
 const THUMBS_CACHE = 'orbit-thumbs'

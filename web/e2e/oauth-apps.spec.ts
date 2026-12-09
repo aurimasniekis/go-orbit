@@ -5,7 +5,6 @@ import type { Page } from '@playwright/test'
 import { expect, expectAccessible, expectNoPageScroll, isPhone, signIn, test } from './fixtures'
 
 // The server runs with OAuth for MCP apps on (orbit demo --oauth).
-test.use({ demoOAuth: true })
 
 // Screenshots are written only when ORBIT_SCREENSHOTS_DIR is set.
 const SHOTS = process.env.ORBIT_SCREENSHOTS_DIR

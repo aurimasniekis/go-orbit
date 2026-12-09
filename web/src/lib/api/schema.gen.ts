@@ -1626,6 +1626,58 @@ export interface paths {
         patch: operations["update-user"];
         trace?: never;
     };
+    "/view-folders": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List view folders
+         * @description Your folders of views, flat, in tree order (each folder followed by its subfolders). Every folder has parent_id, depth (1 at the top level, at most 4) and view_count (views directly inside). Folders are personal: they organise your own list of views, and a folder shared_with other users shares every view inside it. Views carry folder_id; list_views folder=… lists one folder's views.
+         */
+        get: operations["list-view-folders"];
+        put?: never;
+        /**
+         * Create a view folder
+         * @description Creates a folder for your views, last among its siblings. parent_id nests it in another of your folders (at most 4 levels, 200 folders); omit it for the top level. shared_with lists user ids who then see the folder and every view inside it.
+         */
+        post: operations["create-view-folder"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/view-folders/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get a view folder
+         * @description Returns one folder with its path (the folders above it, top level first) and, for its owner, subtree counts of what is inside it at any depth (folders, own_views, other_views, shared_out_views).
+         */
+        get: operations["get-view-folder"];
+        /**
+         * Replace a view folder
+         * @description Replaces name, icon, description and shared_with. An omitted parent_id or position keeps the folder where it is; parent_id "" moves it to the top level and another folder id moves it last into that folder (422 folder_cycle into itself or below, folder_too_deep past 4 levels). Only the owner changes a folder. Send the revision as If-Match, quoted or not, or * to overwrite.
+         */
+        put: operations["update-view-folder"];
+        post?: never;
+        /**
+         * Delete a view folder
+         * @description Deletes a folder. It never deletes views: its subfolders and views move to the folder's parent, after what is already there. If the folder was shared, the people it was shared with lose it.
+         */
+        delete: operations["delete-view-folder"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/views": {
         parameters: {
             query?: never;
@@ -1644,6 +1696,26 @@ export interface paths {
          * @description Saves a filter as a named view owned by you. The filter uses the same language as find_items and is validated; use validate_filter first to check it. shared_with lists user ids who may also see the view. folder_id files it in one of your view folders (last there); omit it for the top level.
          */
         post: operations["create-view"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/views/arrange": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Arrange folders and views
+         * @description Makes the listed folders and views the children of one folder (folder_id; omit it for the top level) in this order, positions 1..n for each kind, moving any that were elsewhere. This is how to move things between folders and reorder them in one call: it is atomic. Siblings you do not list follow the listed ones (listed first, then unlisted siblings by position and name), so no two share a position. Your own views and folders move for everyone; views shared with you are filed for you only. Built-in views cannot be listed. 422 folder_cycle / folder_too_deep as update_view_folder. Returns every view and folder, as list_views and list_view_folders.
+         */
+        put: operations["arrange-views"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1852,6 +1924,20 @@ export interface components {
         ApproveInBody: {
             /** @description The permissions you grant, a subset of the request's available scopes; items.read is required. */
             scopes: string[];
+        };
+        ArrangeInBody: {
+            /** @description The folder that gets the listed folders and views (vfd_…); omitted or "" is the top level. */
+            folder_id?: string;
+            /** @description Folder ids in the order you want them; they get positions 1..n. */
+            folders?: string[];
+            /** @description Custom view ids (or slugs) in the order you want them; they get positions 1..n. */
+            views?: string[];
+        };
+        Arranged: {
+            /** @description Every folder you can see, as list-view-folders. */
+            folders: components["schemas"]["Folder"][];
+            /** @description Every view you can see, as list-views. */
+            views: components["schemas"]["View"][];
         };
         Attachment: {
             /** Format: date-time */
@@ -2265,6 +2351,63 @@ export interface components {
             error?: components["schemas"]["ExprError"];
             value: unknown;
         };
+        Folder: {
+            /** Format: date-time */
+            created_at: string;
+            /**
+             * Format: int64
+             * @description 1 for a top-level folder, up to 4.
+             */
+            depth: number;
+            description: string;
+            /** @description Lucide icon name; empty shows a folder. */
+            icon: string;
+            id: string;
+            name: string;
+            owner_id: string;
+            /** @description The folder this one is in; null at the top level. */
+            parent_id: string | null;
+            /** @description The folders above this one, top level first (get-view-folder only). */
+            path?: components["schemas"]["FolderRef"][];
+            /**
+             * Format: int64
+             * @description Order among the folders with the same parent.
+             */
+            position: number;
+            /** Format: int64 */
+            revision: number;
+            /** @description User ids this folder is shared with, with everything inside it. */
+            shared_with: string[];
+            /** @description What is inside this folder, at any depth (get-view-folder only; owners only). */
+            subtree?: components["schemas"]["Subtree"];
+            /** Format: date-time */
+            updated_at: string;
+            /**
+             * Format: int64
+             * @description Views directly in this folder that you can see.
+             */
+            view_count: number;
+        };
+        FolderInput: {
+            description?: string;
+            /** @description Lucide icon name. */
+            icon?: string;
+            name: string;
+            /** @description Parent folder id; "" for the top level. On update, omitted keeps the folder where it is. */
+            parent_id?: string;
+            /**
+             * Format: int64
+             * @description Order among the parent's folders; omitted puts a new or moved folder last and keeps the place otherwise.
+             */
+            position?: number;
+            /** @description User ids to share the folder, and everything inside it, with. */
+            shared_with?: string[];
+        };
+        FolderRef: {
+            icon: string;
+            id: string;
+            name: string;
+        };
         GrantsOutBody: {
             items: components["schemas"]["OAuthGrant"][];
         };
@@ -2405,6 +2548,9 @@ export interface components {
         };
         ItemsBodyCalendarBody: {
             items: components["schemas"]["Calendar"][];
+        };
+        ItemsBodyFolderBody: {
+            items: components["schemas"]["Folder"][];
         };
         ItemsBodyLabelFacetBody: {
             items: components["schemas"]["LabelFacet"][];
@@ -3320,6 +3466,28 @@ export interface components {
             caldav: components["schemas"]["ProviderStatus"];
             /** @description Google needs calendar.google.client_id and client_secret. */
             google: components["schemas"]["ProviderStatus"];
+        };
+        Subtree: {
+            /**
+             * Format: int64
+             * @description Folders inside this one, at any depth.
+             */
+            folders: number;
+            /**
+             * Format: int64
+             * @description Views shared with you that you filed in this folder or below.
+             */
+            other_views: number;
+            /**
+             * Format: int64
+             * @description Your views filed in this folder or below.
+             */
+            own_views: number;
+            /**
+             * Format: int64
+             * @description Of your views, those shared with other people.
+             */
+            shared_out_views: number;
         };
         TOTPEnrollment: {
             /** @description otpauth:// URI for QR codes. */
@@ -7248,9 +7416,181 @@ export interface operations {
             };
         };
     };
-    "list-views": {
+    "list-view-folders": {
         parameters: {
             query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ItemsBodyFolderBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "create-view-folder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FolderInput"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Folder"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "get-view-folder": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description View folder id (vfd_…). */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Folder"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "update-view-folder": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
+                "If-Match"?: string;
+            };
+            path: {
+                /** @description View folder id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FolderInput"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Folder"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "delete-view-folder": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
+                "If-Match"?: string;
+            };
+            path: {
+                /** @description View folder id. */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "list-views": {
+        parameters: {
+            query?: {
+                /** @description List only the views directly in this folder: a view folder id (vfd_…), or root for the top level. */
+                folder?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -7298,6 +7638,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["View"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "arrange-views": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ArrangeInBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Arranged"];
                 };
             };
             /** @description Error */
