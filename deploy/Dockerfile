@@ -24,7 +24,7 @@ COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml web/.npmrc ./
 RUN pnpm install --frozen-lockfile
 COPY web/ ./
 # Test files type-checked by the build import the shared capture-grammar vectors.
-COPY testdata/parse-vectors.json /src/testdata/parse-vectors.json
+COPY testdata/parse-vectors.json testdata/safe-next-vectors.json /src/testdata/
 RUN mkdir -p /src/internal/webui/dist && pnpm run build
 
 # ---- Binary ----
