@@ -31,6 +31,20 @@ func newOAuthDiscovery(publicURL string, scopes []string, cimd, dcr bool) oauthD
 	return oauthDiscovery{issuer: base, resource: base + api.Prefix + "/mcp", scopes: scopes, cimd: cimd, dcr: dcr}
 }
 
+// resourceMetadataURL is where the MCP resource's PRM document is served;
+// 401 challenges on the MCP endpoint name it.
+func (d oauthDiscovery) resourceMetadataURL() string { return d.issuer + oauthPRMMCPPath }
+
+// oauthDiscovery returns the discovery documents' source and whether OAuth
+// is on (mcp.oauth.enabled with mcp.enabled).
+func (a *App) oauthDiscovery() (oauthDiscovery, bool) {
+	o := a.Cfg.MCP.OAuth
+	if !o.Enabled || !a.Cfg.MCP.Enabled {
+		return oauthDiscovery{}, false
+	}
+	return newOAuthDiscovery(a.Cfg.HTTP.PublicURL, o.Scopes, o.ClientMetadataDocuments, o.DynamicRegistration), true
+}
+
 // protectedResource is the RFC 9728 document.
 func (d oauthDiscovery) protectedResource() map[string]any {
 	return map[string]any{
@@ -71,12 +85,7 @@ func (d oauthDiscovery) authorizationServer() map[string]any {
 // ahead of the SPA catch-all. When OAuth is off the paths answer 404 (rather
 // than falling through to the SPA's index page).
 func (a *App) mountOAuthDiscovery(r chi.Router) {
-	o := a.Cfg.MCP.OAuth
-	on := o.Enabled && a.Cfg.MCP.Enabled
-	var d oauthDiscovery
-	if on {
-		d = newOAuthDiscovery(a.Cfg.HTTP.PublicURL, o.Scopes, o.ClientMetadataDocuments, o.DynamicRegistration)
-	}
+	d, on := a.oauthDiscovery()
 	serve := func(doc func() map[string]any) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			if !on || doc == nil {
