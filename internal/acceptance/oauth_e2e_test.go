@@ -685,7 +685,7 @@ func TestOAuthE2EStepUp(t *testing.T) {
 	// With a prior consent, the consent page must still pre-select what the
 	// client asked for now, or the client loops on insufficient_scope.
 	if !slices.Contains(got.Preselected, "items.write") {
-		t.Skip("chunk A: (e) step-up pre-selects only the remembered scopes; preselected " + strings.Join(got.Preselected, " "))
+		t.Fatal("(e) step-up pre-selects only the remembered scopes; preselected " + strings.Join(got.Preselected, " "))
 	}
 }
 
