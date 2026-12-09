@@ -67,3 +67,18 @@ describe('applyChanges', () => {
     expect(invalidated(ALL, [ev(kind)])).toEqual(want)
   })
 })
+
+describe('applyChanges for view folders', () => {
+  const keys = [...ALL, ['view-folders'], ['view-folders', 'one', 'vfd_1'], ['items', 'list', { folder: 'vfd_1' }]] as const
+
+  it('refetches the folder tree, the views and every folder\'s All items on a folder change (a share or move writes one row for the folder only)', () => {
+    expect(invalidated(keys, [ev('view_folder', 'vfd_1')])).toEqual(['["items","list",{"folder":"vfd_1"}]', '["view-folders","one","vfd_1"]', '["view-folders"]', '["views"]'])
+  })
+
+  it('refreshes the All items lists, but not other item lists, when a view changes', () => {
+    const got = invalidated(keys, [ev('view', 'viw_1')])
+    expect(got).toContain('["items","list",{"folder":"vfd_1"}]')
+    expect(got).toContain('["views"]')
+    expect(got).not.toContain('["items","list",{"view":"today"}]')
+  })
+})

@@ -18,7 +18,7 @@ const MORE_PATHS = ['/more', '/settings', '/pulse', '/webhooks', '/mcp', '/peopl
 const tabs: Tab[] = [
   { id: 'today', to: '/today', label: 'Today', icon: Sun, match: (p) => p === '/today' },
   { id: 'inbox', to: '/inbox', label: 'Inbox', icon: Inbox, match: (p) => p === '/inbox' },
-  { id: 'views', to: '/views', label: 'Views', icon: Layers, match: (p) => p === '/views' || p.startsWith('/views/') || p === '/upcoming' || p === '/anytime' },
+  { id: 'views', to: '/views', label: 'Views', icon: Layers, match: (p) => p === '/views' || p.startsWith('/views/') || p.startsWith('/folders/') || p === '/upcoming' || p === '/anytime' },
   { id: 'search', to: '/search', label: 'Search', icon: Search, match: (p) => p === '/search' },
   { id: 'more', to: '/more', label: 'More', icon: Ellipsis, match: (p) => MORE_PATHS.some((m) => p === m || p.startsWith(m + '/')) },
 ]

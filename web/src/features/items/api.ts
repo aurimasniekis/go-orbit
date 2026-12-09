@@ -15,6 +15,8 @@ export function etagFor(revision: number): string {
 export interface ListParams {
   /** View id or slug: applies its filter and (unless sort is given) its sort. */
   view?: string
+  /** View folder id: items matching any view in it or below (not with view). */
+  folder?: string
   filter?: string
   q?: string
   near?: string
