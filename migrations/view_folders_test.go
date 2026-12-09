@@ -33,7 +33,7 @@ func viewFoldersVersion(t *testing.T) string {
 // with every migration before view folders (the OAuth schema included),
 // holding custom, shared and personalised views: afterwards every view and
 // preference is at the top level (folder_id NULL) and list-views returns
-// exactly what it returned before.
+// exactly what it returns for the same rows on a new database.
 func TestViewFoldersMigrationKeepsViews(t *testing.T) {
 	version := viewFoldersVersion(t)
 	if version <= "20261213010000000" {
@@ -43,25 +43,37 @@ func TestViewFoldersMigrationKeepsViews(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			ctx := context.Background()
 			path := filepath.Join(t.TempDir(), "orbit.db")
+			seed := func(db *store.DB) {
+				t.Helper()
+				for _, q := range []string{
+					`INSERT INTO users (id, username, role, created_at, updated_at) VALUES ('usr_ann', 'ann', 'admin', 1, 1), ('usr_bob', 'bob', 'member', 1, 1)`,
+					`INSERT INTO views (id, owner_id, slug, name, filter, position, shared_with, created_at, updated_at, revision) VALUES
+					('viw_a1', 'usr_ann', 'mine', 'Mine', 'status != "done"', 2, '[]', 5, 6, 3),
+					('viw_a2', 'usr_ann', 'family', 'Family', '', 1, '["usr_bob"]', 5, 5, 1),
+					('viw_b1', 'usr_bob', 'bobs', 'Bob''s', 'tags has "x"', 0, '["usr_ann"]', 7, 7, 2)`,
+					`INSERT INTO view_prefs (view_id, user_id, position, layout, created_at, updated_at, revision) VALUES
+					('viw_00000000000000000000000002', 'usr_ann', NULL, 'board', 8, 9, 2),
+					('viw_b1', 'usr_ann', 5, NULL, 8, 8, 1)`,
+				} {
+					if _, err := db.W.ExecContext(ctx, q); err != nil {
+						t.Fatalf("%s: %v", q, err)
+					}
+				}
+			}
+			// The service reads folder_id, so the reference is the same rows on a new database.
+			fresh, err := store.Open(ctx, store.Options{Path: filepath.Join(t.TempDir(), "fresh.db"), Migrations: migrations.Main()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			seed(fresh)
+			before := listViews(t, fresh)
+			fresh.Close()
+
 			db, err := store.Open(ctx, store.Options{Path: path, Migrations: upTo(t, base)})
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, q := range []string{
-				`INSERT INTO users (id, username, role, created_at, updated_at) VALUES ('usr_ann', 'ann', 'admin', 1, 1), ('usr_bob', 'bob', 'member', 1, 1)`,
-				`INSERT INTO views (id, owner_id, slug, name, filter, position, shared_with, created_at, updated_at, revision) VALUES
-					('viw_a1', 'usr_ann', 'mine', 'Mine', 'status != "done"', 2, '[]', 5, 6, 3),
-					('viw_a2', 'usr_ann', 'family', 'Family', '', 1, '["usr_bob"]', 5, 5, 1),
-					('viw_b1', 'usr_bob', 'bobs', 'Bob''s', 'tags has "x"', 0, '["usr_ann"]', 7, 7, 2)`,
-				`INSERT INTO view_prefs (view_id, user_id, position, layout, created_at, updated_at, revision) VALUES
-					('viw_00000000000000000000000002', 'usr_ann', NULL, 'board', 8, 9, 2),
-					('viw_b1', 'usr_ann', 5, NULL, 8, 8, 1)`,
-			} {
-				if _, err := db.W.ExecContext(ctx, q); err != nil {
-					t.Fatalf("%s: %v", q, err)
-				}
-			}
-			before := listViews(t, db)
+			seed(db)
 			db.Close()
 
 			db, err = store.Open(ctx, store.Options{Path: path, Migrations: migrations.Main()})
