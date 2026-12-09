@@ -291,3 +291,23 @@ func TestURLUploadSSRFGuard(t *testing.T) {
 		t.Fatalf("fetched %+v", at)
 	}
 }
+
+// TestTIFFUploadGetsNoThumbnail: end to end, a TIFF declared as a JPEG is
+// stored as a plain file and never reaches the image decoder.
+func TestTIFFUploadGetsNoThumbnail(t *testing.T) {
+	e := apptest.Start(t)
+	it := createItem(t, e.Admin, map[string]any{"title": "Scan"})
+	heads := map[string][]byte{
+		"little-endian": {'I', 'I', '*', 0, 8, 0, 0, 0, 0, 0},
+		"big-endian":    {'M', 'M', 0, '*', 0, 0, 0, 8, 0, 0},
+	}
+	for name, head := range heads {
+		t.Run(name, func(t *testing.T) {
+			st, at, body := rawUpload(t, e.Admin, url.Values{"item_id": {it.ID}, "filename": {"scan.jpg"}}, "image/jpeg", head)
+			if st != 201 || at.Kind != "file" || at.MimeType == "image/tiff" || strings.HasPrefix(at.MimeType, "image/") ||
+				at.ThumbURL != nil || at.Meta["width"] != nil {
+				t.Fatalf("upload %d %s", st, body)
+			}
+		})
+	}
+}
