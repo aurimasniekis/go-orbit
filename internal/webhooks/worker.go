@@ -43,6 +43,13 @@ func (s *Service) claim(ctx context.Context, now time.Time) ([]claimed, error) {
 	claimID := ids.NewAt("clm", now)
 	var out []claimed
 	err := s.DB.Tx(ctx, func(tx *sql.Tx) error {
+		// Deliveries about an item in the trash are never sent (restoring it
+		// does not bring them back; redeliver one after restoring).
+		if _, err := tx.ExecContext(ctx, `UPDATE webhook_deliveries SET status = 'dead', error = 'the item is in the trash', lease_until = NULL, claim_id = NULL,
+			updated_at = ?, revision = revision + 1
+			WHERE status IN ('pending', 'sending') AND item_id IN (SELECT id FROM items WHERE trashed_at IS NOT NULL)`, domain.MS(now)); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `UPDATE webhook_deliveries SET status = 'sending', lease_until = ?, claim_id = ?, updated_at = ?
 			WHERE id IN (SELECT id FROM webhook_deliveries WHERE (status = 'pending' AND next_attempt_at <= ?) OR (status = 'sending' AND lease_until <= ?)
 			ORDER BY next_attempt_at, id LIMIT ?)`, domain.MS(now.Add(lease)), claimID, domain.MS(now), domain.MS(now), domain.MS(now), batch); err != nil {

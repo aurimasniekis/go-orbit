@@ -141,13 +141,18 @@ func (s *Service) Restore(ctx context.Context, id string, rev int64) (*Item, err
 	return s.Get(ctx, id)
 }
 
-// DeleteForever deletes one of the caller's trashed items for good, with
+// DeleteForever deletes one of the caller's own trashed items for good, with
 // its attachments.
 func (s *Service) DeleteForever(ctx context.Context, id string, rev int64) error {
 	return s.Tx(ctx, func(tx *sql.Tx, now time.Time) error {
 		cur, _, err := s.loadTrashed(ctx, tx, id)
 		if err != nil {
 			return err
+		}
+		// Whoever moved an item to the trash can restore it, but only its
+		// owner deletes it for good.
+		if uid, all := domain.Viewer(ctx); !all && cur.OwnerID != uid {
+			return domain.NotFound("item")
 		}
 		if err := domain.CheckRevision(rev, cur.Revision); err != nil {
 			return err
@@ -248,13 +253,14 @@ func (s *Service) hardDelete(ctx context.Context, tx *sql.Tx, now time.Time, cur
 	return s.Events.Append(ctx, tx, now, EvDeleted, id, s.event(id, fieldsOf(cur), cur.Source))
 }
 
-// ListTrash returns one page of the caller's trashed items, most recently
-// trashed first (every trashed item for the system principal).
+// ListTrash returns one page of the trashed items the caller owns or moved
+// to the trash, most recently trashed first (every trashed item for the
+// system principal).
 func (s *Service) ListTrash(ctx context.Context, cursor string, limit int) ([]Item, string, error) {
 	uid, all := domain.Viewer(ctx)
 	where, args := []string{"i.trashed_at IS NOT NULL"}, []any{}
 	if !all {
-		where, args = append(where, "i.owner_id = ?"), append(args, uid)
+		where, args = append(where, "(i.owner_id = ? OR i.trashed_by = ?)"), append(args, uid, uid)
 	}
 	after, err := api.DecodeCursor(cursor)
 	if err != nil {

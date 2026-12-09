@@ -225,16 +225,16 @@ func VisibleItems(ctx context.Context, alias string) (string, []any) {
 		[]any{uid, uid}
 }
 
-// ReadableItems is VisibleItems plus the caller's own items in the trash
-// (get-item shows them with trashed_at so they can be restored). The
-// system principal reads every item.
+// ReadableItems is VisibleItems plus the items in the trash that the caller
+// owns or moved there themselves (get-item shows them with trashed_at so
+// they can be restored). The system principal reads every item.
 func ReadableItems(ctx context.Context, alias string) (string, []any) {
 	uid, all := Viewer(ctx)
 	if all {
 		return "1", nil
 	}
 	vis, args := VisibleItems(ctx, alias)
-	return "(" + vis + " OR (" + alias + ".trashed_at IS NOT NULL AND " + alias + ".owner_id = ?))", append(args, uid)
+	return "(" + vis + " OR (" + alias + ".trashed_at IS NOT NULL AND (" + alias + ".owner_id = ? OR " + alias + ".trashed_by = ?)))", append(args, uid, uid)
 }
 
 // NotTrashed is a predicate that keeps the items aliased alias that are not
