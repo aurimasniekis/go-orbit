@@ -1,0 +1,246 @@
+# Core API contract
+
+The shapes the backend serves and the web UI, MCP tools and Terraform provider consume. All paths are under
+`/api/v1`. Times are RFC 3339 UTC strings, or `null`. Lists return `{ "items": [...], "next_cursor": "..." }`.
+Updates need `If-Match: "r<revision>"` (or `*`).
+
+## Item
+
+```json
+{
+  "id": "itm_01…", "owner_id": "usr_01…",
+  "title": "Fix leaky kitchen faucet", "body_md": "…markdown…",
+  "status": "open",                       // open | in_progress | done | archived
+  "labels": { "project": "home", "urgency": "high" },
+  "tags": ["plumbing"], "mentions": ["partner", "home-bot"],
+  "due_at": null, "start_at": null, "end_at": null, "all_day": false,
+  "place": { "name": "Trader Joe's", "address": "…", "lat": 54.68, "lng": 25.27 },   // or null
+  "source": "user",                       // user | mcp | pulse | telegram | api
+  "source_meta": { "agent": "claude" },
+  "source_event_id": "evt_…",             // only on items created from an event (idempotency key); omitted otherwise
+  "triaged_at": null, "completed_at": null,
+  "visibility": "private",                // private | household
+  "sort_key": "",                         // manual order key (lexicographic) for drag and drop
+  "attachments": [ Attachment ], "reminders": [ Reminder ], "calendar": null,
+  "links": [ { "url": "https://example.com/tap", "title": "Kitchen tap repair", "site": "Example", "image": "https://…" } ],
+  "created_at": "…", "updated_at": "…", "revision": 3
+}
+```
+
+- Label keys match `[a-z][a-z0-9_]{0,31}`; values are strings up to 200 chars. Tags match `[a-z0-9][a-z0-9_-]{0,47}`
+  (stored lower-case, without `#`). Mentions are person handles without `@`.
+- `source` is set by the server from the caller (browser session → `user`, API token over MCP → `mcp`, other
+  token → `api`); Pulse and Telegram set their own. A token call that sends `X-Orbit-Via: mcp` (the stdio
+  bridge, `orbit mcp`, does) counts as MCP: `source: mcp` and audit `via: mcp`. Sessions ignore the header.
+- Setting `status` to `done` sets `completed_at`; leaving `done` clears it. Items created by `mcp`, `api`, `pulse`,
+  `telegram` start untriaged (`triaged_at: null`), items created by `user` start triaged.
+- Visibility: a user sees their own items, every `household` item and every item that mentions them (by `@handle`
+  in the title or notes, or in `mentions`; see `people.md`), and may change and delete all of these. Other users'
+  `private` items answer 404.
+- `reminders` are the item's reminders (shape and rules in `notifications.md`); create-item accepts
+  `reminders: [{ at | offset, anchor?, channels? }]` and update-item replaces them (entries with `id` are kept,
+  others added, the rest deleted). Completing or archiving an item cancels its reminders; moving `due_at` /
+  `start_at` moves offset reminders in the same transaction. `calendar` is the item's calendar event link, or
+  `null` when it is not on a calendar (`calendar.md`).
+- `links` lists the http(s) URLs in the title and notes (in order, at most 10, duplicates by normalised URL
+  dropped; `url` as written) with the cached preview's `title`, `site` and `image` when one was fetched (fields
+  omitted otherwise). Reading items never fetches; `preview-link` fills the cache (see "Link previews"). `[]` when
+  the item has no URLs.
+- Writes are atomic: the item row, the label/tag/mention index rows, the search index, new label keys, the audit
+  entry, the change-feed row and the outbox events (`item.created`, `item.updated`, `item.completed`,
+  `item.deleted`; see `events.md`) commit together.
+
+| Operation | Method and path | Notes |
+|---|---|---|
+| list-items | `GET /items` | `filter` (expression), `q` (full-text, every word must match as a prefix; accents ignored), `view` (id or slug: applies its filter, and its sort unless `sort` is given), `near` (`lat,lng,radius_m`, radius 1–100000, wrapping at ±180° longitude; sorts nearest first unless `sort` is given), `sort` (`field:asc|desc`, field = created_at, updated_at, due_at, start_at, title, sort_key, `labels.<key>` (enum keys by value order, numbers numerically), `distance` with `near`, or `relevance` with `q`), `cursor`, `limit`. With `q` and no `sort`, results are ranked by `relevance:desc` (SQLite FTS5 bm25; a title match weighs 10× a notes match; ties by id), also over a view's own sort and the `near` distance default. `relevance` without `q` is 422. A filter that does not compile is 422 `invalid_filter` with `details.position`; a cursor from another sort order is 422 (relevance cursors are stable while the matching items do not change). |
+| create-item | `POST /items` | body: any writable Item field, plus `attachment_ids` (the caller's own unlinked uploads). Optional `Idempotency-Key` header (see below). 201, or 200 on a replay. |
+| capture-item | `POST /items/capture` | `{ "text": "…", "attachment_ids": [] }` — first line is the title; `key=value`, `#tag`, `@mention` tokens are extracted and removed from the title (grammar: `parse.md`). 422 when nothing but tokens is left for the title. Optional `Idempotency-Key` header. 201, or 200 on a replay. |
+| parse-text | `POST /items/parse` | `{ "text" }` → `{ title, body_md, labels, tags, mentions, urls, tokens: [{kind, start, end, text, key, value}] }`, no write; offsets in UTF-16 code units |
+| get-item | `GET /items/{id}` | |
+| update-item | `PATCH /items/{id}` | partial: only present fields change; `labels`, `tags`, `mentions` replace the whole set; `set_labels` / `unset_labels`, `add_tags` / `remove_tags` change parts; `null` clears `due_at`, `start_at`, `end_at`, `place`; `triaged: true/false` moves the item out of / back into the Inbox. If-Match required. |
+| complete-item | `POST /items/{id}/complete` | status `done` (same as update-item with `status: "done"`); If-Match optional |
+| delete-item | `DELETE /items/{id}` | also deletes its attachments; If-Match optional |
+| triage-item | `POST /items/{id}/triage` | marks triaged (leaves Inbox); no change when already triaged; If-Match optional |
+| reopen-item | `POST /items/{id}/reopen` | status `open` from `done` or `archived` (same as update-item with `status: "open"`): clears `completed_at`, re-arms reminders that have not fired, audits `item.reopen`, emits `item.updated`. An `open` or `in_progress` item is returned unchanged (same revision). If-Match optional. MCP `reopen_item`. |
+
+**Idempotency-Key** (create-item, capture-item; MCP argument `idempotency_key` on `create_item` and `capture`):
+1–255 printable ASCII characters chosen by the client (e.g. an offline queue id). Keys are scoped to the caller: a
+user's key covers all their sessions, a token's key only that token. Within 24 hours, the same key with the same
+operation and body returns the item it created with **200**, `ETag` and `Idempotent-Replayed: true` (the item as it
+is now; nothing is written, audited or emitted); a first request answers **201**. The same key with another body
+or the other operation is **409 `idempotency_key_reused`**; a key whose item was deleted is 409 too. A malformed key
+is 422. Keys expire after 24 hours (pruned hourly) and may then be reused.
+
+## Attachment
+
+```json
+{ "id": "att_01…", "item_id": "itm_01…", "kind": "image", "filename": "sink-pipe.jpg", "mime_type": "image/jpeg",
+  "size_bytes": 1830211, "sha256": "…",
+  "meta": { "width": 1200, "height": 800, "duration_sec": 42, "waveform": [0.1, 0.4] },
+  "url": "/api/v1/attachments/att_01…/content", "thumb_url": "/api/v1/attachments/att_01…/thumb",
+  "created_at": "…", "updated_at": "…", "revision": 1 }
+```
+
+`kind`: image | audio | video | pdf | file (derived from the MIME type). `mime_type` is sniffed from the content;
+the declared type only tells audio from video in shared containers. `thumb_url` is null when there is none
+(images get a JPEG or PNG thumbnail, at most 640 px, EXIF orientation applied; images over 24 megapixels get none,
+and at most two images are decoded at a time).
+An attachment is visible to whoever can see its item; an unlinked upload only to its uploader.
+
+| Operation | Method and path | Notes |
+|---|---|---|
+| upload (browser) | `POST /attachments?filename=…&item_id=…` | raw body, `Content-Type` = file type; `item_id` optional (unattached uploads are linked by `attachment_ids` on create, and purged after 24 h if never linked). Session + CSRF or a token; up to `storage.max_upload_bytes`, else 413 `too_large`. Returns 201 with the Attachment. Not an OpenAPI operation. |
+| upload-attachment (MCP/API) | `POST /attachments/upload` | JSON `{ item_id?, filename?, mime_type?, content_base64 }` (standard or URL-safe base64, `data:` prefix accepted) or `{ item_id?, filename?, url }` (fetched through the SSRF guard: private, loopback, link-local and metadata addresses are 422). Up to 25 MiB (or the upload limit if lower). MCP name `attach`. |
+| list-attachments | `GET /attachments?item_id=…` | an item's attachments, or the caller's unlinked uploads without `item_id` → `{ items }` |
+| get-attachment | `GET /attachments/{id}` | metadata |
+| content / thumb | `GET /attachments/{id}/content`, `/thumb` | bytes with Range and conditional GET; `Content-Disposition: inline` only for raster images, audio, video, PDF and plain text, else `attachment` (the filename is sanitised: path separators, quotes and control characters become `_`, at most 200 characters; non-ASCII names are sent as RFC 2231 `filename*`); `?download=1` forces download; `X-Content-Type-Options: nosniff`, `Cache-Control: private, max-age=86400`, and `Content-Security-Policy: sandbox` — except inline PDFs, which get `script-src 'none'; object-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN` instead, because browsers' built-in PDF viewers refuse to render in a sandboxed document. Not OpenAPI operations. |
+| update-attachment-meta | `PATCH /attachments/{id}` | `{ meta }` merge, `null` deletes a key; `width`, `height`, `duration_sec` numbers ≥ 0, `waveform` up to 1024 numbers 0..1. If-Match required. |
+| delete-attachment | `DELETE /attachments/{id}` | bytes are removed by the hourly purge job |
+
+A daily job (`attachments.sweep`) also removes blob files that no attachment row references (left by a crash
+between writing the bytes and the row) once they are older than 24 hours, including interrupted `.tmp-*` writes.
+
+## Label key
+
+```json
+{ "id": "lbk_01…", "key": "urgency", "name": "Urgency", "type": "enum",   // text | enum | number | date | duration
+  "icon": "flame", "values": [ { "value": "high", "name": "High", "color": "urgent" },
+                               { "value": "medium", "name": "Medium", "color": "time" } ],
+  "position": 0, "item_count": 12, "revision": 1, "created_at": "…", "updated_at": "…" }
+```
+
+Created automatically (type `text`, name = title-cased key) the first time an item uses a new key. `values` order
+is the group and sort order. `color` is a token name: neutral | primary | time | location | urgent | mcp.
+Label keys are shared by all users; `item_count` and value counts only count items the caller can see.
+Operations: `list-label-keys` (`?include_values=true` adds `known_values: [{ value, count }]`, the values in use),
+`get-label-key` (by key or id), `create-label-key` (a duplicate key is 422), `update-label-key` (PUT; `key` cannot
+change, 422), `delete-label-key` (does not remove the label from items), `list-label-values`
+`GET /label-keys/{key}/values` → `{ items: [{ value, count }] }` (facets, for autocomplete), `list-tags`
+`GET /tags?prefix=` → `{ items: [{ tag, count }] }`, `list-mentions` `GET /mentions?prefix=` →
+`{ items: [{ handle, count, person_id?, display_name?, kind? }] }` (people first, then other handles in use; see
+`people.md`).
+
+## View
+
+```json
+{ "id": "viw_01…", "owner_id": "usr_01…",   // null for system views
+  "slug": "diy", "name": "DIY & Making", "icon": "hammer", "description": "",
+  "filter": "labels.project == \"diy\" && status != \"done\"",
+  "layout": "gallery",                  // list | board | table | gallery | timeline | aisle | grid
+  "group_by": "labels.urgency",         // "" | status | labels.<key> | due (today/this week/later) | source
+  "sort": "created_at:desc",
+  "visible_fields": ["labels.effort", "tags", "due_at", "attachments", "source"],
+  "options": { "show_done": false, "card_cover": true, "columns": [] },
+  "system": false, "position": 3, "shared_with": [], "item_count": 12,
+  "personalized": false,                // built-in views: the caller saved their own presentation
+  "revision": 1, "created_at": "…", "updated_at": "…" }
+```
+
+Seeded system views (cannot be deleted, 409; their slug and `system` flag never change, every other field can):
+`inbox` (`triaged_at == nil && status != "done" && status != "archived"`), `today` (not done/archived and due or
+starting before tomorrow), `upcoming` (not done/archived and due or starting tomorrow or later, grouped by `due`),
+`anytime` (triaged, no due or start date, not done/archived). On a system view, `layout`, `group_by`, `sort`,
+`visible_fields` and `options` are per user: update-view saves them for the caller only (`personalized: true`), while
+`name`, `icon`, `description`, `filter` and `position` change for everyone. A system view's revision (and ETag)
+includes the caller's preference revision, so either kind of change makes an old ETag stale.
+`reset-view-preferences` (`DELETE /views/{id}/preferences`) drops the caller's presentation (no change when there is
+none). Custom views belong to their creator and are visible to the users in `shared_with`;
+only the creator may change or delete them (409 for others). Filters are validated on write (422
+`invalid_filter` with `details.position`); `item_count` counts the items the caller can see; `sort: relevance` is
+422 on a view (it needs a search). Lists order system views first (by their position), then custom views by
+`position` — the caller's own position for a view shared with them, once they ordered it — then name, then id.
+Operations: `list-views` (→ `{ items }`), `get-view` (by id or slug; the caller's own view wins over a system or
+shared view with the same slug), `create-view` (new views go last), `update-view` (PUT), `delete-view`,
+`order-views` (`PUT /views/order` `{ "ids": [id or slug, …] }`, 1–200 custom views the caller can see, each once:
+they get positions 1..n — the caller's own views for everyone who sees them, shared views for the caller only;
+built-in, unknown, invisible or repeated ids are 422; returns `{ items }` as list-views), `reset-view-preferences`,
+and `validate-filter`: `POST /filters/validate` `{ "filter" }` → `{ "ok": true }` or
+`{ "ok": false, "message", "position" }`.
+
+### Filter language
+
+expr-lang syntax (parsed with the expr-lang parser, compiled to parameterised SQL; never evaluated). Supported:
+`==`, `!=`, `<`, `<=`, `>`, `>=`, `&&` / `and`, `||` / `or`, `!` / `not`, parentheses, `in` / `not in` with a list
+literal, `contains`, `startsWith`, `endsWith` (case-insensitive for all of Unicode: `title contains "ąžuolas"`
+matches "Ąžuolas"), `nil`. Identifiers: `title`, `body`, `status`,
+`source`, `visibility`, `owner`, `created_at`, `updated_at`, `due_at`, `start_at`, `end_at`, `completed_at`,
+`triaged_at`, `labels.<key>` (string, or number when compared with a number), `tags` and `mentions` (use
+`"x" in tags`), `has_attachments`, `has_place`, `has_reminders`, `all_day`.
+Functions: `now()`, `today()` (start of today in the configured timezone), `me()` (the caller's user id, for
+`owner == me()`), `minutes(n)`, `hours(n)`, `days(n)`, `weeks(n)`; times compare with `+` / `-` durations, e.g.
+`due_at < today() + days(7)`, or with RFC 3339 / `YYYY-MM-DD` string literals. A comparison with a missing value
+is false, `!=` included (`due_at < now()` skips items without a due date; `labels.x != "a"` matches only items
+that have `labels.x`, set to something else; `due_at != "2026-12-08"` only items with another due date). Negate
+an equality for the complement: `!(labels.x == "a")` also matches items without `labels.x`. Anything else is rejected with a message and a position in UTF-16 code units.
+
+## Live changes
+
+`GET /watch` (SSE, browser session only: tokens get 403, use list-items with `sort=updated_at:desc`). Each event:
+`id: 123`, `event: change`, `data: {"seq":123,"kind":"item","id":"itm_…","action":"created|updated|deleted","at":"…"}`.
+Kinds are lowercase words (`[a-z_]{1,32}`); clients ignore kinds they do not know. Sent today: item,
+attachment, view, label_key, person, pulse_rule, pulse_event (a new Pulse event log row, `pulse.md`), reminder
+(created, updated — rescheduled, snoozed, fired — and deleted; visible like its item), notification_prefs (the
+caller's own preferences changed; `id` is the user id), telegram_link (the caller's chat linked or unlinked),
+push_subscription (the caller's browser subscribed, re-subscribed or unsubscribed), calendar_account (the caller's
+calendar accounts) and webhook_delivery (queued, claimed, retried, delivered or dead; only to users with
+`automations.manage`, decided when the stream starts; pruned deliveries are not announced). A user receives
+changes to objects they can see, plus changes that made an object invisible to them (an item turned private,
+a view unshared) so they can drop it. The change carries no content: refetch the object (or list) it names. A `ready` event is sent first with the current `seq`.
+`Last-Event-ID` (or `?last_event_id=`) resumes; when that id is older than the retained feed (7 days), a `reset`
+event tells the client to refetch everything and the stream continues from the newest change. A `: ping` comment
+is sent every 25 s. The stream ends when the server shuts down; clients reconnect (`retry: 3000`).
+
+## Link previews
+
+`preview-link` (`POST /links/preview`, permission `items.read`, MCP read tool `preview_link`) `{ "url" }` →
+
+```json
+{ "url": "https://example.com/tap", "final_url": "https://www.example.com/tap", "status": "ok",   // ok | failed
+  "title": "Kitchen tap repair", "description": "…", "site_name": "Example",
+  "image": "https://www.example.com/cover.jpg", "favicon": "https://www.example.com/favicon.png",
+  "error": "",                     // failed: blocked | timeout | unreachable | http_error | not_html
+  "cached": false, "fetched_at": "…", "expires_at": "…" }
+```
+
+The URL is normalised (scheme and host lower-cased, default port and fragment dropped) and must be http(s) without
+credentials, ≤ 2048 characters (else 422). A cached preview is returned while fresh: 7 days for a success, 1 hour
+for a failure. Otherwise the page is fetched once (concurrent requests share the fetch) through the outbound network
+policy — public addresses only, every redirect (at most 5) re-checked, no environment proxy — with only
+`User-Agent: orbit/<version>` and `Accept` headers (no cookies, no credentials), a 5 s limit for the whole exchange,
+and at most 1 MiB of the body read. Only `text/html` and `application/xhtml+xml` responses are read. The title is
+`og:title`, then `twitter:title`, then `<title>`; the description `og:description`, `twitter:description`, then
+`<meta name=description>`; the site `og:site_name` (else the host without `www.`); the image `og:image` /
+`twitter:image`; the favicon the first `rel=icon` (else `apple-touch-icon`); image and icon URLs are resolved
+against the final URL (or `<base href>`) and kept only when http(s). Charsets: UTF-8, or Latin-1 / Windows-1252
+when declared. Failures are a 200 with `status: "failed"` and a fixed reason (never the transport error); a literal
+private, loopback or metadata address is `blocked` without a request or cache entry. Fetches (not cache hits) are
+limited per user to `links.per_minute` (default 20; 429 `rate_limited` with `details.retry_after_seconds`). With
+`links.previews: false` the operation is 404 `link_previews_disabled`. The cache is shared by all users; a daily job
+drops expired failures and successes expired for more than 90 days (items keep showing a stale success until then).
+Previews are not audited beyond the `api.write` row every token POST gets.
+
+## Reminders, notifications, web push, Telegram
+
+See `notifications.md`: reminder operations (`/items/{id}/reminders`, `/reminders/{id}`, snooze), the notification
+outbox and preferences (`/notifications`), web push (`/push/…`), the Telegram bot (`/telegram/…`) and
+`GET /integrations/status`.
+
+## Session and auth
+
+As in `../ledger`: `GET /session` → `{ authenticated, user, permissions, limit, csrf_token, auth_config }`;
+`X-CSRF-Token` on unsafe requests; sign-in by **username** and password, then TOTP; OIDC through
+`/auth/oidc/start`; API tokens `orb_…` as `Authorization: Bearer`.
+
+Authentication and the operation's permission are checked before the request body is read: an anonymous call is
+401 and a caller without the permission 403 (a denied token write is audited `api.write:denied`) whatever the body
+holds. A 5xx answer carries only a generic message and the `request_id`; the cause is logged server-side
+(`api.internal_error` with the operation and request id).
+
+Password guesses are rate limited per account (`auth.sign_in_rate_limit` attempts per `auth.sign_in_rate_window`, one attempt
+coming back every window/limit) and per client address (four times that). An attempt is counted before the
+password is checked, so concurrent guesses cannot exceed the budget; a success gives its attempt back. Sign-in,
+the TOTP step, re-authentication and change-password (the current password) share the budget; over it they are
+429 with `details.retry_after_seconds`. A TOTP code is accepted once: a code for the same or an earlier 30-second
+step than the last accepted one is refused, across sessions and re-authentication. Changing a user's role and
+password in one update-user is atomic (a rejected password changes nothing). A live stream (`GET /watch`) ends
+within a poll interval once its session is signed out or revoked.

@@ -1,0 +1,147 @@
+# Views
+
+A view is a saved filter with a presentation: a layout, a grouping, a sort, the fields to show and some options.
+The built-in views and your own views use the same engine. Shapes and rules are in
+[`contracts/core-api.md`](../contracts/core-api.md#view).
+
+## Built-in views
+
+| View | Shows | Shortcut |
+|---|---|---|
+| Inbox | Untriaged items that are not done or archived. Everything an assistant, a Pulse rule or Telegram creates lands here. | `g` `i` |
+| Today | Open items due or starting before tomorrow, overdue ones included. | `g` `t` |
+| Upcoming | Open items due or starting tomorrow or later, grouped by due date. | `g` `u` |
+| Anytime | Triaged open items with no due or start date. | `g` `a` |
+
+Built-in views cannot be deleted. Their layout, grouping, sort, visible fields and options are **per user**: when you
+switch Today to a board, nobody else's Today changes. Their name, icon, description, filter and position are shared
+by everyone. `reset_view_preferences` (`DELETE /api/v1/views/{id}/preferences`) drops your own presentation.
+
+## Your own views
+
+Create one from **New view** in the sidebar. A view has:
+
+| Field | Meaning |
+|---|---|
+| `name`, `slug`, `icon`, `description` | How it appears. The slug is its address: `/views/<slug>`. |
+| `filter` | A filter expression ([filters.md](filters.md)). Validated when you save. |
+| `layout` | `list`, `board`, `table`, `gallery`, `timeline`, `aisle` or `grid`. |
+| `group_by` | Empty, `status`, `source`, `due` (today / this week / later) or `labels.<key>`. |
+| `sort` | `field:asc` or `field:desc`. One field on the server; extra rules break ties in the browser. |
+| `visible_fields` | The chips on cards and rows, or the columns of the table: `labels.<key>`, `tags`, `due_at`, `attachments`, `source`, … |
+| `options` | Per-layout settings and quick filters (below). Free-form JSON, at most 8 KiB. |
+| `shared_with` | User ids who also see the view. Only the creator can change or delete it. |
+
+Views are ordered by dragging them in the sidebar. Sharing a view does not share the items: each person sees the
+items that they can see and that match the filter.
+
+### Editing
+
+**Edit view** opens a drawer. On screens 1280 px and wider it pushes the page aside; below that it is a sheet (a
+bottom sheet on phones). The page previews your draft (filter, sort, layout, options) until you **Save** or
+**Discard**.
+
+- **Filter.** A builder with rows of field, operator and value, and an **Expression** tab with a code editor,
+  completion and inline errors at the exact position. The builder is offered only when it can represent the
+  expression; otherwise you edit the expression.
+- **Layout**, **Group by**, **Sort** (several rules), **Fields** (drag to order, toggle to show), per-layout
+  options and **Quick filters**.
+- **Duplicate** and **Delete**.
+
+If someone else saved the view while you were editing, Save shows a conflict banner instead of overwriting.
+
+## Layouts
+
+Switch layouts with the icons in the view header. On your own views the switch is saved at once. Grouping is done
+in the browser from one fetched list, so every layout shows the same items.
+
+| Layout | What it is for | Notes |
+|---|---|---|
+| **List** | The default. Rows with chips, grouped under headers. | `j` / `k` move, `x` completes, `Enter` opens. On phones, swipe a row to complete or snooze. |
+| **Board** | Columns to drag cards between. | Columns come from `group_by` (status or an enum label key) or from chosen tags. Dropping a card changes the status, label or tag. Drag within a column to reorder. Each card has a keyboard "Move" handle. On phones columns snap and a long press starts a drag. |
+| **Table** | A spreadsheet-like grid with inline editing. | Cells are typed by the label key (text, enum, number, date, duration). Sortable headers, column resize and reorder, comfortable or compact density. On phones rows become cards. |
+| **Gallery** | A masonry wall of pictures, voice notes and files. | Images at their natural ratio with a lightbox; audio with a player; items without a file as quote cards. Card size small, medium or large. |
+| **Timeline** | Items on a day-by-day rail. | Sticky day headers, times, span bars for items with a start and an end, place chips, a "Now" marker and a collapsed "No date" group. Choose the date field (auto, `start_at`, `due_at`) and what colours the dots (status or a label key). |
+| **Aisle** | A shopping checklist. | Grouped by a label key (default the view's group), with a quantity label shown as a pill. Tap anywhere on a row to check it off. Checked items move to a Done group; **Clear done** archives them, with Undo. Shows "N of M" and keeps the screen awake while open. |
+| **Grid** | Even cards. | |
+
+Layout options live in `options`:
+
+```json
+{
+  "board":    { "source": "group", "tags": [], "hide_empty": false },
+  "gallery":  { "size": "md" },
+  "timeline": { "date_field": "auto", "color_by": "labels.booking" },
+  "aisle":    { "group_key": "aisle", "qty_key": "qty" },
+  "table":    { "density": "comfortable", "sizing": {}, "order": [] },
+  "quick_filters": [ { "kind": "label", "key": "store", "value": "lidl" }, { "kind": "tag", "tag": "bulk" } ],
+  "sort_more": ["title:asc"]
+}
+```
+
+These are the keys the web UI reads and writes. Unknown keys are kept, so other clients can store their own.
+
+## Label keys as custom fields
+
+A label is `key=value` on an item: `urgency=high`, `project=home`, `aisle=dairy`. Any key works the moment you type
+it. A **label key** definition turns a key into a proper field:
+
+| Property | Effect |
+|---|---|
+| `name` | The display name: a group header reads **High**, not `urgency=high`. |
+| `type` | `text`, `enum`, `number`, `date` or `duration`. Decides the editor in the table and inspector, and how values sort. |
+| `values` (enum) | An ordered list of `{ value, name, color }`. The order is the group order and the sort order, so High comes before Medium whatever the alphabet says. |
+| `color` | A token name: `neutral`, `primary`, `time`, `location`, `urgent` or `mcp`. |
+| `icon` | A lucide icon name. |
+
+- A key is created automatically, as `text`, the first time an item uses it.
+- Label keys are shared by all users.
+- Keys match `[a-z][a-z0-9_]{0,31}`. Values are text up to 200 characters.
+- Deleting a definition does not remove the label from items.
+
+Define the keys a view relies on **before** you use them, or they start as plain text. Ways to define one:
+
+- a view template (below) creates the keys it needs;
+- the API or an assistant: `create_label_key`, `update_label_key`;
+- Terraform: `orbit_label_key` ([terraform.md](terraform.md)).
+
+Edit a key's name, type, icon and choices (order and colour) in **Settings → Labels & fields**, or with "Edit field…"
+on a label in the inspector or on a group header.
+
+In filters a label is `labels.<key>`. A number key compares numerically: `labels.qty >= 2`.
+
+## Templates
+
+**New view** offers five starters. Each is a complete view plus the label keys it needs. Keys that already exist are
+left exactly as they are; only missing ones are created.
+
+| Template | Filter | Layout | Label keys it creates |
+|---|---|---|---|
+| Groceries | `"groceries" in tags && status != "archived"` | aisle | `aisle` (enum: produce, bakery, dairy, meat, pantry, frozen, household), `qty`, `store` |
+| Trip | `labels.trip != nil && status != "archived"` | timeline | `trip`, `booking` (enum: flight, stay, activity, food, transport) |
+| Moodboard | `has_attachments && status != "archived"` | gallery | `collection` |
+| Projects board | `labels.project != nil && status != "archived"` | board | `project` (enum: home, work, personal), `urgency` (enum: high, medium, low) |
+| Everything table | `status != "archived"` | table | `urgency` |
+
+So a grocery item is `Oat milk #groceries aisle=dairy qty=2`, and a trip item is `Flight to Tokyo trip=tokyo
+booking=flight` with a start and end time.
+
+## Quick filters
+
+Quick filters are chips in the view header that narrow the loaded list without changing the view. Add them in the
+Edit View drawer. A chip is a label value (`store: Lidl`) or a tag (`#bulk`).
+
+- Chips on the same label key are alternatives: `store: Lidl` and `store: Maxima` together show both.
+- All tag chips are alternatives to each other.
+- Chips on different keys must all match.
+- **Clear all** turns every chip off. The header shows "N of M items" while chips are active.
+
+Quick filters run in the browser on the items already loaded. For a narrowing that should be part of the view,
+change the filter instead.
+
+## Views for assistants and Terraform
+
+- `list_views` and the `orbit://views` resource give an assistant every view with its filter and item count.
+  `find_items` takes `view=<slug>`.
+- `orbit_view` in the Terraform provider manages views, and can adopt the built-in ones.
+- `order_views` (`PUT /api/v1/views/order`) sets the order of custom views.

@@ -1,0 +1,83 @@
+# Changelog
+
+All notable changes to Orbit are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/),
+and versions follow [Semantic Versioning](https://semver.org/). Release notes for tagged versions are also
+generated from Conventional Commits by the release workflow.
+
+## 0.1.0 (unreleased)
+
+The first version. Everything below is new.
+
+### Capture
+
+- Items with a title, Markdown notes, status (`open`, `in_progress`, `done`, `archived`), labels, tags, mentions,
+  due / start / end times, an all-day flag, a place and a visibility (`private` or `household`).
+- A composer with inline tokens (`key=value`, `#tag`, `@mention`, URLs), natural-language dates, chips,
+  suggestions, paste and drop uploads and a saved draft.
+- A capture grammar shared by the browser and the server, held together by one set of test vectors.
+- Attachments: images with thumbnails, audio with duration and waveform, PDFs and other files, with range requests
+  and safe content headers.
+- Link previews for URLs in items, cached and rate limited (API and MCP; not shown in the web UI yet).
+- Full-text search with relevance ranking, a search page and item results in the command palette.
+- An Inbox for untriaged items from assistants, Pulse, Telegram and the API.
+
+### Views
+
+- Built-in Inbox, Today, Upcoming and Anytime views with per-user presentation.
+- Custom views with a filter, layout, grouping, sort, visible fields, options, sharing and ordering.
+- A filter language (expr-lang syntax compiled to SQL) with a builder and an expression editor.
+- Seven layouts: list, board, table, gallery, timeline, aisle and grid.
+- Label keys as custom fields (text, enum, number, date, duration) with ordered, coloured values.
+- Quick filter chips and five view templates.
+- Live updates over server-sent events.
+
+### Assistants
+
+- An MCP server over streamable HTTP and stdio, with tools generated from the API operations.
+- The `capture`, `find_items` and `attach` tools, and four read-only resources.
+- Location queries (`near`) for assistant-driven location reminders.
+- Idempotency keys on item creation.
+- An MCP screen with connection snippets, tokens and recent activity.
+
+### Reminders and notifications
+
+- Reminders at an absolute time or an offset from the due or start time, with snooze.
+- A notification outbox with retries, per-user channel preferences and a delivery list.
+- Web push with actions and a badge count.
+- A Telegram bot: chat linking by one-time code, notifications with buttons, capture by message with attachments,
+  polling and webhook modes.
+- An installable PWA with an offline write queue and a persisted cache.
+
+### Automations
+
+- Pulse: an outbox publisher for Orbit's events, and inbound rules with sandboxed expressions, durable consumers,
+  an event log, a dry run and a status view.
+- People and webhook personas: mentions share and notify; mentioning a persona sends the item as HMAC-signed JSON
+  with retries, a delivery log, redelivery, test sends and secret rotation.
+- A Terraform provider (separate repository) for label keys, views, personas, API tokens and Pulse rules.
+
+### Calendar
+
+- One-way promotion of items to events in CalDAV calendars and Google Calendar, kept in step with the item.
+
+### Administration and security
+
+- Username and password sign-in with Argon2id, TOTP with recovery codes, optional OIDC with a break-glass flag.
+- Server-side sessions, CSRF protection, re-authentication for sensitive actions and sign-in rate limits.
+- Roles `admin` and `member`, API tokens with grants and root tokens.
+- An audit log of every state change, with the channel it came through.
+- An outbound network policy for every user-supplied address, with allow-lists for private webhook and CalDAV
+  hosts.
+- Secrets sealed at rest with AES-256-GCM.
+- Configuration from YAML, `.env`, environment and flags, with generated examples; secrets from the environment or
+  files only.
+- Prometheus metrics and health checks on a separate management listener.
+- Online backup and restore of the database, the secret key and the attachment files.
+- An offline demo command with sample data.
+- A distroless, non-root container image.
+
+### Known limits
+
+See "Status and known limits" in the [README](README.md#status-and-known-limits). In short: Pulse, Telegram, CalDAV,
+Google Calendar, OIDC and web push delivery are tested against fakes only, and the installed iOS app has not been
+confirmed on a real iPhone.
