@@ -6,6 +6,7 @@ package audit
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"time"
 
 	"github.com/aurimasniekis/go-orbit/internal/obs"
@@ -40,6 +41,9 @@ type Actor struct {
 	ID      string
 	Kind    string // anonymous | user | token | system
 	TokenID string
+	// ClientID is the OAuth client of an OAuth access token; entries by such
+	// an actor record it as details.client_id.
+	ClientID string
 }
 
 type actorKey struct{}
@@ -86,6 +90,16 @@ func Record(ctx context.Context, ex store.Execer, now time.Time, e Entry) error 
 	actorID, actorKind := a.ID, a.Kind
 	if e.ActorID != "" {
 		actorID, actorKind = e.ActorID, e.ActorKind
+	}
+	if a.ClientID != "" && e.ActorID == "" {
+		if _, ok := e.Details["client_id"]; !ok {
+			d := maps.Clone(e.Details)
+			if d == nil {
+				d = map[string]any{}
+			}
+			d["client_id"] = a.ClientID
+			e.Details = d
+		}
 	}
 	details := "{}"
 	if len(e.Details) > 0 {

@@ -199,7 +199,7 @@ type ctxKey struct{}
 // WithPrincipal stores a principal on the context, and the matching audit
 // actor so every audit entry names who acted.
 func WithPrincipal(ctx context.Context, p *Principal) context.Context {
-	ctx = audit.WithActor(ctx, audit.Actor{ID: p.UserID, Kind: string(p.Kind), TokenID: p.TokenID})
+	ctx = audit.WithActor(ctx, audit.Actor{ID: p.UserID, Kind: string(p.Kind), TokenID: p.TokenID, ClientID: p.ClientID})
 	return context.WithValue(ctx, ctxKey{}, p)
 }
 

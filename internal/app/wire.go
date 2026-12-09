@@ -187,7 +187,7 @@ func oauthOptions(c config.Config) *auth.OAuthOptions {
 	for i, s := range o.Scopes {
 		scopes[i] = auth.Permission(s)
 	}
-	return &auth.OAuthOptions{Resource: resource, Scopes: scopes, RedirectHosts: o.RedirectHosts, AccessTTL: o.AccessTokenTTL,
+	return &auth.OAuthOptions{Enabled: o.Enabled && c.MCP.Enabled, Resource: resource, Scopes: scopes, RedirectHosts: o.RedirectHosts, AccessTTL: o.AccessTokenTTL,
 		RefreshTTL: o.RefreshTokenTTL, GrantMaxAge: o.GrantMaxAge, UnusedClientTTL: o.UnusedClientTTL}
 }
 

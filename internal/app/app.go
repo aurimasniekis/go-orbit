@@ -143,7 +143,11 @@ func (a *App) buildHandler() http.Handler {
 		RegisterOperations(a.API, a.Svc)
 		a.mountBrowserRoutes(r)
 		if a.Cfg.MCP.Enabled {
-			srv, err := mcp.New(a.API, mcp.InProcess{Handler: root}, mcp.Options{Version: a.Version, Summary: a.summary, Metrics: a.Metrics, Now: a.Clock.Now})
+			mo := mcp.Options{Version: a.Version, Summary: a.summary, Metrics: a.Metrics, Now: a.Clock.Now}
+			if d, on := a.oauthDiscovery(); on {
+				mo.OAuth = &mcp.OAuthOptions{ResourceMetadata: d.resourceMetadataURL(), Scopes: d.scopes}
+			}
+			srv, err := mcp.New(a.API, mcp.InProcess{Handler: root}, mo)
 			if err != nil {
 				panic(err) // a programming error in operation metadata
 			}

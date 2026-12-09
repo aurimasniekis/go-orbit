@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"net"
 	"net/http"
 	"net/url"
@@ -29,14 +30,26 @@ func SessionFromContext(ctx context.Context) *SessionInfo {
 // on unsafe methods must pass the Origin (or Sec-Fetch-Site) check and present
 // the session's X-CSRF-Token; the outcome is recorded on the principal and
 // enforced per operation. Bearer requests are not subject to CSRF.
+//
+// OAuth access tokens (orb_at_) are audience-bound to the MCP resource and
+// accepted only by authenticateOAuthBearer: on the MCP endpoint itself, and
+// on the API requests the MCP endpoint dispatches in-process for the same
+// grant. Anywhere else they are anonymous.
 func (s *Service) Middleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		if authz := r.Header.Get("Authorization"); authz != "" {
 			tok, ok := strings.CutPrefix(authz, "Bearer ")
+			tok = strings.TrimSpace(tok)
 			p := Anonymous
-			if ok {
-				if tp, err := s.AuthenticateToken(ctx, strings.TrimSpace(tok)); err == nil {
+			switch {
+			case !ok:
+			case strings.HasPrefix(tok, OAuthAccessPrefix):
+				if op, octx, err := s.authenticateOAuthBearer(ctx, r, tok); err == nil {
+					p, ctx = op, octx
+				}
+			default:
+				if tp, err := s.AuthenticateToken(ctx, tok); err == nil {
 					p = tp
 					// A token may say its calls come through MCP (orbit mcp
 					// stdio). It only changes the recorded channel and
@@ -70,6 +83,47 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 		ctx = context.WithValue(WithPrincipal(ctx, p), sessionCtxKey{}, info)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+// MCPPath is the request path of the MCP endpoint, the protected resource
+// OAuth access tokens are issued for (api.Prefix + "/mcp").
+const MCPPath = "/api/v1/mcp"
+
+// ErrOAuthAudience is returned for an OAuth access token presented outside
+// the MCP resource.
+var ErrOAuthAudience = errors.New("OAuth access tokens are only valid for the MCP endpoint")
+
+// oauthDispatchKey marks a request context as belonging to an MCP request
+// authenticated with an OAuth access token; the value is the grant id. Only
+// this package sets it, after accepting the token on MCPPath; a client
+// cannot set a context value.
+type oauthDispatchKey struct{}
+
+// authenticateOAuthBearer is the one place OAuth access tokens are accepted
+// (audience binding, RFC 8707 / MCP "Token Handling"). The token must be
+// valid and bound to the MCP resource (AuthenticateOAuthToken), OAuth must be
+// enabled, and the request must be either
+//   - the MCP endpoint itself (MCPPath, compared exactly), or
+//   - an API request the MCP endpoint dispatched in-process (tool calls and
+//     resources), whose context carries the dispatch mark of the same grant.
+//
+// On the MCP endpoint the returned context carries that mark, so the
+// in-process requests derived from it are accepted.
+func (s *Service) authenticateOAuthBearer(ctx context.Context, r *http.Request, raw string) (*Principal, context.Context, error) {
+	if s.o.OAuth == nil || !s.o.OAuth.Enabled {
+		return nil, ctx, ErrOAuthTokenInvalid
+	}
+	p, err := s.AuthenticateOAuthToken(ctx, raw)
+	if err != nil {
+		return nil, ctx, err
+	}
+	if r.URL.Path == MCPPath {
+		return p, context.WithValue(ctx, oauthDispatchKey{}, p.TokenID), nil
+	}
+	if grant, _ := ctx.Value(oauthDispatchKey{}).(string); grant != "" && grant == p.TokenID {
+		return p, ctx, nil
+	}
+	return nil, ctx, ErrOAuthAudience
 }
 
 func constantEq(a, b string) bool {
