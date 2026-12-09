@@ -5,7 +5,6 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -343,25 +342,38 @@ func (p PageParams) NormalizeLimit() int {
 func ETag(revision int64) string { return `"r` + strconv.FormatInt(revision, 10) + `"` }
 
 // ParseETag parses an If-Match value produced by ETag. "*" matches any.
+// Deliberately more lenient than RFC 9110: a bare r<digits> is read as the
+// strong tag "r<digits>", because clients (notably MCP agents) send the
+// revision exactly as the docs show it. W/ weak tags are still accepted.
 func ParseETag(v string) (rev int64, anyRev bool, err error) {
 	v = strings.TrimSpace(v)
 	if v == "*" {
 		return 0, true, nil
 	}
 	v = strings.TrimPrefix(v, "W/")
-	if len(v) < 4 || v[0] != '"' || v[len(v)-1] != '"' || v[1] != 'r' {
-		return 0, false, fmt.Errorf("malformed entity tag")
+	if len(v) >= 2 && v[0] == '"' && v[len(v)-1] == '"' {
+		v = v[1 : len(v)-1]
 	}
-	n, err := strconv.ParseInt(v[2:len(v)-1], 10, 64)
+	if len(v) < 2 || v[0] != 'r' {
+		return 0, false, errMalformedETag
+	}
+	for _, c := range v[1:] {
+		if c < '0' || c > '9' {
+			return 0, false, errMalformedETag
+		}
+	}
+	n, err := strconv.ParseInt(v[1:], 10, 64)
 	if err != nil {
-		return 0, false, fmt.Errorf("malformed entity tag")
+		return 0, false, errMalformedETag
 	}
 	return n, false, nil
 }
 
+var errMalformedETag = errors.New(`malformed entity tag: expected r<revision> or "r<revision>" (for example r3), or *`)
+
 // IfMatch is embedded in update and delete inputs.
 type IfMatch struct {
-	IfMatch string `header:"If-Match" doc:"ETag of the revision being changed (\"r<revision>\"). Required for updates; * skips the check."`
+	IfMatch string `header:"If-Match" doc:"Revision being changed, with or without quotes (r3 or \"r3\"; weak W/ tags are accepted). Required for updates; * skips the check."`
 }
 
 // Revision parses the header: 0 means "any" (*). A missing header is 428.

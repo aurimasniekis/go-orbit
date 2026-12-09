@@ -3799,11 +3799,11 @@ paths:
             description: Attachment id.
             maxLength: 64
             type: string
-        - description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+        - description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
           in: header
           name: If-Match
           schema:
-            description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+            description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
             type: string
       responses:
         "204":
@@ -3867,11 +3867,11 @@ paths:
             description: Attachment id.
             maxLength: 64
             type: string
-        - description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+        - description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
           in: header
           name: If-Match
           schema:
-            description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+            description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
             type: string
       requestBody:
         content:
@@ -4371,11 +4371,11 @@ paths:
             description: Calendar account id (cal_…).
             maxLength: 64
             type: string
-        - description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+        - description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
           in: header
           name: If-Match
           schema:
-            description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+            description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
             type: string
       responses:
         "204":
@@ -4428,7 +4428,7 @@ paths:
       x-mcp-tool: get_calendar_account
       x-permission: settings.read
     patch:
-      description: Renames the account, changes its default calendar, or (CalDAV) changes the server URL, user name or password. New credentials are checked first; then the account is active again and its queued event changes are retried. Send the ETag as If-Match (or *).
+      description: Renames the account, changes its default calendar, or (CalDAV) changes the server URL, user name or password. New credentials are checked first; then the account is active again and its queued event changes are retried. Send the revision as If-Match, quoted or not (r3 or "r3"), or * to overwrite.
       operationId: update-calendar-account
       parameters:
         - description: Calendar account id (cal_…).
@@ -4439,11 +4439,11 @@ paths:
             description: Calendar account id (cal_…).
             maxLength: 64
             type: string
-        - description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+        - description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
           in: header
           name: If-Match
           schema:
-            description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+            description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
             type: string
       requestBody:
         content:
@@ -4804,11 +4804,11 @@ paths:
             description: Item id (itm_…).
             maxLength: 64
             type: string
-        - description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+        - description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
           in: header
           name: If-Match
           schema:
-            description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+            description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
             type: string
       responses:
         "204":
@@ -4861,7 +4861,7 @@ paths:
       x-mcp-tool: get_item
       x-permission: items.read
     patch:
-      description: Changes only the fields you send. labels/tags/mentions replace the whole set; set_labels/unset_labels and add_tags/remove_tags change parts. Send null for due_at, start_at, end_at or place to clear it. status done completes the item. Send the ETag as If-Match (or * to overwrite).
+      description: Changes only the fields you send. labels/tags/mentions replace the whole set; set_labels/unset_labels and add_tags/remove_tags change parts. Send null for due_at, start_at, end_at or place to clear it. status done completes the item. Send the revision as If-Match, quoted or not (r3 or "r3"), or * to overwrite.
       operationId: update-item
       parameters:
         - description: Item id (itm_…).
@@ -4872,11 +4872,11 @@ paths:
             description: Item id (itm_…).
             maxLength: 64
             type: string
-        - description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+        - description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
           in: header
           name: If-Match
           schema:
-            description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+            description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
             type: string
       requestBody:
         content:
@@ -4920,11 +4920,11 @@ paths:
             description: Item id (itm_…).
             maxLength: 64
             type: string
-        - description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+        - description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
           in: header
           name: If-Match
           schema:
-            description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+            description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
             type: string
       responses:
         "200":
@@ -4962,11 +4962,11 @@ paths:
             description: Item id (itm_…).
             maxLength: 64
             type: string
-        - description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+        - description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
           in: header
           name: If-Match
           schema:
-            description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+            description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
             type: string
       requestBody:
         content:
@@ -5010,11 +5010,11 @@ paths:
             description: Item id (itm_…).
             maxLength: 64
             type: string
-        - description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+        - description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
           in: header
           name: If-Match
           schema:
-            description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+            description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
             type: string
       responses:
         "200":
@@ -5125,11 +5125,11 @@ paths:
             description: Item id (itm_…).
             maxLength: 64
             type: string
-        - description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+        - description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
           in: header
           name: If-Match
           schema:
-            description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+            description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
             type: string
       responses:
         "200":
@@ -5209,11 +5209,11 @@ paths:
             description: Item id (itm_…).
             maxLength: 64
             type: string
-        - description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+        - description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
           in: header
           name: If-Match
           schema:
-            description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+            description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
             type: string
       responses:
         "200":
@@ -5314,11 +5314,11 @@ paths:
             description: Label key or id.
             maxLength: 64
             type: string
-        - description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+        - description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
           in: header
           name: If-Match
           schema:
-            description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+            description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
             type: string
       responses:
         "204":
@@ -5371,7 +5371,7 @@ paths:
       x-mcp-tool: get_label_key
       x-permission: items.read
     put:
-      description: Replaces the name, type, icon, values and position. The key itself cannot change. Send the ETag as If-Match (or *).
+      description: Replaces the name, type, icon, values and position. The key itself cannot change. Send the revision as If-Match, quoted or not (r3 or "r3"), or * to overwrite.
       operationId: update-label-key
       parameters:
         - description: Label key or id.
@@ -5382,11 +5382,11 @@ paths:
             description: Label key or id.
             maxLength: 64
             type: string
-        - description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+        - description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
           in: header
           name: If-Match
           schema:
-            description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+            description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
             type: string
       requestBody:
         content:
@@ -5615,11 +5615,11 @@ paths:
       description: Turns Telegram and web push notifications on or off for you, and whether new reminders include the pulse channel by default (omit pulse to keep it). If-Match optional.
       operationId: update-notification-preferences
       parameters:
-        - description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+        - description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
           in: header
           name: If-Match
           schema:
-            description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+            description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
             type: string
       requestBody:
         content:
@@ -5770,14 +5770,14 @@ paths:
       x-permission: automations.manage
   /people/me:
     patch:
-      description: Changes your handle, display name, colour or icon. Send the ETag as If-Match (or *).
+      description: Changes your handle, display name, colour or icon. Send the revision as If-Match, quoted or not (r3 or "r3"), or * to overwrite.
       operationId: update-my-person
       parameters:
-        - description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+        - description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
           in: header
           name: If-Match
           schema:
-            description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+            description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
             type: string
       requestBody:
         content:
@@ -5821,11 +5821,11 @@ paths:
             description: Person id or handle.
             maxLength: 64
             type: string
-        - description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+        - description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
           in: header
           name: If-Match
           schema:
-            description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+            description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
             type: string
       responses:
         "204":
@@ -5878,7 +5878,7 @@ paths:
       x-mcp-tool: get_person
       x-permission: items.read
     patch:
-      description: Changes only the fields you send. url, enabled, when and headers apply to webhook personas; headers replaces every static header. Mentions written with the old handle keep their access until the item is next saved. Send the ETag as If-Match (or *).
+      description: Changes only the fields you send. url, enabled, when and headers apply to webhook personas; headers replaces every static header. Mentions written with the old handle keep their access until the item is next saved. Send the revision as If-Match, quoted or not (r3 or "r3"), or * to overwrite.
       operationId: update-person
       parameters:
         - description: Person id or handle.
@@ -5889,11 +5889,11 @@ paths:
             description: Person id or handle.
             maxLength: 64
             type: string
-        - description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+        - description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
           in: header
           name: If-Match
           schema:
-            description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+            description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
             type: string
       requestBody:
         content:
@@ -5977,11 +5977,11 @@ paths:
             description: Person id or handle.
             maxLength: 64
             type: string
-        - description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+        - description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
           in: header
           name: If-Match
           schema:
-            description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+            description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
             type: string
       responses:
         "200":
@@ -6235,11 +6235,11 @@ paths:
             description: Rule id (rul_…).
             maxLength: 64
             type: string
-        - description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+        - description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
           in: header
           name: If-Match
           schema:
-            description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+            description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
             type: string
       responses:
         "204":
@@ -6292,7 +6292,7 @@ paths:
       x-mcp-tool: get_pulse_rule
       x-permission: automations.manage
     put:
-      description: Replaces the whole rule (send every field; enabled defaults to true). Expressions are compiled as on create. Send the ETag as If-Match (or *). A changed subject moves the rule to another durable consumer, which starts with new events.
+      description: Replaces the whole rule (send every field; enabled defaults to true). Expressions are compiled as on create. Send the revision as If-Match, quoted or not (r3 or "r3"), or * to overwrite. A changed subject moves the rule to another durable consumer, which starts with new events.
       operationId: update-pulse-rule
       parameters:
         - description: Rule id (rul_…).
@@ -6303,11 +6303,11 @@ paths:
             description: Rule id (rul_…).
             maxLength: 64
             type: string
-        - description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+        - description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
           in: header
           name: If-Match
           schema:
-            description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+            description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
             type: string
       requestBody:
         content:
@@ -6474,11 +6474,11 @@ paths:
             description: Reminder id (rem_…).
             maxLength: 64
             type: string
-        - description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+        - description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
           in: header
           name: If-Match
           schema:
-            description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+            description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
             type: string
       responses:
         "204":
@@ -6542,11 +6542,11 @@ paths:
             description: Reminder id (rem_…).
             maxLength: 64
             type: string
-        - description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+        - description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
           in: header
           name: If-Match
           schema:
-            description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+            description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
             type: string
       requestBody:
         content:
@@ -6590,11 +6590,11 @@ paths:
             description: Reminder id (rem_…).
             maxLength: 64
             type: string
-        - description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+        - description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
           in: header
           name: If-Match
           schema:
-            description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+            description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
             type: string
       requestBody:
         content:
@@ -7006,11 +7006,11 @@ paths:
           schema:
             maxLength: 64
             type: string
-        - description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+        - description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
           in: header
           name: If-Match
           schema:
-            description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+            description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
             type: string
       requestBody:
         content:
@@ -7137,11 +7137,11 @@ paths:
             description: View id or slug.
             maxLength: 64
             type: string
-        - description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+        - description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
           in: header
           name: If-Match
           schema:
-            description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+            description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
             type: string
       responses:
         "204":
@@ -7194,7 +7194,7 @@ paths:
       x-mcp-tool: get_view
       x-permission: items.read
     put:
-      description: Replaces every editable field. Built-in views keep their slug; on them your layout, group_by, sort, visible_fields and options are saved for you only (personalized), while name, icon, description, filter and position change for everyone. Only the owner changes a custom view. Send the ETag as If-Match (or *).
+      description: Replaces every editable field. Built-in views keep their slug; on them your layout, group_by, sort, visible_fields and options are saved for you only (personalized), while name, icon, description, filter and position change for everyone. Only the owner changes a custom view. Send the revision as If-Match, quoted or not (r3 or "r3"), or * to overwrite.
       operationId: update-view
       parameters:
         - description: View id or slug.
@@ -7205,11 +7205,11 @@ paths:
             description: View id or slug.
             maxLength: 64
             type: string
-        - description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+        - description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
           in: header
           name: If-Match
           schema:
-            description: ETag of the revision being changed ("r<revision>"). Required for updates; * skips the check.
+            description: Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check.
             type: string
       requestBody:
         content:

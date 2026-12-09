@@ -226,7 +226,7 @@ func buildTool(doc map[string]any, op api.Op) (*tool, error) {
 			sch["description"] = d
 		}
 		if key == "if_match" {
-			sch["description"] = "ETag of the revision you read (\"r<revision>\"). Omit or use * to overwrite regardless of concurrent changes."
+			sch["description"] = "Revision you read, with or without quotes (r3 or \"r3\"). Omit or use * to overwrite regardless of concurrent changes."
 		}
 		props[key] = sch
 		t.params[key] = in

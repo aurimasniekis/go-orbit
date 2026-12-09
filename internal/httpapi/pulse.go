@@ -68,7 +68,7 @@ func (h *Pulse) Register(a *api.API) {
 	}
 	api.Register(a, api.Op{ID: "update-pulse-rule", Method: http.MethodPut, Path: "/pulse/rules/{id}", Summary: "Replace a Pulse rule",
 		Description: "Replaces the whole rule (send every field; enabled defaults to true). Expressions are compiled as on create. " +
-			"Send the ETag as If-Match (or *). A changed subject moves the rule to another durable consumer, which starts with new events.",
+			"Send the revision as If-Match, quoted or not (r3 or \"r3\"), or * to overwrite. A changed subject moves the rule to another durable consumer, which starts with new events.",
 		Tags: tags, Permission: auth.PermAutomate, MCP: api.MCPWrite},
 		func(ctx context.Context, in *putIn) (*ruleOut, error) {
 			rev, err := in.Revision(true)
