@@ -151,6 +151,7 @@ func (a *App) buildHandler() http.Handler {
 			r.Handle("/mcp", srv.HTTPHandler(func(r *http.Request) bool { return auth.FromContext(r.Context()).Kind == auth.KindToken }))
 		}
 	})
+	a.mountOAuthDiscovery(r)
 	ui := webui.Handler()
 	r.Get("/sign-in", func(w http.ResponseWriter, r *http.Request) {
 		if a.Svc.AuthAPI.SignInRedirect(w, r) {
