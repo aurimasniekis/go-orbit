@@ -58,7 +58,8 @@ your password or authenticator code and retries. The API answers `403 reauth_req
 
 - creating an API token;
 - creating, changing or deleting a user;
-- creating or changing a static OAuth client, and rotating its secret;
+- approving an app's connection request (OAuth consent);
+- creating, changing or deleting a static OAuth client, and rotating its secret;
 - disabling TOTP and regenerating recovery codes;
 - unlinking an OIDC identity;
 - creating a Telegram link code.
@@ -127,6 +128,42 @@ revoke the old one.
 | Create a Telegram link code | The linked chat then acts as the user. |
 | Open the live change stream | Session only. |
 | Use MCP as a browser session | The reverse: MCP accepts **only** tokens, so an assistant always acts with explicit grants. |
+
+### OAuth for MCP apps
+
+With `mcp.oauth.enabled`, apps such as ChatGPT connect with OAuth 2.1 instead of a pasted API token
+([mcp.md](mcp.md)). The model:
+
+- **Consent is always shown.** Every connection is approved by a signed-in user (a recent sign-in, like creating an
+  API token) in the browser that started it; the request is tied to that browser by a cookie that is cleared after the
+  decision, and to the first user who opens it. A token or a half-signed-in session cannot approve.
+- **Tokens.** Access tokens (`orb_at_`, 1 hour), refresh tokens (`orb_rt_`, 30 days idle) and static client secrets
+  (`orb_cs_`) are opaque; only SHA-256 hashes are stored, and the prefixes are redacted from logs. Codes are single
+  use (a second use revokes the connection). Refresh tokens rotate; presenting a rotated one revokes the connection.
+  A connection lasts at most `mcp.oauth.grant_max_age`.
+- **Audience.** An access token is bound to the MCP resource (`<http.public_url>/api/v1/mcp`). The auth middleware
+  accepts it on that exact path (not on a path that only decodes to it, such as `/api/v1/mc%70`) and on the calls
+  the MCP endpoint makes in-process for the same connection, and nowhere else: on any other route it is
+  anonymous. Such a route answers `401` with the usual error body and **no** `WWW-Authenticate` header: only the MCP
+  endpoint tells a client how to authenticate, so a token meant for MCP is never offered as a credential for the
+  rest of the API. The MCP endpoint's `WWW-Authenticate` names the resource metadata, and carries
+  `error="invalid_token"` only when a Bearer token was sent and refused.
+- **Permissions.** `users.manage`, `tokens.manage`, `audit.read` and `settings.write` can never be granted, so an
+  app cannot mint tokens or read the audit log. Effective permissions are the connection's, narrowed at every call by
+  `mcp.oauth.scopes`, the app's own scopes (static clients) and the user's current role. Token responses and the
+  connected-apps list show the narrowed set.
+- **Clients.** A client is public (PKCE with S256 is required) or, for static clients only, confidential with a
+  generated secret. Dynamic registration and metadata documents create unverified clients; consent shows that and
+  the document's host, because name and home page are the app's own claims. Static clients are shown as verified. Metadata documents are fetched through the outbound policy below
+  (public addresses only), at most 500 unconnected clients (5 per host) are kept, and a `client_id` URL with dot
+  segments, including percent-encoded ones, is refused.
+- **Limits.** Authorization, token and revocation requests are limited per client address; failed client
+  authentications are limited per client and address (10 a minute), which also locks that client out from that address
+  for a while; consent decisions per user; registrations per address per hour. Behind a proxy or a tunnel set
+  `http.trusted_proxies`, or these budgets are shared by everyone.
+- **Revoking.** **Settings → Connected apps** disconnects an app at once. An administrator's password reset or
+  disabling an account disconnects that user's apps; the user's own password change does not. Deleting a client
+  (needs a recent sign-in) removes its connections.
 
 Over MCP, a webhook persona's signing secret is never returned, and rotating it is not a tool
 ([mcp.md](mcp.md#what-is-not-available-over-mcp)).
@@ -262,7 +299,9 @@ Recorded:
 - sign-in success and failure, the second-factor step, re-authentication, sign-out, session revocation;
 - password changes and resets, TOTP enable and disable, recovery-code regeneration, OIDC link and unlink;
 - user create, update, role change and delete; token create and revoke;
-- OAuth client register, update, secret rotation and delete;
+- OAuth client register, update, secret rotation, delete and eviction; failed client authentications; connection
+  approvals, denials and revocations; reused codes and refresh tokens; token issues (the client and grant, never the
+  token);
 - every state change to items, attachments, views, label keys, reminders, people and personas, Pulse rules,
   calendar accounts and promotions, push subscriptions, Telegram links and notification preferences;
 - every state-changing call made with an API token (`api.write`), and denied ones.
@@ -295,4 +334,6 @@ are rendered.
 - [ ] Every administrator has TOTP, or `auth.require_totp` is true.
 - [ ] The secrets key is backed up with the database.
 - [ ] Assistants have their own tokens with `items.read,items.write`, not root tokens.
+- [ ] If OAuth is on: `http.public_url` is the https address apps use, `http.trusted_proxies` lists the proxy or tunnel,
+      and `mcp.oauth.redirect_hosts` is set to the hosts you expect (for example `chatgpt.com`, plus `localhost` for local apps).
 - [ ] `webhooks.allowed_cidrs` and `calendar.allowed_cidrs` are empty or as narrow as possible.

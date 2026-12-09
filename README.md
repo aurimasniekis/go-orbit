@@ -164,6 +164,8 @@ is also readable here. The full index is [docs/README.md](docs/README.md).
 - Natural-language dates are read in the browser composer only. API, MCP, Telegram and Pulse callers send
   structured times.
 - No recurring items and no sub-items (use Markdown task lists in the notes).
+- OAuth for MCP apps (ChatGPT) is tested with a fake OAuth client only; a connection from ChatGPT itself has not been
+  verified yet. The Terraform provider does not manage OAuth clients.
 - Dark theme only.
 - Link previews show the title and site only. Preview images and favicons are not shown, because the content
   security policy allows images from Orbit itself only.

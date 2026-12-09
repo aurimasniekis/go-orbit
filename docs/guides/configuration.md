@@ -165,7 +165,19 @@ entries are host names such as `chatgpt.com`, or `*.example.com` for the subdoma
 | `mcp.oauth.registration_rate_limit`<br>`ORBIT_MCP_OAUTH_REGISTRATION_RATE_LIMIT` | `10` | Dynamic registrations per client address per hour. |
 | `mcp.oauth.unused_client_ttl`<br>`ORBIT_MCP_OAUTH_UNUSED_CLIENT_TTL` | `24h` | How long a registered client nobody approved is kept. |
 
-These keys are read now; the OAuth endpoints arrive in later changes, so setting `mcp.oauth.enabled` does nothing yet.
+Notes:
+
+- Behind a reverse proxy or a tunnel (how ChatGPT usually reaches Orbit), set `http.trusted_proxies` to the proxy's
+  address range. Otherwise registration, token and sign-in rate limits are shared by every client, and Orbit logs
+  `oauth.proxies_untrusted` at start.
+- `http.public_url` must be the exact https origin the app uses, with no path (`https://host/%2F` is a path too).
+- With `mcp.oauth.redirect_hosts` set, loopback redirects (`localhost`, `127.0.0.1`) are refused unless listed.
+- At most 500 dynamically registered clients may be unconnected at once; at the cap the oldest one older than 15
+  minutes is removed to make room, and registration answers 429 when there is none. Metadata document clients have
+  the same cap and at most 5 unconnected per host.
+- A static client created without scopes stores the `mcp.oauth.scopes` of that moment.
+
+How it is used: [mcp.md](mcp.md) and [security.md](security.md#oauth-for-mcp-apps).
 
 The stdio bridge (`orbit mcp stdio`) calls the HTTP API, not this endpoint. See [mcp.md](mcp.md).
 

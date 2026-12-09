@@ -65,7 +65,8 @@ names the permission it needs, and carries the matching MCP annotations. A call 
 }
 ```
 
-A request without a token answers `401 unauthenticated` with `WWW-Authenticate: Bearer realm="orbit"`.
+A request without a token answers `401 unauthenticated`. With OAuth off the header is `WWW-Authenticate: Bearer realm="orbit"`;
+with OAuth on it names the protected resource metadata instead (section 3).
 
 ## 2b. Local stdio clients
 
@@ -88,6 +89,105 @@ A request without a token answers `401 unauthenticated` with `WWW-Authenticate: 
 | `ORBIT_TOKEN_FILE` | A file that holds the token. Used when `ORBIT_TOKEN` is empty. |
 
 The token is never read from the command line. The bridge needs no database access and no configuration file.
+
+## 3. Connect ChatGPT and other OAuth apps
+
+Apps such as ChatGPT cannot be given a token to paste. They connect with OAuth 2.1 (authorization code with PKCE): the
+app sends you to Orbit, you sign in, and a consent page asks which permissions to grant. OAuth is **off** by default;
+API tokens work either way. Everything below happens only for the MCP endpoint: an OAuth access token is accepted at
+`/api/v1/mcp` and nowhere else.
+
+### What the deployment needs
+
+- `mcp.oauth.enabled: true` (with `mcp.enabled`), and an `http.public_url` that is the **https** address the app
+  reaches, with no path, for example `https://orbit.example.com`. Orbit derives every OAuth address (issuer, token
+  endpoint, the resource the tokens are valid for) from it, never from the request's `Host` header. Plain http is
+  accepted only for `localhost`, `127.0.0.1` and `[::1]` (local development).
+- The address must be reachable from the internet, by the app's servers (ChatGPT) or by your browser (local apps).
+  A reverse proxy or a tunnel is fine; see [install.md](install.md). Orbit must see the real client address for its
+  rate limits, so list the proxy or tunnel's address range in `http.trusted_proxies`. Orbit logs the warning
+  `oauth.proxies_untrusted` at start when OAuth is on, `http.public_url` is https and `http.trusted_proxies` is empty:
+  every app would then share one address budget.
+- Configuration keys are in [configuration.md](configuration.md#mcp); the security model is in
+  [security.md](security.md#oauth-for-mcp-apps).
+
+### Connecting
+
+1. Open **MCP** in the web UI. The *Connect ChatGPT and other apps* card shows whether OAuth is on, the server URL to
+   give the app (`https://…/api/v1/mcp`) and the permissions an app can be granted.
+2. In the app, add Orbit as an MCP connector with that URL and choose OAuth as the authentication. ChatGPT finds
+   everything else from the URL: Orbit answers a call without a token with `401` and a `WWW-Authenticate` header that
+   points at its protected resource metadata (`/.well-known/oauth-protected-resource/api/v1/mcp`).
+3. Orbit sends you to sign in (a new sign-in is required to approve), then shows the app, where it will send you and
+   the permissions it asks for. Untick what you do not want to give it; `items.read` is required. Approve.
+4. The app is connected. It is listed in **Settings → Connected apps** with its permissions, when it connected and
+   when it last called. **Disconnect** ends its access at once; the app's next call is `401` and it asks you to connect
+   again.
+
+This has been exercised with a fake OAuth client in the test suite; it has not been verified against ChatGPT itself
+yet (see [Known limits](../../README.md#known-limits)).
+
+### How an app is identified
+
+| Kind | How it comes to exist | Shown on the consent page as |
+|---|---|---|
+| Client ID metadata document | The app's `client_id` is an https URL (ChatGPT: `https://chatgpt.com/oauth/client.json`). Orbit fetches the document from public addresses only (https, no redirects, 5 seconds, 16 KiB) when a connection starts, checks that it names itself and allows a public client, and caches it as its HTTP headers say, between 5 minutes and 24 hours. Needs `mcp.oauth.client_metadata_documents`. | The host of the document prominently. The name and home page are the app's own words. |
+| Dynamic registration | The app calls `POST /oauth/register`. Public clients only; limited per address per hour. Needs `mcp.oauth.dynamic_registration`. | **Unverified**. |
+| Static client | An administrator adds it (below). | **Verified**. |
+
+Whatever the kind, nobody gets access without consent: a client grants nothing by itself.
+
+- A dynamically registered app that registers again gets a **new** client, so what you granted before is not
+  remembered: its next consent page starts from the full request again. Metadata document and static clients keep
+  their identity, and so their remembered permissions.
+- Dynamic registration is capped: at most 500 registered clients that nobody has connected. When the cap is reached,
+  Orbit makes room by removing the oldest of them that is more than 15 minutes old; if every one is younger, the
+  registration is refused with `429` until some age or an administrator deletes them. Clients nobody uses are removed
+  after `mcp.oauth.unused_client_ttl` anyway. Metadata document clients have the same cap, and at most 5 unconnected
+  ones per host.
+- With `mcp.oauth.redirect_hosts` set, every redirect URI's host must be listed, **including loopback**: a local app
+  that redirects to `http://127.0.0.1:…` or `http://localhost:…` needs `localhost` or `127.0.0.1` in the list.
+  Loopback redirects may use any port.
+
+### Permissions and consent
+
+- The consent page offers the permissions the app asked for (`scope`), within `mcp.oauth.scopes` and what your role
+  holds. `users.manage`, `tokens.manage`, `audit.read` and `settings.write` can never be granted to an app. An app
+  therefore cannot create or read tokens, manage users or read the audit log.
+- Each approval creates a **new** connection. The next consent for the same app pre-selects what you granted before.
+  If the app now asks for more (a step-up, for example it needs `items.write` after connecting with `items.read`),
+  the new permission is ticked too, so the app does not loop; a permission you **unticked** earlier stays unticked
+  until you tick it.
+- What a token can do at any moment is the connection's permissions narrowed by the allowlist, the app's own scopes
+  (static clients) and your **current** role. Taking `items.write` off `mcp.oauth.scopes` or demoting the user
+  takes effect on the next call, and the token response shows the narrowed list.
+- Lifetimes: access tokens 1 hour, refresh tokens 30 days when unused (each use issues a new one; using an old one
+  again disconnects the app), a connection at most 90 days. All three are configurable.
+
+### Static clients
+
+For an app you trust, or one that cannot register itself, an administrator adds a client in **Settings → OAuth
+clients** or with the CLI. Creating, rotating and deleting need a recent sign-in.
+
+```shell
+orbit admin oauth-client create --name "My assistant" --redirect-uri https://app.example.com/callback --scopes items.read,items.write
+orbit admin oauth-client create --name "Server app" --redirect-uri https://app.example.com/callback --confidential
+orbit admin oauth-client list
+orbit admin oauth-client rotate-secret --id ocl_…
+orbit admin oauth-client delete --id ocl_…
+```
+
+- A **public** client proves itself with PKCE only. A **confidential** one also has a secret (`orb_cs_…`) that Orbit
+  generates and shows **once**, on create and on rotate, with a copy button in the web UI; Orbit keeps only a hash and
+  the last four characters. A lost secret is rotated, not recovered. Which kind a client is cannot be changed later.
+- Omitting `--scopes` (or `scopes` in the API) stores a **snapshot** of `mcp.oauth.scopes` as it is when the client
+  is created. Permissions added to the allowlist later are not picked up: update the client to add them.
+- Changing redirect URIs or scopes drops the client's pending authorization requests, so the app starts over under
+  the new rules. Narrowing scopes applies to existing connections at their next call.
+- The same operations are in the API (`/api/v1/oauth/clients`); they are browser-session and CLI operations, not
+  MCP tools. The **Terraform provider does not manage OAuth clients yet** (see [terraform.md](terraform.md)).
+- **Registered by apps** on the same page lists dynamic and metadata document clients, with **Delete** and
+  **Delete unused**, which removes those nobody has connected.
 
 ## The three tools made for assistants
 
@@ -209,6 +309,8 @@ The result is the open items within 500 m, nearest first. The same query over th
 decision. A reminder at a time is Orbit's job; a reminder at a place is the assistant's.
 
 ## What is not available over MCP
+
+The browser-only operations below also include the OAuth ones: consent, connected apps and client management.
 
 These operations exist in the API but are not tools, on purpose:
 
