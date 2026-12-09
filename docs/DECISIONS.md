@@ -67,6 +67,24 @@ persona created over MCP is returned without its secret.
 **Why.** An assistant must always act with explicit, limited grants, and a secret must not enter its context.
 **Rejected.** Letting a session cookie drive MCP; returning one-time secrets in tool results.
 
+### OAuth access tokens for MCP, bound to the MCP resource
+**Decision.** Amends "MCP accepts tokens only": with `mcp.oauth.enabled`, `/api/v1/mcp` also accepts OAuth 2.1
+access tokens (authorization code with PKCE; Orbit is both authorization server and resource). Such a token is valid
+only for the MCP resource, whose URL derives from `http.public_url`, never from the request host. It is opaque and
+stored as a hash, like API tokens and sessions. Lifetimes: access 1 hour, refresh 30 days idle, a grant at most 90 days;
+refresh tokens rotate and a reused one revokes the grant. The user picks the permissions on the consent page, which is
+always shown and pre-selects what that user granted the same client before. What an app may be offered is the
+configurable `mcp.oauth.scopes` (default `items.read`, `items.write`, `settings.read`); `users.manage`,
+`tokens.manage`, `audit.read`, `settings.write` and root are never grantable and config validation refuses them.
+Redirect hosts are configurable (`mcp.oauth.redirect_hosts`; empty accepts any https host). Clients are dynamically
+registered, described by a metadata document, or static (created by an admin, public or with a client secret). Existing
+`orb_` API tokens work as before, and OAuth is off by default.
+**Why.** ChatGPT and other assistants connect with a sign-in and consent, not a pasted token. Opaque hashed tokens in
+the same database keep revocation immediate with no signing keys. Refusing `tokens.manage` stops an app from minting
+long-lived tokens that escape OAuth revocation. The tables (`oauth_clients`, `oauth_grants`, `oauth_consents`,
+`oauth_requests`, `oauth_codes`, `oauth_tokens`) and id prefixes `ocl`, `oag`, `oat` are public contract.
+**Rejected.** JWT access tokens; skipping consent for a known client; letting an app hold `tokens.manage`.
+
 ### Idempotency keys on creates
 **Decision.** `create-item` and `capture-item` accept an `Idempotency-Key`. The same key from the same principal
 within 24 hours returns the original item; a different request with that key is a conflict.
