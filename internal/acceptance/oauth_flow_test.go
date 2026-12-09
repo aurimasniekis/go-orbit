@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -74,11 +75,29 @@ func (a *oauthApp) authorize(v url.Values) *http.Response {
 	return resp
 }
 
+// oauthCookies maps a request id to the binding cookie the browser got.
+var oauthCookies sync.Map
+
+// ck is the Cookie header of the browser that started request id.
+func ck(id string) []string {
+	if v, ok := oauthCookies.Load(id); ok {
+		return []string{"Cookie", v.(string)}
+	}
+	return nil
+}
+
 // requestID runs a valid authorization request and returns the consent
 // request id.
 func (a *oauthApp) requestID(v url.Values) string {
 	a.t.Helper()
 	resp := a.authorize(v)
+	defer func() {
+		for _, c := range resp.Cookies() {
+			if c.Name == "orbit_oauth_req" {
+				oauthCookies.Store(strings.TrimPrefix(resp.Header.Get("Location"), "/connect?request="), c.Name+"="+c.Value)
+			}
+		}
+	}()
 	loc, _ := url.Parse(resp.Header.Get("Location"))
 	if resp.StatusCode != http.StatusFound || loc == nil || loc.Path != "/connect" || loc.Query().Get("request") == "" {
 		a.t.Fatalf("authorize: %d %q", resp.StatusCode, resp.Header.Get("Location"))
@@ -115,7 +134,7 @@ func approve(t *testing.T, c *apptest.Client, id string, scopes ...string) url.V
 	var out struct {
 		RedirectTo string `json:"redirect_to"`
 	}
-	c.MustDo(http.MethodPost, "/oauth/requests/"+id+"/approve", map[string]any{"scopes": scopes}, 200, &out)
+	c.MustDo(http.MethodPost, "/oauth/requests/"+id+"/approve", map[string]any{"scopes": scopes}, 200, &out, ck(id)...)
 	u, err := url.Parse(out.RedirectTo)
 	if err != nil || u.Scheme+"://"+u.Host+u.Path != appRedirect {
 		t.Fatalf("redirect_to %q", out.RedirectTo)
@@ -179,7 +198,7 @@ func TestOAuthAuthorizeFlow(t *testing.T) {
 	v := app.params()
 	v.Set("scope", "items.read items.write users.manage openid")
 	id = app.requestID(v)
-	e.Admin.MustDo(http.MethodGet, "/oauth/requests/"+id, nil, 200, &consent)
+	e.Admin.MustDo(http.MethodGet, "/oauth/requests/"+id, nil, 200, &consent, ck(id)...)
 	if consent.Client.ClientID != app.c.ClientID || consent.Client.Kind != "dcr" || consent.Client.Verified || consent.Account.Username != "admin" ||
 		consent.RedirectHost != "app.example.com" || consent.LoopbackOnly {
 		t.Errorf("consent: %+v", consent)
@@ -195,7 +214,7 @@ func TestOAuthAuthorizeFlow(t *testing.T) {
 		t.Fatalf("callback %v", cb)
 	}
 	// Single use.
-	if r := e.Admin.Do(http.MethodPost, "/oauth/requests/"+id+"/approve", map[string]any{"scopes": []string{"items.read"}}); r.Status != 410 || r.Code != "oauth_request_gone" {
+	if r := e.Admin.Do(http.MethodPost, "/oauth/requests/"+id+"/approve", map[string]any{"scopes": []string{"items.read"}}, ck(id)...); r.Status != 410 || r.Code != "oauth_request_gone" {
 		t.Errorf("second approve: %d %s", r.Status, r.Code)
 	}
 
@@ -322,69 +341,69 @@ func TestOAuthConsentRules(t *testing.T) {
 
 	// A request is bound to the first user who views it.
 	id := app.requestID(app.params())
-	e.Admin.MustDo(http.MethodGet, "/oauth/requests/"+id, nil, 200, nil)
-	if r := member.Do(http.MethodGet, "/oauth/requests/"+id, nil); r.Status != 404 {
+	e.Admin.MustDo(http.MethodGet, "/oauth/requests/"+id, nil, 200, nil, ck(id)...)
+	if r := member.Do(http.MethodGet, "/oauth/requests/"+id, nil, ck(id)...); r.Status != 404 {
 		t.Errorf("other user view: %d", r.Status)
 	}
-	if r := member.Do(http.MethodPost, "/oauth/requests/"+id+"/approve", map[string]any{"scopes": []string{"items.read"}}); r.Status != 404 {
+	if r := member.Do(http.MethodPost, "/oauth/requests/"+id+"/approve", map[string]any{"scopes": []string{"items.read"}}, ck(id)...); r.Status != 404 {
 		t.Errorf("other user approve: %d", r.Status)
 	}
 	// Approve and deny need the CSRF token.
 	noCSRF := e.SignIn("admin", apptest.AdminPassword)
 	noCSRF.SetCSRF("")
 	for _, p := range []string{"/approve", "/deny"} {
-		if r := noCSRF.Do(http.MethodPost, "/oauth/requests/"+id+p, map[string]any{"scopes": []string{"items.read"}}); r.Status != 403 || r.Code != "csrf_invalid" {
+		if r := noCSRF.Do(http.MethodPost, "/oauth/requests/"+id+p, map[string]any{"scopes": []string{"items.read"}}, ck(id)...); r.Status != 403 || r.Code != "csrf_invalid" {
 			t.Errorf("%s without CSRF: %d %s", p, r.Status, r.Code)
 		}
 	}
 	// API tokens can't decide consent.
 	tok := e.WithToken(e.CreateToken("t", true))
-	if r := tok.Do(http.MethodGet, "/oauth/requests/"+id, nil); r.Status != 403 {
+	if r := tok.Do(http.MethodGet, "/oauth/requests/"+id, nil, ck(id)...); r.Status != 403 {
 		t.Errorf("token view: %d", r.Status)
 	}
 	// items.read is required; scopes outside the request are refused.
-	if r := e.Admin.Do(http.MethodPost, "/oauth/requests/"+id+"/approve", map[string]any{"scopes": []string{"items.write"}}); r.Status != 422 {
+	if r := e.Admin.Do(http.MethodPost, "/oauth/requests/"+id+"/approve", map[string]any{"scopes": []string{"items.write"}}, ck(id)...); r.Status != 422 {
 		t.Errorf("without items.read: %d", r.Status)
 	}
-	if r := e.Admin.Do(http.MethodPost, "/oauth/requests/"+id+"/approve", map[string]any{"scopes": []string{"items.read", "settings.read"}}); r.Status != 422 {
+	if r := e.Admin.Do(http.MethodPost, "/oauth/requests/"+id+"/approve", map[string]any{"scopes": []string{"items.read", "settings.read"}}, ck(id)...); r.Status != 422 {
 		t.Errorf("unrequested scope: %d", r.Status)
 	}
 	// Deny tells the app access_denied.
 	var out struct {
 		RedirectTo string `json:"redirect_to"`
 	}
-	e.Admin.MustDo(http.MethodPost, "/oauth/requests/"+id+"/deny", nil, 200, &out)
+	e.Admin.MustDo(http.MethodPost, "/oauth/requests/"+id+"/deny", nil, 200, &out, ck(id)...)
 	u, _ := url.Parse(out.RedirectTo)
 	if q := u.Query(); q.Get("error") != "access_denied" || q.Get("state") != "st&te =/?" || q.Get("iss") != e.Cfg.HTTP.PublicURL {
 		t.Errorf("deny: %s", out.RedirectTo)
 	}
-	if r := e.Admin.Do(http.MethodGet, "/oauth/requests/"+id, nil); r.Status != 410 {
+	if r := e.Admin.Do(http.MethodGet, "/oauth/requests/"+id, nil, ck(id)...); r.Status != 410 {
 		t.Errorf("decided request: %d", r.Status)
 	}
 	// Approving needs a recent sign-in; denying does not.
 	e.Clock.Advance(11 * time.Minute)
 	id = app.requestID(app.params())
-	if r := e.Admin.Do(http.MethodPost, "/oauth/requests/"+id+"/approve", map[string]any{"scopes": []string{"items.read"}}); r.Status != 403 || r.Code != "reauth_required" {
+	if r := e.Admin.Do(http.MethodPost, "/oauth/requests/"+id+"/approve", map[string]any{"scopes": []string{"items.read"}}, ck(id)...); r.Status != 403 || r.Code != "reauth_required" {
 		t.Errorf("stale approve: %d %s", r.Status, r.Code)
 	}
-	e.Admin.MustDo(http.MethodPost, "/oauth/requests/"+id+"/deny", nil, 200, nil)
+	e.Admin.MustDo(http.MethodPost, "/oauth/requests/"+id+"/deny", nil, 200, nil, ck(id)...)
 
 	// The member connects with one scope; the next request pre-selects it.
 	member = e.SignIn("mia", "mia has a long password")
 	id = app.requestID(app.params())
-	member.MustDo(http.MethodGet, "/oauth/requests/"+id, nil, 200, nil)
+	member.MustDo(http.MethodGet, "/oauth/requests/"+id, nil, 200, nil, ck(id)...)
 	approve(t, member, id, "items.read")
 	var consent struct {
 		Pre []string `json:"preselected_scopes"`
 	}
 	id = app.requestID(app.params())
-	member.MustDo(http.MethodGet, "/oauth/requests/"+id, nil, 200, &consent)
+	member.MustDo(http.MethodGet, "/oauth/requests/"+id, nil, 200, &consent, ck(id)...)
 	if !slices.Equal(consent.Pre, []string{"items.read"}) {
 		t.Errorf("preselected: %v", consent.Pre)
 	}
 	// An expired request is gone.
 	e.Clock.Advance(auth.OAuthRequestTTL + time.Second)
-	if r := member.Do(http.MethodGet, "/oauth/requests/"+id, nil); r.Status != 410 {
+	if r := member.Do(http.MethodGet, "/oauth/requests/"+id, nil, ck(id)...); r.Status != 410 {
 		t.Errorf("expired: %d", r.Status)
 	}
 }
@@ -462,7 +481,7 @@ func TestOAuthStaticConfidentialClient(t *testing.T) {
 		} `json:"client"`
 	}
 	id := basic.requestID(basic.params())
-	e.Admin.MustDo(http.MethodGet, "/oauth/requests/"+id, nil, 200, &consent)
+	e.Admin.MustDo(http.MethodGet, "/oauth/requests/"+id, nil, 200, &consent, ck(id)...)
 	if !consent.Client.Verified || consent.Client.Kind != "static" {
 		t.Errorf("static consent: %+v", consent)
 	}
@@ -520,7 +539,7 @@ func TestOAuthGrantsAndClients(t *testing.T) {
 	member := e.NewMember("mo")
 	tok := app.connect("items.read")
 	id := app.requestID(app.params())
-	member.MustDo(http.MethodGet, "/oauth/requests/"+id, nil, 200, nil)
+	member.MustDo(http.MethodGet, "/oauth/requests/"+id, nil, 200, nil, ck(id)...)
 	approve(t, member, id, "items.read", "items.write")
 
 	type grants struct {
@@ -638,5 +657,111 @@ func TestOAuthOperationsAreNotMCPTools(t *testing.T) {
 	}
 	if n != 7 {
 		t.Errorf("%d OAuth operations", n)
+	}
+}
+
+// A request for a step-up permission alone (no items.read) can still be
+// connected: items.read is offered as required.
+func TestOAuthScopeStepUp(t *testing.T) {
+	e := apptest.Start(t, oauthOn(nil))
+	for _, scope := range []string{"items.write", "settings.read"} {
+		app := newOAuthApp(t, e, auth.OAuthClientInput{})
+		v := app.params()
+		v.Set("scope", scope)
+		id := app.requestID(v)
+		var consent struct {
+			Scopes []struct {
+				Name     string `json:"name"`
+				Required bool   `json:"required"`
+			} `json:"scopes"`
+			Preselected []string `json:"preselected_scopes"`
+		}
+		e.Admin.MustDo(http.MethodGet, "/oauth/requests/"+id, nil, 200, &consent, ck(id)...)
+		required := false
+		for _, s := range consent.Scopes {
+			if s.Name == "items.read" && s.Required {
+				required = true
+			}
+		}
+		if !required || !slices.Contains(consent.Preselected, "items.read") || !slices.Contains(consent.Preselected, scope) {
+			t.Fatalf("%s: consent %+v", scope, consent)
+		}
+		cb := approve(t, e.Admin, id, "items.read", scope)
+		resp, tok := app.post("/oauth/token", app.codeForm(cb.Get("code")))
+		if resp.StatusCode != 200 || tok["access_token"] == "" {
+			t.Fatalf("%s: token %d %v", scope, resp.StatusCode, tok)
+		}
+		if got := strings.Fields(tok["scope"].(string)); !slices.Contains(got, scope) || !slices.Contains(got, "items.read") {
+			t.Errorf("%s: granted %v", scope, got)
+		}
+	}
+}
+
+// A request is tied to the browser that started it.
+func TestOAuthBrowserBinding(t *testing.T) {
+	e := apptest.Start(t, oauthOn(nil))
+	app := newOAuthApp(t, e, auth.OAuthClientInput{})
+	resp := app.authorize(app.params())
+	var cookie *http.Cookie
+	for _, c := range resp.Cookies() {
+		if c.Name == "orbit_oauth_req" {
+			cookie = c
+		}
+	}
+	id := strings.TrimPrefix(resp.Header.Get("Location"), "/connect?request=")
+	if cookie == nil || !cookie.HttpOnly || cookie.SameSite != http.SameSiteLaxMode || cookie.Path != "/api/v1/oauth/requests/"+id || cookie.MaxAge <= 0 || len(cookie.Value) < 32 {
+		t.Fatalf("binding cookie %+v", cookie)
+	}
+	good := []string{"Cookie", cookie.Name + "=" + cookie.Value}
+	for name, hdr := range map[string][]string{"no cookie": nil, "wrong cookie": {"Cookie", "orbit_oauth_req=" + strings.Repeat("x", 43)}} {
+		if r := e.Admin.Do(http.MethodGet, "/oauth/requests/"+id, nil, hdr...); r.Status != 410 {
+			t.Errorf("%s view: %d", name, r.Status)
+		}
+		if r := e.Admin.Do(http.MethodPost, "/oauth/requests/"+id+"/approve", map[string]any{"scopes": []string{"items.read"}}, hdr...); r.Status != 410 {
+			t.Errorf("%s approve: %d", name, r.Status)
+		}
+		if r := e.Admin.Do(http.MethodPost, "/oauth/requests/"+id+"/deny", nil, hdr...); r.Status != 410 {
+			t.Errorf("%s deny: %d", name, r.Status)
+		}
+	}
+	// The cookie does not depend on the session, so it survives a sign-in
+	// that happens after the authorization request started.
+	again := e.SignIn("admin", apptest.AdminPassword)
+	again.MustDo(http.MethodGet, "/oauth/requests/"+id, nil, 200, nil, good...)
+	again.MustDo(http.MethodPost, "/oauth/requests/"+id+"/approve", map[string]any{"scopes": []string{"items.read"}}, 200, nil, good...)
+}
+
+// One address cannot lock a client out for everyone else.
+func TestOAuthTokenLimitPerClientAddress(t *testing.T) {
+	e := apptest.Start(t, oauthOn(nil), apptest.WithConfig(func(c *config.Config) { c.HTTP.TrustedProxies = []string{"127.0.0.1/32", "::1/128"} }))
+	app := newOAuthApp(t, e, auth.OAuthClientInput{})
+	form := url.Values{"grant_type": {"authorization_code"}, "client_id": {app.c.ClientID}}
+	var resp *http.Response
+	for range 80 {
+		if resp, _ = app.post("/oauth/token", form, "X-Forwarded-For", "203.0.113.9"); resp.StatusCode == http.StatusTooManyRequests {
+			break
+		}
+	}
+	if resp.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("attacker was not limited: %d", resp.StatusCode)
+	}
+	if resp, _ = app.post("/oauth/token", form, "X-Forwarded-For", "198.51.100.7"); resp.StatusCode == http.StatusTooManyRequests {
+		t.Fatal("another address was locked out of the same client_id")
+	}
+}
+
+func TestOAuthConsentDecisionLimit(t *testing.T) {
+	e := apptest.Start(t, oauthOn(nil))
+	app := newOAuthApp(t, e, auth.OAuthClientInput{})
+	last := 0
+	for range 25 {
+		id := app.requestID(app.params())
+		last = e.Admin.Do(http.MethodPost, "/oauth/requests/"+id+"/deny", nil, ck(id)...).Status
+		if last == http.StatusTooManyRequests {
+			break
+		}
+	}
+	if last != http.StatusTooManyRequests {
+		t.Fatalf("decisions were not limited: %d", last)
 	}
 }

@@ -41,13 +41,23 @@ const (
 	oauthTokenPerMinute     = 60
 	oauthTokenBurst         = 30
 	oauthFormMaxBytes       = 16 << 10
+	// Consent decisions (approve and deny) per signed-in user.
+	oauthConsentPerMinute = 20
+	oauthConsentBurst     = 20
 )
+
+// oauthBrowserCookie binds an authorization request to the browser that
+// started it. It is scoped to the request's own consent operations.
+const oauthBrowserCookie = "orbit_oauth_req"
+
+func oauthBrowserPath(id string) string { return "/api/v1/oauth/requests/" + url.PathEscape(id) }
 
 type oauthLimits struct {
 	once      sync.Once
 	authorize *ratelimit.Limiter
 	token     *ratelimit.Limiter
 	client    *ratelimit.Limiter
+	consent   *ratelimit.Limiter
 }
 
 func (h *Handlers) limits() *oauthLimits {
@@ -59,6 +69,7 @@ func (h *Handlers) limits() *oauthLimits {
 		h.oauthLim.authorize = ratelimit.New(oauthAuthorizePerMinute, oauthAuthorizeBurst, now)
 		h.oauthLim.token = ratelimit.New(oauthTokenPerMinute, oauthTokenBurst, now)
 		h.oauthLim.client = ratelimit.New(oauthTokenPerMinute, oauthTokenBurst, now)
+		h.oauthLim.consent = ratelimit.New(oauthConsentPerMinute, oauthConsentBurst, now)
 	})
 	return &h.oauthLim
 }
@@ -198,8 +209,13 @@ func (h *Handlers) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
 		fail("server_error", "the request could not be processed")
 		return
 	}
+	nonce, err := auth.NewOAuthBrowserNonce()
+	if err != nil {
+		fail("server_error", "the request could not be stored")
+		return
+	}
 	id, err := h.Auth.CreateOAuthRequest(ctx, auth.OAuthRequestInput{ClientID: c.ClientID, RedirectURI: redirectURI, State: state,
-		CodeChallenge: q.Get("code_challenge"), Resource: resource, RequestedScopes: requested, Scopes: offered})
+		CodeChallenge: q.Get("code_challenge"), Resource: resource, RequestedScopes: requested, Scopes: offered, Browser: nonce})
 	if errors.As(err, &oe) {
 		fail(oe.Code, oe.Description)
 		return
@@ -208,6 +224,10 @@ func (h *Handlers) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
 		fail("server_error", "the request could not be stored")
 		return
 	}
+	// Only this browser may view and decide the request, also after the
+	// sign-in round trip (Lax cookies travel on top-level navigations).
+	http.SetCookie(w, &http.Cookie{Name: oauthBrowserCookie, Value: nonce, Path: oauthBrowserPath(id), HttpOnly: true, //nolint:gosec // Secure follows config
+		Secure: h.Auth.Options().SecureCookies, SameSite: http.SameSiteLaxMode, MaxAge: int(auth.OAuthRequestTTL.Seconds())})
 	http.Redirect(w, r, "/connect?request="+url.QueryEscape(id), http.StatusFound)
 }
 
@@ -354,7 +374,9 @@ func (h *Handlers) oauthPreflight(w http.ResponseWriter, r *http.Request) (*oaut
 		writeOAuthClientError(w, f.basic)
 		return nil, false
 	}
-	if ok, wait := h.limits().client.Allow("c:" + f.creds.ClientID); !ok {
+	// Keyed by client and address, so one address cannot lock a public
+	// client out for everyone else.
+	if ok, wait := h.limits().client.Allow("c:" + f.creds.ClientID + "|" + rateKey(r)); !ok {
 		hd.Set("Retry-After", strconv.Itoa(int(wait.Seconds())+1))
 		writeOAuthError(w, http.StatusTooManyRequests, &auth.OAuthError{Code: auth.OAuthInvalidRequest, Description: "too many requests; retry later"})
 		return nil, false

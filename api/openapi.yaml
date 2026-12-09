@@ -6056,6 +6056,12 @@ paths:
             maxLength: 128
             minLength: 1
             type: string
+        - description: Set by /oauth/authorize; ties the request to the browser that started it.
+          in: cookie
+          name: orbit_oauth_req
+          schema:
+            description: Set by /oauth/authorize; ties the request to the browser that started it.
+            type: string
       responses:
         "200":
           content:
@@ -6084,6 +6090,10 @@ paths:
           schema:
             maxLength: 128
             minLength: 1
+            type: string
+        - in: cookie
+          name: orbit_oauth_req
+          schema:
             type: string
       requestBody:
         content:
@@ -6122,6 +6132,12 @@ paths:
             description: The request id from the consent page URL (/connect?request=…).
             maxLength: 128
             minLength: 1
+            type: string
+        - description: Set by /oauth/authorize; ties the request to the browser that started it.
+          in: cookie
+          name: orbit_oauth_req
+          schema:
+            description: Set by /oauth/authorize; ties the request to the browser that started it.
             type: string
       responses:
         "200":

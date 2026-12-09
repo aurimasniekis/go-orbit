@@ -5561,7 +5561,10 @@ export interface operations {
                 /** @description The request id from the consent page URL (/connect?request=…). */
                 id: string;
             };
-            cookie?: never;
+            cookie?: {
+                /** @description Set by /oauth/authorize; ties the request to the browser that started it. */
+                orbit_oauth_req?: string;
+            };
         };
         requestBody?: never;
         responses: {
@@ -5592,7 +5595,9 @@ export interface operations {
             path: {
                 id: string;
             };
-            cookie?: never;
+            cookie?: {
+                orbit_oauth_req?: string;
+            };
         };
         requestBody: {
             content: {
@@ -5628,7 +5633,10 @@ export interface operations {
                 /** @description The request id from the consent page URL (/connect?request=…). */
                 id: string;
             };
-            cookie?: never;
+            cookie?: {
+                /** @description Set by /oauth/authorize; ties the request to the browser that started it. */
+                orbit_oauth_req?: string;
+            };
         };
         requestBody?: never;
         responses: {

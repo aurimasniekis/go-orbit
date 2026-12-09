@@ -65,7 +65,8 @@ func (h *Handlers) oauthOn() error {
 func (h *Handlers) registerOAuth(a *api.API) {
 	tags := []string{"OAuth"}
 	type reqIn struct {
-		ID string `path:"id" minLength:"1" maxLength:"128" doc:"The request id from the consent page URL (/connect?request=…)."`
+		ID      string `path:"id" minLength:"1" maxLength:"128" doc:"The request id from the consent page URL (/connect?request=…)."`
+		Browser string `cookie:"orbit_oauth_req" doc:"Set by /oauth/authorize; ties the request to the browser that started it."`
 	}
 	type consentOut struct{ Body OAuthConsent }
 	api.Register(a, api.Op{ID: "get-oauth-request", Method: http.MethodGet, Path: "/oauth/requests/{id}", Summary: "Show an app's connection request",
@@ -76,7 +77,7 @@ func (h *Handlers) registerOAuth(a *api.API) {
 			if err := h.oauthOn(); err != nil {
 				return nil, err
 			}
-			req, err := h.Auth.GetOAuthRequest(ctx, in.ID)
+			req, err := h.Auth.GetOAuthRequest(auth.WithOAuthBrowser(ctx, in.Browser), in.ID)
 			if err != nil {
 				return nil, err
 			}
@@ -85,8 +86,9 @@ func (h *Handlers) registerOAuth(a *api.API) {
 		})
 
 	type approveIn struct {
-		ID   string `path:"id" minLength:"1" maxLength:"128"`
-		Body struct {
+		ID      string `path:"id" minLength:"1" maxLength:"128"`
+		Browser string `cookie:"orbit_oauth_req"`
+		Body    struct {
 			Scopes []auth.Permission `json:"scopes" minItems:"1" maxItems:"16" doc:"The permissions you grant, a subset of the request's available scopes; items.read is required."`
 		}
 	}
@@ -99,7 +101,10 @@ func (h *Handlers) registerOAuth(a *api.API) {
 			if err := h.oauthOn(); err != nil {
 				return nil, err
 			}
-			d, err := h.Auth.ApproveOAuthRequest(ctx, in.ID, in.Body.Scopes)
+			if err := h.consentLimit(ctx); err != nil {
+				return nil, err
+			}
+			d, err := h.Auth.ApproveOAuthRequest(auth.WithOAuthBrowser(ctx, in.Browser), in.ID, in.Body.Scopes)
 			if err != nil {
 				return nil, err
 			}
@@ -115,7 +120,10 @@ func (h *Handlers) registerOAuth(a *api.API) {
 			if err := h.oauthOn(); err != nil {
 				return nil, err
 			}
-			d, err := h.Auth.DenyOAuthRequest(ctx, in.ID)
+			if err := h.consentLimit(ctx); err != nil {
+				return nil, err
+			}
+			d, err := h.Auth.DenyOAuthRequest(auth.WithOAuthBrowser(ctx, in.Browser), in.ID)
 			if err != nil {
 				return nil, err
 			}
@@ -192,6 +200,14 @@ func (h *Handlers) registerOAuth(a *api.API) {
 		func(ctx context.Context, in *idIn) (*struct{}, error) {
 			return nil, h.Auth.DeleteOAuthClient(ctx, in.ID)
 		})
+}
+
+// consentLimit rate-limits consent decisions per user.
+func (h *Handlers) consentLimit(ctx context.Context) error {
+	if ok, wait := h.limits().consent.Allow("u:" + auth.FromContext(ctx).UserID); !ok {
+		return api.TooMany("too many connection decisions; wait a minute").WithDetails(map[string]any{"retry_after_seconds": int(wait.Seconds()) + 1})
+	}
+	return nil
 }
 
 // consent turns a stored request into the consent page's view.
