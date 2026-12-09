@@ -298,14 +298,14 @@ func (s *Service) AuthenticateOAuthToken(ctx context.Context, raw string) (*Prin
 		return nil, ErrOAuthTokenInvalid
 	}
 	var grantID, clientRef, clientID, userID, grants, resource string
-	var scopes sql.NullString
+	var scopes, clientScopes sql.NullString
 	var expires int64
 	var tokRevoked, gExp, gRevoked, gUsed sql.NullInt64
-	err := s.db.R.QueryRowContext(ctx, `SELECT t.grant_id, t.scopes, t.expires_at, t.revoked_at, g.client_ref, c.client_id, g.user_id,
+	err := s.db.R.QueryRowContext(ctx, `SELECT t.grant_id, t.scopes, t.expires_at, t.revoked_at, g.client_ref, c.client_id, c.scopes, g.user_id,
 		g.grants, g.resource, g.expires_at, g.revoked_at, g.last_used_at
 		FROM oauth_tokens t JOIN oauth_grants g ON g.id = t.grant_id JOIN oauth_clients c ON c.id = g.client_ref
 		WHERE t.token_hash = ? AND t.kind = 'access'`, sha256Hex(raw)).Scan(&grantID, &scopes, &expires, &tokRevoked, &clientRef, &clientID,
-		&userID, &grants, &resource, &gExp, &gRevoked, &gUsed)
+		&clientScopes, &userID, &grants, &resource, &gExp, &gRevoked, &gUsed)
 	if err != nil {
 		return nil, ErrOAuthTokenInvalid
 	}
@@ -325,7 +325,12 @@ func (s *Service) AuthenticateOAuthToken(ctx context.Context, raw string) (*Prin
 		granted = intersect(granted, permsFromJSON(scopes.String))
 	}
 	rolePerms := permSet(RolePermissions(u.Role))
-	allow := s.OAuthScopes()
+	// A static client's scopes may have been narrowed since the grant.
+	var own []Permission
+	if clientScopes.Valid {
+		own = permsFromJSON(clientScopes.String)
+	}
+	allow := s.clientScopes(&OAuthClient{Scopes: own})
 	perms := map[Permission]bool{}
 	for _, p := range granted {
 		if rolePerms[p] && slices.Contains(allow, p) && OAuthGrantable(p) {

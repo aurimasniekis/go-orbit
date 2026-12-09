@@ -58,6 +58,7 @@ your password or authenticator code and retries. The API answers `403 reauth_req
 
 - creating an API token;
 - creating, changing or deleting a user;
+- creating or changing a static OAuth client, and rotating its secret;
 - disabling TOTP and regenerating recovery codes;
 - unlinking an OIDC identity;
 - creating a Telegram link code.
@@ -226,7 +227,8 @@ secrets. Without the key, the sealed values cannot be read: webhook deliveries f
 reconnecting and every browser must enable push again. Items, attachments and everything else are unaffected.
 
 Secrets that Orbit only needs to verify are stored as hashes and cannot be recovered: passwords (Argon2id),
-session tokens, API tokens, recovery codes and Telegram link codes.
+session tokens, API tokens, recovery codes, Telegram link codes and static OAuth client secrets (Orbit generates
+these and shows them once, on create and on rotate; it keeps the hash and the last four characters).
 
 Operator secrets (the OIDC client secret, the Telegram bot token and webhook secret, the Google client secret) are
 read from the environment or a file at start and are never written to the database. A secret in the YAML file or on
@@ -260,6 +262,7 @@ Recorded:
 - sign-in success and failure, the second-factor step, re-authentication, sign-out, session revocation;
 - password changes and resets, TOTP enable and disable, recovery-code regeneration, OIDC link and unlink;
 - user create, update, role change and delete; token create and revoke;
+- OAuth client register, update, secret rotation and delete;
 - every state change to items, attachments, views, label keys, reminders, people and personas, Pulse rules,
   calendar accounts and promotions, push subscriptions, Telegram links and notification preferences;
 - every state-changing call made with an API token (`api.write`), and denied ones.

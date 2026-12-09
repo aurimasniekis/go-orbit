@@ -208,7 +208,7 @@ func (h *Handlers) oauthAuthorize(w http.ResponseWriter, r *http.Request) {
 		fail(auth.OAuthInvalidTarget, "resource must be "+h.Auth.OAuthResource())
 		return
 	}
-	requested, offered, err := h.Auth.ParseOAuthScope(q.Get("scope"))
+	requested, offered, err := h.Auth.ParseOAuthScopeFor(c, q.Get("scope"))
 	var oe *auth.OAuthError
 	if errors.As(err, &oe) {
 		fail(oe.Code, oe.Description)

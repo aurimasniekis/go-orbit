@@ -899,14 +899,18 @@ func TestOAuthClients(t *testing.T) {
 		t.Fatal("failed client authentication not audited")
 	}
 	// Rotation: the old secret stops working at once.
-	next, err := e.s.RotateOAuthClientSecret(admin, sc.ID)
-	if err != nil || next == secret || !strings.HasPrefix(next, OAuthSecretPrefix) {
+	rotated, next, err := e.s.RotateOAuthClientSecret(admin, sc.ID, sc.Revision)
+	if err != nil || next == secret || !strings.HasPrefix(next, OAuthSecretPrefix) || rotated.SecretLast4 != next[len(next)-4:] ||
+		rotated.Revision != sc.Revision+1 {
 		t.Fatal(err)
 	}
 	if authn(sc.ClientID, secret, OAuthAuthSecretBasic) == nil || authn(sc.ClientID, next, OAuthAuthSecretBasic) != nil {
 		t.Fatal("rotation")
 	}
-	if _, err := e.s.RotateOAuthClientSecret(admin, c.ID); !errors.As(err, new(ValidationError)) {
+	if _, _, err := e.s.RotateOAuthClientSecret(admin, sc.ID, sc.Revision); !errors.Is(err, ErrRevisionMismatch) {
+		t.Fatalf("rotate stale revision: %v", err)
+	}
+	if _, _, err := e.s.RotateOAuthClientSecret(admin, c.ID, 0); !errors.As(err, new(ValidationError)) {
 		t.Fatalf("rotate public: %v", err)
 	}
 	// A public static client.

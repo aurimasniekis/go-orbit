@@ -655,7 +655,7 @@ func TestOAuthOperationsAreNotMCPTools(t *testing.T) {
 			}
 		}
 	}
-	if n != 7 {
+	if n != 11 {
 		t.Errorf("%d OAuth operations", n)
 	}
 }

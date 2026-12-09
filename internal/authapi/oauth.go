@@ -49,6 +49,13 @@ type OAuthConsent struct {
 	ExpiresAt         time.Time         `json:"expires_at"`
 }
 
+// OAuthClientCreated is a static client with its secret, returned once on
+// create and on rotate.
+type OAuthClientCreated struct {
+	auth.OAuthClient
+	Secret string `json:"client_secret,omitempty" doc:"Confidential clients: the client secret (orb_cs_…). Shown only now; Orbit keeps a hash."`
+}
+
 // OAuthRedirect tells the browser where to go after a decision. It is built
 // from the redirect URI registered for the app, never from request input.
 type OAuthRedirect struct {
@@ -193,6 +200,91 @@ func (h *Handlers) registerOAuth(a *api.API) {
 			out := &clientsOut{}
 			out.Body.Items = items
 			return out, nil
+		})
+	type clientOut struct {
+		ETag string `header:"ETag"`
+		Body auth.OAuthClient
+	}
+	type createdOut struct {
+		ETag string `header:"ETag"`
+		Body OAuthClientCreated
+	}
+	type createIn struct {
+		Body struct {
+			Name         string            `json:"client_name" minLength:"1" maxLength:"100" doc:"Shown to users on the consent page."`
+			ClientURI    string            `json:"client_uri,omitempty" maxLength:"2048" doc:"The app's home page; shown as a host, never fetched."`
+			RedirectURIs []string          `json:"redirect_uris" minItems:"1" maxItems:"10" doc:"Matched exactly. https, or http on localhost, 127.0.0.1 or [::1] (any port); hosts must pass mcp.oauth.redirect_hosts."`
+			Scopes       []auth.Permission `json:"scopes,omitempty" maxItems:"16" doc:"Permissions the client may be granted, within mcp.oauth.scopes; must include items.read. Default: every permission in mcp.oauth.scopes."`
+			AuthMethod   string            `json:"token_endpoint_auth_method,omitempty" enum:"none,client_secret_basic,client_secret_post" doc:"none (default) makes a public client; client_secret_basic or client_secret_post a confidential one, whose secret Orbit generates. Cannot be changed later."`
+		}
+	}
+	api.Register(a, api.Op{ID: "create-oauth-client", Method: http.MethodPost, Path: "/oauth/clients", Summary: "Create a static OAuth client",
+		Description: "Registers an app an administrator trusts (shown as verified on the consent page). For a confidential client the " +
+			"server generates the client secret and returns it only now; it is stored as a hash. Users still consent to every connection.",
+		Tags: tags, Permission: auth.PermUsersManage, Reauth: true, Status: http.StatusCreated, MaxBodyBytes: 32 << 10},
+		func(ctx context.Context, in *createIn) (*createdOut, error) {
+			c, secret, err := h.Auth.CreateOAuthClient(ctx, auth.OAuthClientInput{Kind: auth.OAuthKindStatic, Name: in.Body.Name,
+				ClientURI: in.Body.ClientURI, RedirectURIs: in.Body.RedirectURIs, Scopes: in.Body.Scopes, AuthMethod: in.Body.AuthMethod})
+			if err != nil {
+				return nil, err
+			}
+			return &createdOut{ETag: api.ETag(c.Revision), Body: OAuthClientCreated{OAuthClient: *c, Secret: secret}}, nil
+		})
+	api.Register(a, api.Op{ID: "get-oauth-client", Method: http.MethodGet, Path: "/oauth/clients/{id}", Summary: "Get an OAuth client",
+		Description: "Any kind of client, by its ocl_ id. Secrets are never returned.", Tags: tags, Permission: auth.PermUsersManage},
+		func(ctx context.Context, in *idIn) (*clientOut, error) {
+			c, err := h.Auth.OAuthClientByID(ctx, in.ID)
+			if err != nil {
+				return nil, err
+			}
+			return &clientOut{ETag: api.ETag(c.Revision), Body: *c}, nil
+		})
+	type updateIn struct {
+		ID string `path:"id" maxLength:"64"`
+		api.IfMatch
+		Body struct {
+			Name         *string           `json:"client_name,omitempty" minLength:"1" maxLength:"100"`
+			ClientURI    *string           `json:"client_uri,omitempty" maxLength:"2048" doc:"An empty string removes it."`
+			RedirectURIs []string          `json:"redirect_uris,omitempty" minItems:"1" maxItems:"10" doc:"Replaces the list."`
+			Scopes       []auth.Permission `json:"scopes,omitempty" minItems:"1" maxItems:"16" doc:"Replaces the list; must include items.read. Narrowing applies to existing connections at their next call."`
+		}
+	}
+	api.Register(a, api.Op{ID: "update-oauth-client", Method: http.MethodPatch, Path: "/oauth/clients/{id}", Summary: "Update a static OAuth client",
+		Description: "Changes a static client's name, home page, redirect URIs or scopes; omitted fields stay. Whether it is confidential " +
+			"cannot change (create a new client instead). Changing redirect URIs or scopes drops the client's pending authorization requests. " +
+			"Dynamic and metadata document clients cannot be changed.",
+		Tags: tags, Permission: auth.PermUsersManage, Reauth: true, MaxBodyBytes: 32 << 10},
+		func(ctx context.Context, in *updateIn) (*clientOut, error) {
+			rev, err := in.Revision(true)
+			if err != nil {
+				return nil, err
+			}
+			c, err := h.Auth.UpdateOAuthClient(ctx, in.ID, auth.OAuthClientUpdate{Name: in.Body.Name, ClientURI: in.Body.ClientURI,
+				RedirectURIs: in.Body.RedirectURIs, Scopes: in.Body.Scopes, Revision: rev})
+			if err != nil {
+				return nil, err
+			}
+			return &clientOut{ETag: api.ETag(c.Revision), Body: *c}, nil
+		})
+	type rotateIn struct {
+		ID string `path:"id" maxLength:"64"`
+		api.IfMatch
+	}
+	api.Register(a, api.Op{ID: "rotate-oauth-client-secret", Method: http.MethodPost, Path: "/oauth/clients/{id}/rotate-secret",
+		Summary: "Rotate a static client's secret",
+		Description: "Generates a new secret for a confidential static client and returns it only now; the old one stops working at once. " +
+			"Existing connections keep working. If-Match is optional.",
+		Tags: tags, Permission: auth.PermUsersManage, Reauth: true},
+		func(ctx context.Context, in *rotateIn) (*createdOut, error) {
+			rev, err := in.Revision(false)
+			if err != nil {
+				return nil, err
+			}
+			c, secret, err := h.Auth.RotateOAuthClientSecret(ctx, in.ID, rev)
+			if err != nil {
+				return nil, err
+			}
+			return &createdOut{ETag: api.ETag(c.Revision), Body: OAuthClientCreated{OAuthClient: *c, Secret: secret}}, nil
 		})
 	api.Register(a, api.Op{ID: "delete-oauth-client", Method: http.MethodDelete, Path: "/oauth/clients/{id}", Summary: "Delete an OAuth client",
 		Description: "Removes the client with every connection, token and pending request it has.",
