@@ -27,6 +27,7 @@ const (
 	Attachment   = "att"
 	LabelKey     = "lbk"
 	View         = "viw"
+	ViewFolder   = "vfd"
 	Reminder     = "rem"
 	Person       = "per"
 	Rule         = "rul"

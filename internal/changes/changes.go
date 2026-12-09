@@ -22,6 +22,8 @@ const (
 	KindItem       = "item"
 	KindAttachment = "attachment"
 	KindView       = "view"
+	// KindViewFolder is a folder of views.
+	KindViewFolder = "view_folder"
 	KindLabelKey   = "label_key"
 	KindPerson     = "person"
 	// KindPulseRule is a Pulse inbound rule; KindPulseEvent a new row in
