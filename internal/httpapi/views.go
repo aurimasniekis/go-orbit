@@ -45,7 +45,8 @@ func (h *Views) Register(a *api.API) {
 	type createIn struct{ Body views.ViewInput }
 	api.Register(a, api.Op{ID: "create-view", Method: http.MethodPost, Path: "/views", Summary: "Create a view",
 		Description: "Saves a filter as a named view owned by you. The filter uses the same language as find_items and is validated; use " +
-			"validate_filter first to check it. shared_with lists user ids who may also see the view.",
+			"validate_filter first to check it. shared_with lists user ids who may also see the view. folder_id files it in one of your view " +
+			"folders (last there); omit it for the top level.",
 		Tags: tags, Permission: auth.PermItemsWrite, Status: http.StatusCreated, MCP: api.MCPWrite},
 		func(ctx context.Context, in *createIn) (*viewOut, error) {
 			return viewResult(h.Svc.Create(ctx, in.Body))
@@ -58,7 +59,9 @@ func (h *Views) Register(a *api.API) {
 	api.Register(a, api.Op{ID: "update-view", Method: http.MethodPut, Path: "/views/{id}", Summary: "Replace a view",
 		Description: "Replaces every editable field. Built-in views keep their slug; on them your layout, group_by, sort, visible_fields and " +
 			"options are saved for you only (personalized), while name, icon, description, filter and position change for everyone. Only the " +
-			"owner changes a custom view. Send the revision as If-Match, quoted or not (r3 or \"r3\"), or * to overwrite.",
+			"owner changes a custom view; on a view shared with you only folder_id (one of your own folders) and position may differ, and they " +
+			"change for you only. An omitted folder_id keeps the view in its folder; \"\" moves it to the top level. Send the revision as " +
+			"If-Match, quoted or not (r3 or \"r3\"), or * to overwrite.",
 		Tags: tags, Permission: auth.PermItemsWrite, MCP: api.MCPWrite},
 		func(ctx context.Context, in *updateIn) (*viewOut, error) {
 			rev, err := in.Revision(true)

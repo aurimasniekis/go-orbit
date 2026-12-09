@@ -143,7 +143,7 @@ Stores a file and attaches it to an item.
 ## Arguments and results
 
 - Path and query parameters are top-level arguments (`id`, `filter`, `view`, …). The request body goes in `body`.
-- Updates accept `if_match`: the item's ETag, `"r<revision>"`, from a previous read. Without it the update
+- Updates accept `if_match`: the item's ETag from a previous read, as `r1` or `"r1"` (both are accepted; revisions start at 1, so `r0` is rejected). Without it the update
   overwrites concurrent changes (`*`). Send it when the user may be editing the same item.
 - Results are the API's JSON, as `structuredContent` and as text.
 - Errors are tool errors: `{ "error": { "code", "message", "status", "details", "request_id" } }`. For example an

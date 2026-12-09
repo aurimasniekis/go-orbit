@@ -67,6 +67,7 @@ type View struct {
 	System        bool           `json:"system"`
 	Position      int            `json:"position"`
 	SharedWith    []string       `json:"shared_with" doc:"User ids that can see this view."`
+	FolderID      *string        `json:"folder_id" doc:"Your folder for this view (view folders are personal: the owner's folder for their own view, your own placement for a view shared with you); null at the top level and for built-in views."`
 	Personalized  bool           `json:"personalized" doc:"Built-in views: you saved your own layout, group_by, sort, visible_fields or options (reset with reset-view-preferences)."`
 	ItemCount     int            `json:"item_count" doc:"Items matching the filter that you can see."`
 	Revision      int64          `json:"revision"`
@@ -88,6 +89,7 @@ type ViewInput struct {
 	Options       map[string]any `json:"options,omitempty"`
 	Position      *int           `json:"position,omitempty" minimum:"0"`
 	SharedWith    []string       `json:"shared_with,omitempty" maxItems:"50"`
+	FolderID      *string        `json:"folder_id,omitempty" maxLength:"64" doc:"Your folder for the view (vfd_…), \"\" for the top level; omitted keeps the view where it is. A new or moved view goes last in the folder unless a position is given. On a view shared with you it files the view for you only. Built-in views cannot be put in folders."`
 }
 
 // Service manages views.
@@ -98,26 +100,49 @@ func New(d domain.Deps) *Service { return &Service{Deps: d} }
 
 // cols read a view as the caller sees it: the caller's preferences (p, see
 // from) override the presentation of built-in views and the position of
-// views shared with them; a built-in view's revision includes the caller's
-// preference revision, so its ETag changes with either.
+// views shared with them; the revision of a built-in view or a view shared
+// with the caller includes the caller's preference revision, so its ETag
+// changes with either. The caller's folder is added by selectView.
 const cols = `v.id, v.owner_id, v.slug, v.name, v.icon, v.description, v.filter, coalesce(p.layout, v.layout), coalesce(p.group_by, v.group_by),
 	coalesce(p.sort, v.sort), coalesce(p.visible_fields, v.visible_fields), coalesce(p.options, v.options), v.system, coalesce(p.position, v.position),
 	v.shared_with, v.created_at, max(v.updated_at, coalesce(p.updated_at, 0)),
-	v.revision + CASE WHEN v.system THEN coalesce(p.revision, 0) ELSE 0 END,
+	v.revision + CASE WHEN p.user_id IS NOT v.owner_id THEN coalesce(p.revision, 0) ELSE 0 END,
 	coalesce(p.layout IS NOT NULL OR p.group_by IS NOT NULL OR p.sort IS NOT NULL OR p.visible_fields IS NOT NULL OR p.options IS NOT NULL, 0)`
 
 // from is the FROM clause for cols; its one parameter is the caller's user id.
 const from = `views v LEFT JOIN view_prefs p ON p.view_id = v.id AND p.user_id = ?`
 
+// placement returns the caller's folder of a view (alias v, with their
+// prefs p): the view's folder for its owner (and for the system principal),
+// the caller's own preference for a view shared with them.
+func placement(ctx context.Context) (string, []any) {
+	uid, all := domain.Viewer(ctx)
+	if all {
+		return "v.folder_id", nil
+	}
+	return placementSQL, []any{uid}
+}
+
+// selectView returns "SELECT cols, folder FROM from" and its arguments.
+func selectView(ctx context.Context) (string, []any) {
+	uid, _ := domain.Viewer(ctx)
+	place, args := placement(ctx)
+	return `SELECT ` + cols + `, ` + place + ` FROM ` + from, append(args, uid)
+}
+
 func scan(sc store.Scanner) (View, error) {
 	var v View
 	var owner sql.NullString
 	var fields, opts, shared string
+	var folder sql.NullString
 	var created, updated int64
 	err := sc.Scan(&v.ID, &owner, &v.Slug, &v.Name, &v.Icon, &v.Description, &v.Filter, &v.Layout, &v.GroupBy, &v.Sort, &fields, &opts,
-		&v.System, &v.Position, &shared, &created, &updated, &v.Revision, &v.Personalized)
+		&v.System, &v.Position, &shared, &created, &updated, &v.Revision, &v.Personalized, &folder)
 	if owner.Valid {
 		v.OwnerID = &owner.String
+	}
+	if folder.Valid {
+		v.FolderID = &folder.String
 	}
 	v.VisibleFields, v.Options, v.SharedWith = []string{}, map[string]any{}, []string{}
 	_ = json.Unmarshal([]byte(fields), &v.VisibleFields)
@@ -146,10 +171,10 @@ func (s *Service) Env(ctx context.Context) query.Env {
 // then custom views by the caller's position and name.
 func (s *Service) List(ctx context.Context) ([]View, error) {
 	vis, args := visible(ctx)
-	uid, _ := domain.Viewer(ctx)
-	list, err := store.Query(ctx, s.DB.R, scan, `SELECT `+cols+` FROM `+from+` WHERE `+vis+`
+	sel, sargs := selectView(ctx)
+	list, err := store.Query(ctx, s.DB.R, scan, sel+` WHERE `+vis+`
 		ORDER BY v.system DESC, CASE WHEN v.system THEN v.position ELSE coalesce(p.position, v.position) END, v.name COLLATE NOCASE, v.id`,
-		append([]any{uid}, args...)...)
+		append(sargs, args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -175,14 +200,15 @@ func (s *Service) count(ctx context.Context, filter string) (int, error) {
 func (s *Service) get(ctx context.Context, q store.Execer, idOrSlug string) (*View, error) {
 	vis, args := visible(ctx)
 	uid, _ := domain.Viewer(ctx)
+	sel, sargs := selectView(ctx)
 	var v View
 	var err error
 	if strings.HasPrefix(idOrSlug, ids.View+"_") {
-		v, err = scan(q.QueryRowContext(ctx, `SELECT `+cols+` FROM `+from+` WHERE v.id = ? AND `+vis, append([]any{uid, idOrSlug}, args...)...))
+		v, err = scan(q.QueryRowContext(ctx, sel+` WHERE v.id = ? AND `+vis, append(append(sargs, idOrSlug), args...)...))
 	} else {
 		// The caller's own view wins over a system view, which wins over a shared one.
-		v, err = scan(q.QueryRowContext(ctx, `SELECT `+cols+` FROM `+from+` WHERE v.slug = ? AND `+vis+`
-			ORDER BY coalesce(v.owner_id = ?, 0) DESC, v.system DESC, v.created_at LIMIT 1`, append(append([]any{uid, idOrSlug}, args...), uid)...))
+		v, err = scan(q.QueryRowContext(ctx, sel+` WHERE v.slug = ? AND `+vis+`
+			ORDER BY coalesce(v.owner_id = ?, 0) DESC, v.system DESC, v.created_at LIMIT 1`, append(append(append(sargs, idOrSlug), args...), uid)...))
 	}
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, domain.NotFound("view")
@@ -354,7 +380,12 @@ func (s *Service) Create(ctx context.Context, in ViewInput) (*View, error) {
 		if err := s.validate(ctx, tx, &in, false); err != nil {
 			return err
 		}
+		folder := deref(in.FolderID)
+		if err := s.checkViewFolder(ctx, tx, uid, folder); err != nil {
+			return err
+		}
 		id = ids.NewAt(ids.View, now)
+		// Last among all the owner's views, so last in its folder too.
 		pos := 0
 		if in.Position != nil {
 			pos = *in.Position
@@ -363,18 +394,24 @@ func (s *Service) Create(ctx context.Context, in ViewInput) (*View, error) {
 		}
 		fields, opts, shared := marshal(in)
 		if _, err := tx.ExecContext(ctx, `INSERT INTO views(id, owner_id, slug, name, icon, description, filter, layout, group_by, sort, visible_fields,
-			options, position, shared_with, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			options, position, shared_with, folder_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			id, uid, in.Slug, in.Name, in.Icon, in.Description, in.Filter, in.Layout, in.GroupBy, in.Sort, fields, opts, pos, shared,
-			domain.MS(now), domain.MS(now)); err != nil {
+			domain.NullString(folder), domain.MS(now), domain.MS(now)); err != nil {
 			if domain.IsUnique(err) {
 				return domain.Invalid("slug", "you already have a view called %q", in.Slug)
 			}
 			return err
 		}
-		if err := domain.Audit(ctx, tx, now, "view.create", "view", id, map[string]any{"slug": in.Slug}); err != nil {
+		if err := domain.Audit(ctx, tx, now, "view.create", "view", id, map[string]any{"slug": in.Slug, "folder_id": folder}); err != nil {
 			return err
 		}
-		return record(ctx, tx, now, s.Events, EvCreated, changes.Created, &View{ID: id, OwnerID: &uid, Slug: in.Slug, SharedWith: in.SharedWith}, 1)
+		next := &View{ID: id, OwnerID: &uid, Slug: in.Slug, SharedWith: in.SharedWith}
+		if inShared, err := inSharedFolder(ctx, tx, folder); err != nil {
+			return err
+		} else if inShared {
+			next.SharedWith = []string{"*"} // the folder's recipients see it too
+		}
+		return record(ctx, tx, now, s.Events, EvCreated, changes.Created, next, 1)
 	})
 	if err != nil {
 		return nil, err
@@ -399,7 +436,10 @@ func (s *Service) Update(ctx context.Context, idOrSlug string, rev int64, in Vie
 			return err
 		}
 		if err := s.editable(ctx, cur); err != nil {
-			return err
+			// A recipient may only file the view in their own folders.
+			id = cur.ID
+			uid, _ := domain.Viewer(ctx)
+			return s.placeShared(ctx, tx, now, uid, cur, rev, in)
 		}
 		if err := domain.CheckRevision(rev, cur.Revision); err != nil {
 			return err
@@ -409,6 +449,9 @@ func (s *Service) Update(ctx context.Context, idOrSlug string, rev int64, in Vie
 				return domain.Invalid("slug", "the slug of a built-in view cannot change")
 			}
 			in.Slug = cur.Slug
+			if deref(in.FolderID) != "" {
+				return domain.Invalid("folder_id", "built-in views stay at the top and cannot be put in folders")
+			}
 		}
 		if err := s.validate(ctx, tx, &in, cur.System); err != nil {
 			return err
@@ -417,26 +460,48 @@ func (s *Service) Update(ctx context.Context, idOrSlug string, rev int64, in Vie
 			id = cur.ID
 			return s.updateSystemForUser(ctx, tx, now, uid, cur, in)
 		}
+		owner := deref(cur.OwnerID)
+		oldFolder, folder := deref(cur.FolderID), deref(cur.FolderID)
+		if in.FolderID != nil {
+			folder = *in.FolderID
+		}
 		pos := cur.Position
+		if folder != oldFolder {
+			if err := s.checkViewFolder(ctx, tx, owner, folder); err != nil {
+				return err
+			}
+			if pos, err = nextViewPosition(ctx, tx, owner, folder); err != nil {
+				return err
+			}
+		}
 		if in.Position != nil {
 			pos = *in.Position
 		}
 		id = cur.ID
 		fields, opts, shared := marshal(in)
 		if _, err := tx.ExecContext(ctx, `UPDATE views SET slug = ?, name = ?, icon = ?, description = ?, filter = ?, layout = ?, group_by = ?, sort = ?,
-			visible_fields = ?, options = ?, position = ?, shared_with = ?, updated_at = ?, revision = revision + 1 WHERE id = ?`,
-			in.Slug, in.Name, in.Icon, in.Description, in.Filter, in.Layout, in.GroupBy, in.Sort, fields, opts, pos, shared, domain.MS(now), id); err != nil {
+			visible_fields = ?, options = ?, position = ?, shared_with = ?, folder_id = ?, updated_at = ?, revision = revision + 1 WHERE id = ?`,
+			in.Slug, in.Name, in.Icon, in.Description, in.Filter, in.Layout, in.GroupBy, in.Sort, fields, opts, pos, shared, domain.NullString(folder),
+			domain.MS(now), id); err != nil {
 			if domain.IsUnique(err) {
 				return domain.Invalid("slug", "you already have a view called %q", in.Slug)
 			}
 			return err
 		}
-		if err := domain.Audit(ctx, tx, now, "view.update", "view", id, map[string]any{"slug": in.Slug}); err != nil {
+		details := map[string]any{"slug": in.Slug}
+		if folder != oldFolder {
+			details["folder_id"] = folder
+		}
+		if err := domain.Audit(ctx, tx, now, "view.update", "view", id, details); err != nil {
+			return err
+		}
+		inShared, err := inSharedFolder(ctx, tx, oldFolder, folder)
+		if err != nil {
 			return err
 		}
 		next := *cur
 		next.Slug = in.Slug
-		if len(cur.SharedWith) > 0 || len(in.SharedWith) > 0 {
+		if len(cur.SharedWith) > 0 || len(in.SharedWith) > 0 || inShared {
 			// Tell users who lose access too.
 			next.SharedWith = []string{"*"}
 		}

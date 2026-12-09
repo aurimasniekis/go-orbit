@@ -289,8 +289,10 @@ var ErrOAuthTokenInvalid = errors.New("invalid, expired or revoked OAuth access 
 // AuthenticateOAuthToken resolves an OAuth access token. The principal acts
 // for the grant's user as a token (KindToken, AuthMethod oauth, TokenID the
 // grant id) and holds the token's scopes intersected with the grant, the
-// current allowlist and the user's current role. Callers must also check
-// Principal.Resource: the token is valid only for that resource.
+// current allowlist and the user's current role. A token bound to any other
+// resource than the MCP resource (OAuthResource) is invalid. Which routes
+// accept the token is decided by the auth middleware alone (see
+// authenticateOAuthBearer); nothing else may accept an OAuth token.
 func (s *Service) AuthenticateOAuthToken(ctx context.Context, raw string) (*Principal, error) {
 	if !oauthAccessRE.MatchString(raw) {
 		return nil, ErrOAuthTokenInvalid
@@ -309,6 +311,9 @@ func (s *Service) AuthenticateOAuthToken(ctx context.Context, raw string) (*Prin
 	}
 	now := s.now()
 	if tokRevoked.Valid || gRevoked.Valid || now.UnixMilli() >= expires || (gExp.Valid && now.UnixMilli() >= gExp.Int64) {
+		return nil, ErrOAuthTokenInvalid
+	}
+	if resource != s.OAuthResource() {
 		return nil, ErrOAuthTokenInvalid
 	}
 	u, err := s.userByID(ctx, s.db.R, userID)

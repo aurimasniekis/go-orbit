@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -121,6 +122,17 @@ type Options struct {
 	// CallsPerMinute bounds tool calls per token (default 120).
 	CallsPerMinute int
 	Now            func() time.Time
+	// OAuth is set when MCP clients may connect with OAuth (mcp.oauth.enabled).
+	OAuth *OAuthOptions
+}
+
+// OAuthOptions describe the protected resource for OAuth clients.
+type OAuthOptions struct {
+	// ResourceMetadata is the URL of the RFC 9728 protected resource
+	// metadata document for the MCP endpoint.
+	ResourceMetadata string
+	// Scopes are the scopes_supported of that document (mcp.oauth.scopes).
+	Scopes []string
 }
 
 // Server builds MCP servers for the API.
@@ -160,6 +172,9 @@ func New(a *api.API, d Dispatcher, o Options) (*Server, error) {
 		t, err := buildTool(doc, op)
 		if err != nil {
 			return nil, fmt.Errorf("mcp tool %s: %w", op.ID, err)
+		}
+		if o.OAuth != nil {
+			t.def.Meta = securitySchemes(op.Permission)
 		}
 		s.tools = append(s.tools, t)
 	}
@@ -279,6 +294,17 @@ func buildTool(doc map[string]any, op api.Op) (*tool, error) {
 	return t, nil
 }
 
+// securitySchemes declares per tool that it needs an OAuth token with the
+// operation's permission as scope (the _meta.securitySchemes clients such as
+// ChatGPT read). Pseudo permissions (any signed-in caller) need no scope.
+func securitySchemes(perm auth.Permission) sdk.Meta {
+	scopes := []string{}
+	if auth.ValidPermission(perm) {
+		scopes = append(scopes, string(perm))
+	}
+	return sdk.Meta{"securitySchemes": []any{map[string]any{"type": "oauth2", "scopes": scopes}}}
+}
+
 // rewriteRefs points OpenAPI component refs at local $defs and records them.
 func rewriteRefs(v any, refs map[string]bool) any {
 	switch x := v.(type) {
@@ -371,7 +397,7 @@ func (s *Server) call(ctx context.Context, t *tool, token string, raw json.RawMe
 			s.o.Metrics.MCPCalls.WithLabelValues(t.def.Name, outcome).Inc()
 		}
 	}()
-	if ok, wait := s.limiter.Allow("t:" + tokenKey(token)); !ok {
+	if ok, wait := s.limiter.Allow(limiterKey(ctx, token)); !ok {
 		outcome = "rate_limited"
 		return errResult("rate_limited", fmt.Sprintf("too many tool calls; retry in %s", wait.Round(time.Second)), nil)
 	}
@@ -442,7 +468,11 @@ func (s *Server) call(ctx context.Context, t *tool, token string, raw json.RawMe
 				if rid, ok := e["request_id"]; ok {
 					extra["request_id"] = rid
 				}
-				return errResult(code, msg, extra)
+				res := errResult(code, msg, extra)
+				if status == http.StatusForbidden && code == "forbidden" {
+					res.Meta = s.scopeChallenge(ctx, t.op.Permission)
+				}
+				return res
 			}
 		}
 		return errResult("error", http.StatusText(status), map[string]any{"status": status})
@@ -452,6 +482,40 @@ func (s *Server) call(ctx context.Context, t *tool, token string, raw json.RawMe
 	}
 	text, _ := json.Marshal(parsed)
 	return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: string(text)}}, StructuredContent: parsed}
+}
+
+// scopeChallenge answers a permission denial of an OAuth caller with the
+// MCP scope challenge (insufficient_scope) in _meta["mcp/www_authenticate"],
+// so the client can ask the user to approve the missing permission. It asks
+// for the permissions the token holds plus the missing one, so approving
+// does not lose any. There is no challenge for other callers, or when
+// approving again cannot help: the permission is not offered to apps, or
+// the user's role does not hold it.
+func (s *Server) scopeChallenge(ctx context.Context, perm auth.Permission) sdk.Meta {
+	p := auth.FromContext(ctx)
+	if s.o.OAuth == nil || p.AuthMethod != "oauth" || p.Can(perm) || !slices.Contains(s.o.OAuth.Scopes, string(perm)) ||
+		!slices.Contains(auth.RolePermissions(p.Role), perm) {
+		return nil
+	}
+	scopes := []string{string(perm)}
+	for _, held := range p.PermissionList() {
+		if !slices.Contains(scopes, string(held)) {
+			scopes = append(scopes, string(held))
+		}
+	}
+	slices.Sort(scopes)
+	challenge := fmt.Sprintf(`Bearer error="insufficient_scope", scope="%s", resource_metadata="%s", error_description="this tool needs the %s permission, which was not granted to this app"`,
+		strings.Join(scopes, " "), s.o.OAuth.ResourceMetadata, perm)
+	return sdk.Meta{"mcp/www_authenticate": []string{challenge}}
+}
+
+// limiterKey bounds tool calls per OAuth grant (its access tokens rotate)
+// or per API token.
+func limiterKey(ctx context.Context, token string) string {
+	if p := auth.FromContext(ctx); p.AuthMethod == "oauth" && p.TokenID != "" {
+		return "g:" + p.TokenID
+	}
+	return "t:" + tokenKey(token)
 }
 
 func tokenKey(tok string) string {
@@ -511,19 +575,38 @@ func (s *Server) addResources(srv *sdk.Server, fixedToken string) {
 	}
 }
 
-// HTTPHandler serves streamable HTTP MCP. It requires an API token; browser
-// sessions are refused so agents always act with explicit, limited grants.
+// HTTPHandler serves streamable HTTP MCP. It requires an API token or, when
+// OAuth is enabled, an OAuth access token; browser sessions are refused so
+// agents always act with explicit, limited grants. With OAuth enabled the
+// 401 challenge names the protected resource metadata and the scopes
+// (RFC 9728 §5.1, RFC 6750 §3), and error="invalid_token" when a token was
+// sent but not accepted.
 func (s *Server) HTTPHandler(isToken func(*http.Request) bool) http.Handler {
 	srv := s.MCPServer("")
 	h := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return srv }, &sdk.StreamableHTTPOptions{Stateless: true, JSONResponse: true})
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !isToken(r) {
-			w.Header().Set("WWW-Authenticate", `Bearer realm="orbit"`)
-			api.WriteError(w, r, api.Errorf(http.StatusUnauthorized, "unauthenticated", "MCP requires an API token: send Authorization: Bearer orb_…"))
+			if s.o.OAuth == nil {
+				w.Header().Set("WWW-Authenticate", `Bearer realm="orbit"`)
+				api.WriteError(w, r, api.Errorf(http.StatusUnauthorized, "unauthenticated", "MCP requires an API token: send Authorization: Bearer orb_…"))
+				return
+			}
+			w.Header().Set("WWW-Authenticate", s.authChallenge(r.Header.Get("Authorization") != ""))
+			api.WriteError(w, r, api.Errorf(http.StatusUnauthorized, "unauthenticated",
+				"MCP requires an access token: connect with OAuth, or send an API token as Authorization: Bearer orb_…"))
 			return
 		}
 		h.ServeHTTP(w, r)
 	})
+}
+
+// authChallenge is the WWW-Authenticate value of a 401 with OAuth enabled.
+func (s *Server) authChallenge(invalid bool) string {
+	c := "Bearer "
+	if invalid {
+		c += `error="invalid_token", error_description="the access token is invalid, expired or revoked", `
+	}
+	return c + fmt.Sprintf(`resource_metadata="%s", scope="%s"`, s.o.OAuth.ResourceMetadata, strings.Join(s.o.OAuth.Scopes, " "))
 }
 
 // RunStdio serves MCP over standard input/output with a fixed token.

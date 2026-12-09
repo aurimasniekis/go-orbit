@@ -1609,7 +1609,7 @@ export interface paths {
         put?: never;
         /**
          * Create a view
-         * @description Saves a filter as a named view owned by you. The filter uses the same language as find_items and is validated; use validate_filter first to check it. shared_with lists user ids who may also see the view.
+         * @description Saves a filter as a named view owned by you. The filter uses the same language as find_items and is validated; use validate_filter first to check it. shared_with lists user ids who may also see the view. folder_id files it in one of your view folders (last there); omit it for the top level.
          */
         post: operations["create-view"];
         delete?: never;
@@ -1652,7 +1652,7 @@ export interface paths {
         get: operations["get-view"];
         /**
          * Replace a view
-         * @description Replaces every editable field. Built-in views keep their slug; on them your layout, group_by, sort, visible_fields and options are saved for you only (personalized), while name, icon, description, filter and position change for everyone. Only the owner changes a custom view. Send the revision as If-Match, quoted or not (r3 or "r3"), or * to overwrite.
+         * @description Replaces every editable field. Built-in views keep their slug; on them your layout, group_by, sort, visible_fields and options are saved for you only (personalized), while name, icon, description, filter and position change for everyone. Only the owner changes a custom view; on a view shared with you only folder_id (one of your own folders) and position may differ, and they change for you only. An omitted folder_id keeps the view in its folder; "" moves it to the top level. Send the revision as If-Match, quoted or not (r3 or "r3"), or * to overwrite.
          */
         put: operations["update-view"];
         post?: never;
@@ -3446,6 +3446,8 @@ export interface components {
             description: string;
             /** @description Filter expression (see the filter language). */
             filter: string;
+            /** @description Your folder for this view (view folders are personal: the owner's folder for their own view, your own placement for a view shared with you); null at the top level and for built-in views. */
+            folder_id: string | null;
             /** @description "", status, source, due, or labels.<key>. */
             group_by: string;
             icon: string;
@@ -3483,6 +3485,8 @@ export interface components {
             description?: string;
             /** @description Filter expression; validated on write. */
             filter?: string;
+            /** @description Your folder for the view (vfd_…), "" for the top level; omitted keeps the view where it is. A new or moved view goes last in the folder unless a position is given. On a view shared with you it files the view for you only. Built-in views cannot be put in folders. */
+            folder_id?: string;
             group_by?: string;
             /** @description Lucide icon name. */
             icon?: string;

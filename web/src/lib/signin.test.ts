@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { DEFAULT_AFTER_SIGN_IN, safeNext, signInErrorText, stepFor } from './signin'
+import vectors from '../../../testdata/safe-next-vectors.json'
+import { checkedNext, DEFAULT_AFTER_SIGN_IN, oidcStartHref, safeNext, signInErrorText, stepFor } from './signin'
 
 describe('sign-in steps', () => {
   it('starts at the password step without a session', () => {
@@ -31,6 +32,23 @@ describe('safeNext', () => {
     for (const bad of [undefined, null, '', 'inbox', 'https://evil.example', '//evil.example', '/\\evil.example', '/%2fevil.example', '/%5Cevil', 'javascript:alert(1)', '/sign-in', '/sign-in?next=/x', '/api/v1/auth/sign-out', '/foo\nbar']) {
       expect(safeNext(bad), String(bad)).toBe(DEFAULT_AFTER_SIGN_IN)
     }
+  })
+})
+
+describe('shared safe-next vectors (testdata/safe-next-vectors.json)', () => {
+  it('accepts and refuses the same paths as the Go implementation', () => {
+    expect(vectors.length).toBeGreaterThan(20)
+    for (const v of vectors) {
+      expect(checkedNext(v.next), String(v.next)).toBe(v.ok ? v.next : undefined)
+    }
+  })
+})
+
+describe('oidcStartHref', () => {
+  it('carries a safe next and drops an unsafe one', () => {
+    expect(oidcStartHref('/connect?request=x')).toBe('/api/v1/auth/oidc/start?purpose=login&next=%2Fconnect%3Frequest%3Dx')
+    expect(oidcStartHref('https://evil.example')).toBe('/api/v1/auth/oidc/start?purpose=login')
+    expect(oidcStartHref(undefined)).toBe('/api/v1/auth/oidc/start?purpose=login')
   })
 })
 

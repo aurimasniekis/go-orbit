@@ -71,7 +71,9 @@ persona created over MCP is returned without its secret.
 **Decision.** Amends "MCP accepts tokens only": with `mcp.oauth.enabled`, `/api/v1/mcp` also accepts OAuth 2.1
 access tokens (authorization code with PKCE; Orbit is both authorization server and resource). Such a token is valid
 only for the MCP resource, whose URL derives from `http.public_url`, never from the request host. It is opaque and
-stored as a hash, like API tokens and sessions. Lifetimes: access 1 hour, refresh 30 days idle, a grant at most 90 days;
+stored as a hash, like API tokens and sessions. The auth middleware is the only place that accepts one: on
+`/api/v1/mcp` itself and on the API requests that endpoint dispatches in-process for the same grant (tool calls);
+anywhere else it is not a credential. Lifetimes: access 1 hour, refresh 30 days idle, a grant at most 90 days;
 refresh tokens rotate and a reused one revokes the grant. The user picks the permissions on the consent page, which is
 always shown and pre-selects what that user granted the same client before. What an app may be offered is the
 configurable `mcp.oauth.scopes` (default `items.read`, `items.write`, `settings.read`); `users.manage`,
@@ -86,7 +88,8 @@ the same database keep revocation immediate with no signing keys. Refusing `toke
 long-lived tokens that escape OAuth revocation. The tables (`oauth_clients`, `oauth_grants`, `oauth_consents`,
 `oauth_requests`, `oauth_codes`, `oauth_tokens`), id prefixes `ocl`, `oag`, `oat` and the secret prefixes `orb_at_`,
 `orb_rt_`, `orb_cs_` (redacted from logs) are public contract.
-**Rejected.** JWT access tokens; skipping consent for a known client; letting an app hold `tokens.manage`.
+**Rejected.** JWT access tokens; skipping consent for a known client; letting an app hold `tokens.manage`; leaving
+the audience check to each caller of the token lookup.
 
 ### Idempotency keys on creates
 **Decision.** `create-item` and `capture-item` accept an `Idempotency-Key`. The same key from the same principal

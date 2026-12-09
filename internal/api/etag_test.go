@@ -18,7 +18,10 @@ func TestParseETag(t *testing.T) {
 		{in: `W/"r7"`, rev: 7},
 		{in: "W/r7", rev: 7},
 		{in: "*", anyRev: true},
-		{in: ""},
+		{in: "", wantErr: true},
+		{in: "r0", wantErr: true},
+		{in: `"r0"`, wantErr: true},
+		{in: "r00", wantErr: true},
 		{in: "r", wantErr: true},
 		{in: `""`, wantErr: true},
 		{in: `"r"`, wantErr: true},
@@ -33,12 +36,9 @@ func TestParseETag(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.in, func(t *testing.T) {
-			if tc.in == "" {
-				t.Skip("empty header is handled by IfMatch.Revision")
-			}
 			rev, anyRev, err := ParseETag(tc.in)
 			if tc.wantErr {
-				if err == nil || !strings.Contains(err.Error(), `"r<revision>"`) {
+				if err == nil || !strings.Contains(err.Error(), "r1") && !strings.Contains(err.Error(), `"r<revision>"`) {
 					t.Fatalf("want an error showing the expected form, got %v", err)
 				}
 				return
