@@ -127,7 +127,10 @@ function arrangeable(node: TreeNode, tree: ViewTree): boolean {
   return !parent || parent.mine
 }
 
-function Grip({ id, label, setRef, attributes, listeners, dragging }: { id: string; label: string; setRef: (el: HTMLElement | null) => void; attributes: object; listeners: object | undefined; dragging: boolean }) {
+/** GRIP_GAP: the grip sits this far left of where its row's content starts, at every depth. */
+const GRIP_GAP = 10
+
+function Grip({ id, label, left, setRef, attributes, listeners, dragging }: { id: string; label: string; left: number; setRef: (el: HTMLElement | null) => void; attributes: object; listeners: object | undefined; dragging: boolean }) {
   return (
     <button
       ref={setRef}
@@ -136,8 +139,9 @@ function Grip({ id, label, setRef, attributes, listeners, dragging }: { id: stri
       {...attributes}
       {...listeners}
       aria-label={`Reorder ${label}`}
+      style={{ left }}
       className={cn(
-        'absolute top-1/2 -left-2.5 flex h-6 w-3.5 -translate-y-1/2 cursor-grab touch-none items-center justify-center rounded-sm text-faint opacity-0 transition-opacity',
+        'absolute top-1/2 flex h-6 w-3.5 -translate-y-1/2 cursor-grab touch-none items-center justify-center rounded-sm text-faint opacity-0 transition-opacity',
         'group-hover/v:opacity-100 focus-visible:opacity-100 active:cursor-grabbing pointer-coarse:opacity-60',
         dragging && 'opacity-100',
       )}
@@ -158,7 +162,8 @@ function FolderRow({ node, tree, open, draggable }: { node: FolderNode; tree: Vi
   const label = node.folder.name
   return (
     <li ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} className={cn('group/v relative', isDragging && 'z-10 rounded-md bg-elevated shadow-float')}>
-      <div className="flex items-center" style={{ paddingLeft: `${indent(node.depth) * 12}px` }}>
+      <div className="relative flex items-center" style={{ paddingLeft: `${indent(node.depth) * 12}px` }}>
+        {canDrag && <Grip id={node.id} label={label} left={indent(node.depth) * 12 - GRIP_GAP} setRef={setActivatorNodeRef} attributes={attributes} listeners={listeners} dragging={isDragging} />}
         <button
           type="button"
           aria-expanded={isOpen}
@@ -177,7 +182,6 @@ function FolderRow({ node, tree, open, draggable }: { node: FolderNode; tree: Vi
         </Link>
         {hasMenu(node) && <NodeMenu node={node} className={menuClass} />}
       </div>
-      {canDrag && <Grip id={node.id} label={label} setRef={setActivatorNodeRef} attributes={attributes} listeners={listeners} dragging={isDragging} />}
       {isOpen && hasKids && (
         <ul aria-label={label} className="flex flex-col gap-px">
           <Rows nodes={node.children} tree={tree} open={open} draggable={draggable} />
@@ -192,11 +196,11 @@ function ViewRow({ node, draggable }: { node: ViewNode; draggable: boolean }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: node.id, disabled: !canDrag })
   return (
     <li ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition }} className={cn('group/v relative', isDragging && 'z-10 rounded-md bg-elevated shadow-float')}>
-      <div className="flex items-center" style={{ paddingLeft: `${indent(node.depth) * 12 + 28}px` }}>
+      <div className="relative flex items-center" style={{ paddingLeft: `${indent(node.depth) * 12 + 28}px` }}>
+        {canDrag && <Grip id={node.id} label={node.view.name} left={indent(node.depth) * 12 + 28 - GRIP_GAP} setRef={setActivatorNodeRef} attributes={attributes} listeners={listeners} dragging={isDragging} />}
         <ViewLink node={node} collapsed={false} />
         {hasMenu(node) && <NodeMenu node={node} className={menuClass} />}
       </div>
-      {canDrag && <Grip id={node.id} label={node.view.name} setRef={setActivatorNodeRef} attributes={attributes} listeners={listeners} dragging={isDragging} />}
     </li>
   )
 }

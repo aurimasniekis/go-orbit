@@ -10,6 +10,30 @@ async function openViews(page: Page) {
 
 const sidebar = (page: Page) => page.getByRole('complementary', { name: 'Sidebar' })
 
+/**
+ * expectGripsAligned checks each reorder grip against its own row: centred vertically on the row and a fixed gap
+ * left of the row's icon. Each group lists rows of one kind at consecutive depths; they must share one gap.
+ */
+async function expectGripsAligned(page: Page, groups: string[][]) {
+  for (const names of groups) {
+    const gaps: number[] = []
+    for (const name of names) {
+      const grip = sidebar(page).getByRole('button', { name: `Reorder ${name}` })
+      const row = grip.locator('xpath=..')
+      const icon = row.getByRole('link').locator('svg').first()
+      const [g, r, i] = await Promise.all([grip.boundingBox(), row.boundingBox(), icon.boundingBox()])
+      expect(g && r && i, `${name} has a grip, a row and an icon`).toBeTruthy()
+      expect(Math.abs(g!.y + g!.height / 2 - (r!.y + r!.height / 2)), `${name}: grip is centred on its row`).toBeLessThanOrEqual(1)
+      expect(g!.y).toBeGreaterThanOrEqual(r!.y)
+      expect(g!.y + g!.height).toBeLessThanOrEqual(r!.y + r!.height)
+      const gap = i!.x - (g!.x + g!.width)
+      expect(gap, `${name}: grip is left of the icon`).toBeGreaterThan(0)
+      gaps.push(gap)
+    }
+    for (const gap of gaps) expect(Math.abs(gap - gaps[0]!), `gaps ${gaps.join(', ')} for ${names.join(', ')}`).toBeLessThanOrEqual(1)
+  }
+}
+
 test('folders: nest, move with Move to…, open the folder page and its All items, delete with views', async ({ page }) => {
   const phone = isPhone(page)
   await signIn(page)
@@ -28,6 +52,7 @@ test('folders: nest, move with Move to…, open the folder page and its All item
     await expect(area.getByRole('link', { name: 'Hotels' })).toBeVisible()
     await area.getByRole('button', { name: 'Expand Japan' }).click()
     await expect(area.getByRole('link', { name: 'Flights' })).toBeVisible()
+    await expectGripsAligned(page, [['Trips', 'Japan'], ['Hotels', 'Flights']])
     await shot(page, 'folders-sidebar')
     await area.getByRole('link', { name: 'Trips' }).click()
   }
