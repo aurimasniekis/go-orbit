@@ -317,7 +317,7 @@ func telegramEnv(t *testing.T, f *fakeTelegram, mode string, extra ...apptest.Op
 			WebhookSecret: "hook_secret-123"}
 		c.Storage.MaxUploadBytes = 64 << 10
 	})}, extra...)
-	return apptest.Start(t, opts...)
+	return start(t, opts...)
 }
 
 func tgMessage(updateID, chatID, fromID, messageID int64, fields map[string]any) map[string]any {

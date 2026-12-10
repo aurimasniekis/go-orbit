@@ -2,7 +2,6 @@ package acceptance_test
 
 import (
 	"encoding/base64"
-	"fmt"
 	"net/http"
 	"net/url"
 	"slices"
@@ -26,16 +25,12 @@ func TestRelevanceSortScales(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := e.Clock.Now().UnixMilli()
-	for i := range 5000 {
-		title := fmt.Sprintf("Note %04d about bikes", i)
-		body := "nothing"
-		if i%7 == 0 {
-			body = "bring the bike pump, bananas and a book"
-		}
-		if _, err := tx.Exec(`INSERT INTO items(id, owner_id, title, body_md, source, triaged_at, created_at, updated_at) VALUES (?, ?, ?, ?, 'user', ?, ?, ?)`,
-			fmt.Sprintf("itm_scale%05d", i), owner, title, body, now, now+int64(i), now+int64(i)); err != nil {
-			t.Fatal(err)
-		}
+	if _, err := tx.Exec(`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 4999)
+		INSERT INTO items(id, owner_id, title, body_md, source, triaged_at, created_at, updated_at)
+		SELECT printf('itm_scale%05d', i), ?, printf('Note %04d about bikes', i),
+			CASE WHEN i % 7 = 0 THEN 'bring the bike pump, bananas and a book' ELSE 'nothing' END, 'user', ?, ? + i, ? + i FROM n`,
+		owner, now, now, now); err != nil {
+		t.Fatal(err)
 	}
 	if err := tx.Commit(); err != nil {
 		t.Fatal(err)
@@ -73,7 +68,7 @@ func TestRelevanceSortScales(t *testing.T) {
 // TestTamperedCursorIs422 (QRY-12): a cursor whose value is an object, an
 // array or a boolean is a 422, not a 500.
 func TestTamperedCursorIs422(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	createItem(t, e.Admin, map[string]any{"title": "One"})
 	for _, v := range []string{`{}`, `[1]`, `true`, `null`} {
 		raw := `{"s":"created_at:desc","v":` + v + `,"id":"itm_x"}`
@@ -89,7 +84,7 @@ func TestTamperedCursorIs422(t *testing.T) {
 // TestNearWrapsAtTheAntimeridian (QRY-11): places on either side of ±180°
 // are near each other, and distance sorting agrees.
 func TestNearWrapsAtTheAntimeridian(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	c := e.Admin
 	createItem(t, c, map[string]any{"title": "Suva market", "place": map[string]any{"name": "Suva", "lat": -17.8, "lng": 179.98}})
 	createItem(t, c, map[string]any{"title": "Taveuni dive", "place": map[string]any{"name": "Taveuni", "lat": -17.8, "lng": -179.98}})

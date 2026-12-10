@@ -8,7 +8,6 @@ import (
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
-	"github.com/aurimasniekis/go-orbit/internal/apptest"
 	"github.com/aurimasniekis/go-orbit/internal/auth"
 )
 
@@ -37,7 +36,7 @@ func rev(n int64) string { return "r" + itoa64(n) }
 // TestViewFolderOperations walks the folder API: create, nest, rename with
 // If-Match, move with and without a position, delete, and the error codes.
 func TestViewFolderOperations(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	ann, bob := e.Admin, e.NewMember("bob")
 	var bobID string
 	if err := e.App.DB.R.QueryRow(`SELECT id FROM users WHERE username = 'bob'`).Scan(&bobID); err != nil {
@@ -161,7 +160,7 @@ func TestViewFolderOperations(t *testing.T) {
 // TestArrangeViews moves a view and a folder into a folder in one call, and
 // list-views folder=… lists a folder's views.
 func TestArrangeViews(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	ann, bob := e.Admin, e.NewMember("bob")
 	var a, b, c folderDTO
 	ann.MustDo(http.MethodPost, "/view-folders", map[string]any{"name": "A"}, 201, &a)
@@ -234,7 +233,7 @@ func TestArrangeViews(t *testing.T) {
 
 // TestViewFolderPermissions: reading needs items.read, writing items.write.
 func TestViewFolderPermissions(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	reader := e.WithToken(e.CreateToken("reader", false, auth.PermItemsRead))
 	if r := reader.Do(http.MethodGet, "/view-folders", nil); r.Status != 200 {
 		t.Fatalf("read: %d", r.Status)
@@ -249,7 +248,7 @@ func TestViewFolderPermissions(t *testing.T) {
 // TestMCPViewFolders: an assistant creates a folder, files a view in it and
 // lists it; deleting is classed destructive.
 func TestMCPViewFolders(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	cs := mcpSession(t, e, e.CreateToken("assistant", false, auth.PermItemsRead, auth.PermItemsWrite))
 	tools, err := cs.ListTools(context.Background(), nil)
 	if err != nil {

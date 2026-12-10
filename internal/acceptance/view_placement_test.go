@@ -3,8 +3,6 @@ package acceptance_test
 import (
 	"net/http"
 	"testing"
-
-	"github.com/aurimasniekis/go-orbit/internal/apptest"
 )
 
 type placedView struct {
@@ -17,7 +15,7 @@ type placedView struct {
 // PUT without folder_id keeps the folder, a recipient's placement is theirs
 // alone, and another user's folder id is not found.
 func TestViewFolderPlacement(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	ann, bob := e.Admin, e.NewMember("bob")
 	var annID, bobID string
 	if err := e.App.DB.R.QueryRow(`SELECT id FROM users WHERE username = 'admin'`).Scan(&annID); err != nil {

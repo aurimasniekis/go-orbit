@@ -50,7 +50,7 @@ func rulesEnv(t *testing.T, srv *pulsetest.Server, filters []string, cfg ...func
 		g.Durables = append(g.Durables, pulsetest.Durable{Name: rules.DurableName(f), Filter: f})
 	}
 	creds := srv.CredsFile(pulseClient, g)
-	return apptest.Start(t, apptest.WithConfig(func(c *config.Config) {
+	return start(t, apptest.WithConfig(func(c *config.Config) {
 		c.Events.Pulse = config.Pulse{Enabled: true, URL: srv.URL, CredsFile: creds, Source: "orbit-test", PollInterval: time.Hour,
 			MaxAttempts: 3, Retention: time.Hour, LogKeep: 1000, LogPayload: 16 << 10}
 		for _, f := range cfg {
@@ -109,7 +109,7 @@ func prPayload(title string) map[string]any {
 }
 
 func TestPulseRuleValidation(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	for _, tc := range []struct {
 		name    string
 		patch   map[string]any
@@ -176,7 +176,7 @@ func TestPulseRuleValidation(t *testing.T) {
 }
 
 func TestPulseRulesWorkWhileDisabled(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	var rl pulseRule
 	r := e.Admin.MustDo(http.MethodPost, "/pulse/rules", githubRule, 201, &rl)
 	if r.Header.Get("ETag") != `"r1"` || rl.DurableName != rules.DurableName("evt.github.pr.>") || !rl.Enabled {
@@ -584,7 +584,7 @@ func TestPulseDryRun(t *testing.T) {
 
 func TestItemEventsIncludeBodyWhenConfigured(t *testing.T) {
 	sink := &recordingSink{}
-	e := apptest.Start(t, apptest.WithConfig(func(c *config.Config) {
+	e := start(t, apptest.WithConfig(func(c *config.Config) {
 		c.Events.Pulse = config.Pulse{Enabled: true, URL: "tls://pulse.invalid:4222", CredsFile: "/nonexistent.creds", Source: "orbit-test",
 			PollInterval: time.Hour, MaxAttempts: 3, Retention: time.Hour, IncludeBody: true, LogKeep: 10}
 	}))

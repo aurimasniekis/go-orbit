@@ -34,7 +34,7 @@ func viewInput(v prefView) map[string]any {
 // TestSystemViewLayoutIsPerUser: a user's layout of a built-in view is
 // theirs; the shared fields still change for everyone.
 func TestSystemViewLayoutIsPerUser(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	ann, bob := e.Admin, e.NewMember("bob")
 	var today prefView
 	ann.MustDo(http.MethodGet, "/views/today", nil, 200, &today)
@@ -71,7 +71,7 @@ func TestSystemViewLayoutIsPerUser(t *testing.T) {
 
 // TestViewOrder covers PUT /views/order and the list order.
 func TestViewOrder(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	ann, bob := e.Admin, e.NewMember("bob")
 	var annID string
 	if err := e.App.DB.R.QueryRow(`SELECT id FROM users WHERE username = 'admin'`).Scan(&annID); err != nil {

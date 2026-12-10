@@ -12,7 +12,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/aurimasniekis/go-orbit/internal/apptest"
 	"github.com/aurimasniekis/go-orbit/internal/blob"
 	"github.com/aurimasniekis/go-orbit/internal/httpapi"
 )
@@ -20,7 +19,7 @@ import (
 // TestInlinePDFHeaders: PDFs render in the browsers' viewers (no CSP
 // sandbox) while script stays forbidden; other types keep the sandbox.
 func TestInlinePDFHeaders(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	pdf := []byte("%PDF-1.4\n1 0 obj << /Type /Catalog >> endobj\ntrailer << /Root 1 0 R >>\n%%EOF\n")
 	status, at, body := rawUpload(t, e.Admin, url.Values{"filename": {"Q4 \"report\"\x01/../evil.pdf"}}, "application/pdf", pdf)
 	if status != 201 || at.MimeType != "application/pdf" {
@@ -67,7 +66,7 @@ func TestSanitizeFilename(t *testing.T) {
 // TestBlobOrphanSweep: files without an attachment row older than a day are
 // reported (dry run) and removed; referenced and recent files stay.
 func TestBlobOrphanSweep(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	_, at, _ := rawUpload(t, e.Admin, url.Values{"filename": {"keep.png"}}, "image/png", testPNG(t, 4, 4))
 	store := blob.Local{Dir: e.Cfg.Storage.Path}
 	ctx := context.Background()

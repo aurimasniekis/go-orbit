@@ -35,7 +35,7 @@ type sharedTree struct {
 
 func newSharedTree(t *testing.T) (*apptest.Env, *sharedTree) {
 	t.Helper()
-	e := apptest.Start(t)
+	e := start(t)
 	x := &sharedTree{ann: e.Admin, bob: e.NewMember("bob"), cid: e.NewMember("cid")}
 	x.annID, x.bobID, x.cidID = userID(t, e, "admin"), userID(t, e, "bob"), userID(t, e, "cid")
 	x.ann.MustDo(http.MethodPost, "/view-folders", map[string]any{"name": "Hidden"}, 201, &x.hidden)
@@ -371,11 +371,11 @@ func TestFolderAllItemsScales(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := e.Clock.Now().UnixMilli()
-	for i := range 20000 {
-		if _, err := tx.Exec(`INSERT INTO items(id, owner_id, title, body_md, source, triaged_at, created_at, updated_at) VALUES (?, ?, ?, 'body', 'user', ?, ?, ?)`,
-			fmt.Sprintf("itm_scale%05d", i), owner, fmt.Sprintf("Item %05d", i), now, now+int64(i), now+int64(i)); err != nil {
-			t.Fatal(err)
-		}
+	if _, err := tx.Exec(`WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i + 1 FROM n WHERE i < 19999)
+		INSERT INTO items(id, owner_id, title, body_md, source, triaged_at, created_at, updated_at)
+		SELECT printf('itm_scale%05d', i), ?, printf('Item %05d', i), 'body', 'user', ?, ? + i, ? + i FROM n`,
+		owner, now, now, now); err != nil {
+		t.Fatal(err)
 	}
 	var folder string
 	if err := tx.QueryRow(`SELECT 'vfd_scale'`).Scan(&folder); err != nil {

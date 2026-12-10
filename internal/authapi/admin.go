@@ -207,12 +207,6 @@ type AuditEntry struct {
 	Details            json.RawMessage `json:"details"`
 }
 
-// DB is set by the app to read the audit log.
-var auditDB *store.DB
-
-// SetAuditDB wires the database for audit reads.
-func SetAuditDB(db *store.DB) { auditDB = db }
-
 func (h *Handlers) registerAudit(a *api.API) {
 	type listIn struct {
 		api.PageParams
@@ -254,7 +248,7 @@ func (h *Handlers) registerAudit(a *api.API) {
 			}
 			q += ` ORDER BY id DESC LIMIT ?`
 			args = append(args, limit+1)
-			items, err := store.Query(ctx, auditDB.R, func(r store.Scanner) (AuditEntry, error) {
+			items, err := store.Query(ctx, h.AuditDB.R, func(r store.Scanner) (AuditEntry, error) {
 				var e AuditEntry
 				var at int64
 				var tok, tk, tid, ip, rid sql.NullString

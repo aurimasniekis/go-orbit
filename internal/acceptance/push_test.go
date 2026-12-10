@@ -20,7 +20,7 @@ type pushSub struct {
 
 func pushEnv(t *testing.T, maxAttempts int) (*apptest.Env, *fakePush) {
 	fp := newFakePush(t)
-	e := apptest.Start(t, loopbackFetch(), apptest.WithConfig(func(c *config.Config) {
+	e := start(t, loopbackFetch(), apptest.WithConfig(func(c *config.Config) {
 		c.Notify.MaxAttempts = maxAttempts
 		c.Push.AllowedHosts = []string{"127.0.0.1"} // the fake push service
 	}))

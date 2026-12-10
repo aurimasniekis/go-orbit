@@ -43,7 +43,7 @@ func TestLinkPreviews(t *testing.T) {
 			<meta property="og:site_name" content="Guide"><meta property="og:image" content="/cover.jpg"></head>`))
 	}))
 	defer page.Close()
-	e := apptest.Start(t,
+	e := start(t,
 		apptest.WithOptions(func(o *app.Options) {
 			o.FetchPolicy = netpolicy.Policy{AllowedCIDRs: []netip.Prefix{netip.MustParsePrefix("127.0.0.1/32")}}
 		}),
@@ -110,7 +110,7 @@ func TestLinkPreviews(t *testing.T) {
 }
 
 func TestLinkPreviewsDisabled(t *testing.T) {
-	e := apptest.Start(t, apptest.WithConfig(func(c *config.Config) { c.Links.Previews = false }))
+	e := start(t, apptest.WithConfig(func(c *config.Config) { c.Links.Previews = false }))
 	if r := e.Admin.Do(http.MethodPost, "/links/preview", map[string]any{"url": "https://example.com/"}); r.Status != 404 ||
 		r.Code != "link_previews_disabled" {
 		t.Fatalf("disabled: %d %s", r.Status, r.Body)

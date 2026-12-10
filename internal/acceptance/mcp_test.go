@@ -62,7 +62,7 @@ func callTool(t *testing.T, cs *sdk.ClientSession, name string, args map[string]
 }
 
 func TestMCPCaptureFindAttachComplete(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	ctx := context.Background()
 	cs := mcpSession(t, e, e.CreateToken("assistant", false, auth.PermItemsRead, auth.PermItemsWrite))
 
@@ -142,7 +142,7 @@ func TestMCPCaptureFindAttachComplete(t *testing.T) {
 }
 
 func TestMCPReadOnlyTokenCannotWrite(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	cs := mcpSession(t, e, e.CreateToken("reader", false, auth.PermItemsRead))
 	res, err := cs.CallTool(context.Background(), &sdk.CallToolParams{Name: "capture", Arguments: map[string]any{"body": map[string]any{"text": "nope"}}})
 	if err != nil || !res.IsError || !strings.Contains(toolText(res), "items.write") {
@@ -158,7 +158,7 @@ func TestMCPReadOnlyTokenCannotWrite(t *testing.T) {
 // TestMCPIfMatchAcceptsUnquotedRevision: if_match takes r1 and "r1" alike; a
 // stale revision is still a precondition failure.
 func TestMCPIfMatchAcceptsUnquotedRevision(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	ctx := context.Background()
 	cs := mcpSession(t, e, e.CreateToken("assistant", false, auth.PermItemsRead, auth.PermItemsWrite))
 

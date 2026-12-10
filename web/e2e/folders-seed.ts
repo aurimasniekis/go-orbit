@@ -27,7 +27,7 @@ export async function call<T = Record<string, unknown>>(page: Page, method: stri
   return (r.text ? JSON.parse(r.text) : {}) as T
 }
 
-const view = (name: string, filter: string) => ({ name, slug: name.toLowerCase().replace(/\W+/g, '-'), icon: 'layers', description: '', filter, layout: 'list', group_by: '', sort: '', visible_fields: [], options: {}, shared_with: [] })
+export const view = (name: string, filter: string) => ({ name, slug: name.toLowerCase().replace(/\W+/g, '-'), icon: 'layers', description: '', filter, layout: 'list', group_by: '', sort: '', visible_fields: [], options: {}, shared_with: [] })
 
 export interface Seed {
   trips: string

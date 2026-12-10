@@ -432,7 +432,7 @@ func TestParseChallenge(t *testing.T) {
 // detection → revocation → 401. Covers 2.10 #3 (PKCE, single-use code, iss)
 // and #11 (rotation, reuse revokes the grant).
 func TestOAuthE2EDynamicClient(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	c := newFakeClient(t, e)
 	c.discover()
 	c.register()
@@ -516,7 +516,7 @@ func TestOAuthE2EMetadataDocumentClient(t *testing.T) {
 		doc[k] = trap.URL + "/" + k
 	}
 	id := m.put("/oauth/client.json", doc)
-	e := apptest.Start(t, oauthOn(nil), m.option())
+	e := start(t, oauthOn(nil), m.option())
 	c := newFakeClient(t, e)
 	c.discover()
 	if c.as["client_id_metadata_document_supported"] != true {
@@ -548,7 +548,7 @@ type staticOut struct {
 // TestOAuthE2EStaticClients: pre-registered clients created by an
 // administrator, one per token endpoint authentication method.
 func TestOAuthE2EStaticClients(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	for _, method := range []string{"client_secret_basic", "client_secret_post", "none"} {
 		t.Run(method, func(t *testing.T) {
 			var out staticOut
@@ -603,7 +603,7 @@ func TestOAuthE2EStaticClients(t *testing.T) {
 // The other authentication method of a confidential client is refused, and
 // one client's secret does not authenticate another (2.10 #3).
 func TestOAuthE2EStaticClientMethodMix(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	var basic, post staticOut
 	e.Admin.MustDo(http.MethodPost, "/oauth/clients", map[string]any{"client_name": "B", "redirect_uris": []string{appRedirect},
 		"token_endpoint_auth_method": "client_secret_basic"}, 201, &basic)
@@ -655,7 +655,7 @@ func TestOAuthE2EStaticClientMethodMix(t *testing.T) {
 // challenge, the client asks again for the challenged scope, and the new
 // token can write (MCP "Scope Challenge Handling").
 func TestOAuthE2EStepUp(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	c := newFakeClient(t, e)
 	c.discover()
 	c.register()
@@ -694,7 +694,7 @@ func TestOAuthE2EStepUp(t *testing.T) {
 // same client pre-selects what was granted (remembered scopes), which a
 // different client does not inherit.
 func TestOAuthE2EScopeNarrowing(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	c := newFakeClient(t, e)
 	c.discover()
 	c.register()

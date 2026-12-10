@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/aurimasniekis/go-orbit/internal/apptest"
 	"github.com/aurimasniekis/go-orbit/internal/auth"
 )
 
@@ -20,7 +19,7 @@ type consentView struct {
 // the newly requested permission, so the app does not loop on
 // insufficient_scope. A permission the user unticked stays unticked.
 func TestOAuthStepUpWithPriorConsent(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	app := newOAuthApp(t, e, auth.OAuthClientInput{})
 	connect := func(scope string, grant ...string) (consentView, map[string]any) {
 		t.Helper()
@@ -61,7 +60,7 @@ func TestOAuthStepUpWithPriorConsent(t *testing.T) {
 
 // A decision ends the request, and with it the browser binding cookie.
 func TestOAuthDecisionClearsBrowserCookie(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	app := newOAuthApp(t, e, auth.OAuthClientInput{})
 	for _, action := range []string{"approve", "deny"} {
 		id := app.requestID(app.params())
@@ -88,7 +87,7 @@ func TestOAuthDecisionClearsBrowserCookie(t *testing.T) {
 // Failed client authentications are limited per client and address, well
 // below the per-address limit; successful requests do not count.
 func TestOAuthClientAuthFailureLimit(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	sc := newOAuthApp(t, e, auth.OAuthClientInput{Kind: auth.OAuthKindStatic, AuthMethod: auth.OAuthAuthSecretPost})
 	other := newOAuthApp(t, e, auth.OAuthClientInput{Kind: auth.OAuthKindStatic, AuthMethod: auth.OAuthAuthSecretPost})
 	refresh := func(a *oauthApp, secret string) int {
@@ -124,7 +123,7 @@ func TestOAuthClientAuthFailureLimit(t *testing.T) {
 // get the error envelope without a challenge, and a path that only decodes
 // to the MCP path is not the MCP endpoint.
 func TestOAuthChallengeSchemesAndRoutes(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	g := connectOAuth(t, e, auth.PermItemsRead)
 	for _, authz := range []string{"Basic dXNlcjpwYXNz", "Digest x=y", "Token abc"} {
 		req, _ := http.NewRequest(http.MethodPost, e.Server.URL+"/api/v1/mcp", strings.NewReader("{}"))

@@ -16,7 +16,7 @@ import (
 )
 
 func TestSignInSameResponseForUnknownUserAndWrongPassword(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	c := e.NewBrowser()
 	unknown := c.Do(http.MethodPost, "/auth/sign-in", map[string]string{"username": "nobody", "password": "whatever-password"})
 	wrong := c.Do(http.MethodPost, "/auth/sign-in", map[string]string{"username": "admin", "password": "wrong-password!!"})
@@ -26,7 +26,7 @@ func TestSignInSameResponseForUnknownUserAndWrongPassword(t *testing.T) {
 }
 
 func TestSignInRateLimitedPerAccount(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	c := e.NewBrowser()
 	for range e.Cfg.Auth.SignInRateLimit {
 		c.Do(http.MethodPost, "/auth/sign-in", map[string]string{"username": "admin", "password": "wrong-password!!"})
@@ -40,7 +40,7 @@ func TestSignInRateLimitedPerAccount(t *testing.T) {
 }
 
 func TestSessionWritesNeedCSRF(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	csrf := e.Admin.CSRF()
 	e.Admin.SetCSRF("")
 	r := e.Admin.Do(http.MethodPost, "/auth/reauth", map[string]string{"password": apptest.AdminPassword})
@@ -55,7 +55,7 @@ func TestSessionWritesNeedCSRF(t *testing.T) {
 }
 
 func TestRequiredTOTPBlocksUntilEnrolled(t *testing.T) {
-	e := apptest.Start(t, apptest.WithConfig(func(c *config.Config) { c.Auth.RequireTOTP = true }))
+	e := start(t, apptest.WithConfig(func(c *config.Config) { c.Auth.RequireTOTP = true }))
 	// The bootstrap admin has no authenticator: everything but enrolment is blocked.
 	var s struct {
 		Limit       string   `json:"limit"`
@@ -111,7 +111,7 @@ func TestRequiredTOTPBlocksUntilEnrolled(t *testing.T) {
 }
 
 func TestEndingSessionTakesEffectOnNextRequest(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	other := e.SignIn("admin", apptest.AdminPassword)
 	var list struct {
 		Items []struct {
@@ -137,7 +137,7 @@ func TestEndingSessionTakesEffectOnNextRequest(t *testing.T) {
 }
 
 func TestSessionIdleTimeout(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	e.Clock.Advance(e.Cfg.Auth.SessionIdleTimeout + time.Second)
 	if r := e.Admin.Do(http.MethodGet, "/users", nil); r.Status != 401 {
 		t.Fatalf("idle session still valid: %d", r.Status)
@@ -145,7 +145,7 @@ func TestSessionIdleTimeout(t *testing.T) {
 }
 
 func TestPasswordChangeEndsOtherSessions(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	other := e.SignIn("admin", apptest.AdminPassword)
 	e.Admin.MustDo(http.MethodPost, "/auth/password", map[string]string{"current_password": apptest.AdminPassword, "new_password": "a brand new passphrase"}, 204, nil)
 	if r := other.Do(http.MethodGet, "/users", nil); r.Status != 401 {
@@ -158,7 +158,7 @@ func TestPasswordChangeEndsOtherSessions(t *testing.T) {
 }
 
 func TestSensitiveActionsNeedRecentSignIn(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	e.Clock.Advance(e.Cfg.Auth.ReauthWindow + time.Minute)
 	// Keep the session alive (idle timeout is longer than the reauth window).
 	body := map[string]any{"name": "ci", "grants": []string{"items.read"}}
@@ -171,7 +171,7 @@ func TestSensitiveActionsNeedRecentSignIn(t *testing.T) {
 }
 
 func TestTokensShownOnceHashedLimitedRevocableAudited(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	var created struct {
 		ID     string   `json:"id"`
 		Token  string   `json:"token"`
@@ -236,7 +236,7 @@ func TestTokensShownOnceHashedLimitedRevocableAudited(t *testing.T) {
 }
 
 func TestRootTokenWriteIsAuditedAsNonInteractive(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	root := e.WithToken(e.CreateToken("terraform", true))
 	root.MustDo(http.MethodPost, "/users", map[string]any{"username": "bot-made", "role": "member"}, 201, nil)
 	var skipped int
@@ -248,7 +248,7 @@ func TestRootTokenWriteIsAuditedAsNonInteractive(t *testing.T) {
 }
 
 func TestDemotedOwnerShrinksTokenPermissions(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	e.Admin.MustDo(http.MethodPost, "/users", map[string]any{"username": "second", "role": "admin", "password": "second admin pass"}, 201, nil)
 	second := e.SignIn("second", "second admin pass")
 	var created struct{ Token string }
@@ -270,7 +270,7 @@ func TestDemotedOwnerShrinksTokenPermissions(t *testing.T) {
 }
 
 func TestLastAdminCannotBeRemoved(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	var s struct {
 		User struct{ ID string } `json:"user"`
 	}
@@ -294,7 +294,7 @@ func oidcEnv(t *testing.T, idp *fakeIdP, f func(*config.Config), opts ...apptest
 			f(c)
 		}
 	})}, opts...)
-	return apptest.Start(t, all...)
+	return start(t, all...)
 }
 
 // oidcLogin drives the browser through start -> provider -> callback.

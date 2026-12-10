@@ -68,7 +68,7 @@ func strs(v any) []string {
 }
 
 func TestOAuthDiscovery(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	pub := e.Server.URL
 	for _, p := range []string{"/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/api/v1/mcp"} {
 		resp, m := getMeta(t, e, "GET", p)
@@ -116,7 +116,7 @@ func TestOAuthDiscovery(t *testing.T) {
 }
 
 func TestOAuthDiscoveryOptionalFields(t *testing.T) {
-	e := apptest.Start(t, oauthOn(func(o *config.OAuth) { o.DynamicRegistration = false; o.ClientMetadataDocuments = false }))
+	e := start(t, oauthOn(func(o *config.OAuth) { o.DynamicRegistration = false; o.ClientMetadataDocuments = false }))
 	_, m := getMeta(t, e, "GET", "/.well-known/oauth-authorization-server")
 	if _, ok := m["registration_endpoint"]; ok {
 		t.Error("registration_endpoint present with DCR off")
@@ -127,7 +127,7 @@ func TestOAuthDiscoveryOptionalFields(t *testing.T) {
 }
 
 func TestOAuthDiscoveryDisabled(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	for _, p := range []string{"/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/api/v1/mcp", "/.well-known/oauth-authorization-server", "/.well-known/openid-configuration"} {
 		resp, _ := getMeta(t, e, "GET", p)
 		if resp.StatusCode != 404 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") {
@@ -140,7 +140,7 @@ var discoveryPaths = []string{"/.well-known/oauth-protected-resource", "/.well-k
 
 // HEAD and trailing-slash variants answer like GET: same status and headers, JSON, no SPA fallthrough.
 func TestOAuthDiscoveryHeadAndTrailingSlash(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	for _, p := range discoveryPaths {
 		for _, v := range []string{p, p + "/"} {
 			get, gb := doReq(t, e, "GET", v, nil)
@@ -169,7 +169,7 @@ func TestOAuthDiscoveryHeadAndTrailingSlash(t *testing.T) {
 }
 
 func TestOAuthDiscoveryDisabledHeadAndTrailingSlash(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	for _, p := range append(discoveryPaths, "/.well-known/openid-configuration") {
 		for _, v := range []string{p, p + "/"} {
 			for _, m := range []string{"GET", "HEAD"} {
@@ -184,7 +184,7 @@ func TestOAuthDiscoveryDisabledHeadAndTrailingSlash(t *testing.T) {
 
 // The documents come from http.public_url: Host and X-Forwarded-* are ignored.
 func TestOAuthDiscoveryIgnoresSpoofedHeaders(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	pub := e.Server.URL
 	spoof := map[string]string{"Host": "evil.example", "X-Forwarded-Host": "evil.example", "X-Forwarded-Proto": "http",
 		"X-Forwarded-Port": "1", "X-Forwarded-Prefix": "/evil", "Forwarded": "host=evil.example;proto=http", "X-Original-URL": "https://evil.example/"}
@@ -200,14 +200,14 @@ func TestOAuthDiscoveryIgnoresSpoofedHeaders(t *testing.T) {
 }
 
 func TestOAuthDiscoveryCacheControl(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	for _, p := range discoveryPaths {
 		if resp, _ := doReq(t, e, "GET", p, nil); resp.Header.Get("Cache-Control") != "public, max-age=300" {
 			t.Errorf("%s: Cache-Control %q", p, resp.Header.Get("Cache-Control"))
 		}
 	}
 	// A 404 (OAuth off) must not be cached as a document.
-	off := apptest.Start(t)
+	off := start(t)
 	if resp, _ := doReq(t, off, "GET", discoveryPaths[0], nil); strings.Contains(resp.Header.Get("Cache-Control"), "max-age=300") {
 		t.Errorf("404 Cache-Control %q", resp.Header.Get("Cache-Control"))
 	}

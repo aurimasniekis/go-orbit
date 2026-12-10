@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test'
 import { expect, expectAccessible, expectNoPageScroll, isPhone, signIn, test } from './fixtures'
-import { call, seed, shot } from './folders-seed'
+import { call, seed, shot, view } from './folders-seed'
 
 /** openViews goes to where folders are listed: the sidebar on the desktop, the Views tab on the phone. */
 async function openViews(page: Page) {
@@ -38,6 +38,7 @@ test('folders: nest, move with Move to…, open the folder page and its All item
   const phone = isPhone(page)
   await signIn(page)
   const s = await seed(page)
+  if (!phone) await call(page, 'POST', '/views', view('Errands', 'title contains "errand"'))
   await openViews(page)
   const area = phone ? page.getByRole('main') : sidebar(page)
 
@@ -52,7 +53,8 @@ test('folders: nest, move with Move to…, open the folder page and its All item
     await expect(area.getByRole('link', { name: 'Hotels' })).toBeVisible()
     await area.getByRole('button', { name: 'Expand Japan' }).click()
     await expect(area.getByRole('link', { name: 'Flights' })).toBeVisible()
-    await expectGripsAligned(page, [['Trips', 'Japan'], ['Hotels', 'Flights']])
+    // A view at the root has no folder around it: its grip sits at the same gap as the views inside folders.
+    await expectGripsAligned(page, [['Trips', 'Japan'], ['Errands', 'Hotels', 'Flights']])
     await shot(page, 'folders-sidebar')
     await area.getByRole('link', { name: 'Trips' }).click()
   }
