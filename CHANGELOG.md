@@ -4,6 +4,13 @@ All notable changes to Orbit are recorded here. The format follows [Keep a Chang
 and versions follow [Semantic Versioning](https://semver.org/). Release notes for tagged versions are also
 generated from Conventional Commits by the release workflow.
 
+## 0.2.1 - 2026-12-10
+
+### Fixes
+
+- Sidebar: the drag handles of views inside a folder sit on their own row, indented with the folder, instead of at
+  the sidebar's left edge.
+
 ## 0.2.0 - 2026-12-09
 
 ### OAuth for MCP apps
