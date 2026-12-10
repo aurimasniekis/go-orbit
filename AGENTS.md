@@ -3,15 +3,12 @@
 Orbit is a personal life-capture app (tasks, reminders, groceries, travel, notes, ideas): one Go binary on SQLite
 with an embedded React UI, and an MCP server with full parity with the UI.
 
-**Read first:** the knowledge base at `../orbit-kb` (`README.md`, then `plan/plan.md`, `plan/progress.md`,
-`decisions.md`). Keep `../orbit-kb/plan/progress.md` and `../orbit-kb/decisions.md` current. In this repo:
-`docs/README.md` is the index, contracts are in `docs/contracts/` (`core-api.md`, `parse.md`, `notifications.md`,
-`people.md`, `pulse.md`, `calendar.md`, `events.md`), durable decisions in `docs/DECISIONS.md`, the visual system in
-`docs/design/DESIGN.md`.
+**Read first:** `docs/README.md` is the index, contracts are in `docs/contracts/` (`core-api.md`, `parse.md`,
+`notifications.md`, `people.md`, `pulse.md`, `calendar.md`, `events.md`), durable decisions in `docs/DECISIONS.md`,
+the visual system in `docs/design/DESIGN.md`.
 
 ## Ground rules
-- Ask before every `git commit`. Never `git push` unless told to in that message.
-- Local scope is `~/Projects/m/*` only. Never read elsewhere under `~/Projects`.
+- Work on a branch and open a pull request against `main`; never push to `main` directly.
 - **Truthful status.** Do not claim a capability works without a recorded check. What Orbit does not do is listed
   in `README.md` ("Known limits"); keep that list honest.
 - **Every mutation** goes through a service: validate → `If-Match` → write → audit → change feed → outbox, in
@@ -67,6 +64,4 @@ with an embedded React UI, and an MCP server with full parity with the UI.
   A new file under `docs/` needs a one-line include page in `site/`, an entry in the link tables and the sidebar of
   `site/.vitepress/config.mts`, and a row in `docs/README.md`. Screenshots live in `site/public/screenshots/` and are
   shown from the guides as plain images; `make site` fails on a dead link or a missing or unused screenshot.
-- Templates this repo was adapted from (copy patterns, do not import): `../ledger` (primary),
-  `../go-harbor-pilot`, `../briefsmith`.
 - Commits: Conventional Commits.
