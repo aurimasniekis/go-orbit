@@ -1,9 +1,9 @@
 // Package pulsetest runs an embedded NATS server in operator (JWT) mode with
 // JetStream, shaped like a Pulse deployment: an EVENTS stream over evt.> and
 // client creds tagged with the Pulse client id, with permissions that mirror
-// pulsed's grants (publish, subscribe, durable). Adapted from
-// go-pulse-claude-listener-plugin's natstest (pulsed's own harness is
-// internal to go-pulse). Tests only; everything runs on loopback.
+// pulsed's grants (publish, subscribe, durable). Adapted from the natstest
+// harness of a Pulse listener plugin (pulsed's own harness is internal to
+// go-pulse). Tests only; everything runs on loopback.
 package pulsetest
 
 import (

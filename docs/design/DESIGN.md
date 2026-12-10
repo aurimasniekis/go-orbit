@@ -1,6 +1,6 @@
 # Orbit design system
 
-Reference mockups: `../orbit-kb/inputs/mockups/` (read its `README.md` for what was liked and rejected). The
+The reference mockups live outside this repository. The
 mockups set palette, density and mood; this file is the rule. Inspiration: Linear, Things 3, Raycast. Calm,
 dark, hairline borders, no neon, no "MVP checkbox list".
 

@@ -328,7 +328,7 @@ outbox and preferences (`/notifications`), web push (`/push/…`), the Telegram 
 
 ## Session and auth
 
-As in `../ledger`: `GET /session` → `{ authenticated, user, permissions, limit, csrf_token, auth_config }`;
+`GET /session` → `{ authenticated, user, permissions, limit, csrf_token, auth_config }`;
 `X-CSRF-Token` on unsafe requests; sign-in by **username** and password, then TOTP; OIDC through
 `/auth/oidc/start`; API tokens `orb_…` as `Authorization: Bearer`.
 
