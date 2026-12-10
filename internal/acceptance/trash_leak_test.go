@@ -297,7 +297,7 @@ func TestTrashedItemLeaksNowhereBrowserRoutes(t *testing.T) {
 // newLeakFixture builds the item and everything that refers to it.
 func newLeakFixture(t *testing.T) *leakFixture {
 	t.Helper()
-	e := apptest.Start(t)
+	e := start(t)
 	f := &leakFixture{e: e, owner: e.Admin, bob: e.NewMember("bob")}
 	createPersona(t, f.owner, map[string]any{"handle": "leak-bot", "url": "https://hooks.example.com/leak"})
 	now := e.Clock.Now()

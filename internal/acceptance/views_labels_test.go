@@ -39,7 +39,7 @@ func slugs(vs []view) []string {
 }
 
 func TestViews(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	bob := e.NewMember("bob")
 	var bobID string
 	_ = e.App.DB.R.QueryRow(`SELECT id FROM users WHERE username = 'bob'`).Scan(&bobID)
@@ -136,7 +136,7 @@ func TestViews(t *testing.T) {
 }
 
 func TestLabelKeys(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	c := e.Admin
 	type key struct {
 		Key       string `json:"key"`

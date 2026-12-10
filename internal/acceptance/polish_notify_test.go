@@ -143,7 +143,7 @@ func TestDeliveryListShapeAndRetryingFilter(t *testing.T) {
 // TestNotificationPrefsPulseAndChangeKinds covers the pulse switch,
 // notification_prefs and reminder change kinds and Telegram's link_count.
 func TestNotificationPrefsPulseAndChangeKinds(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	c := e.Admin
 	type prefs struct {
 		Telegram bool  `json:"telegram"`

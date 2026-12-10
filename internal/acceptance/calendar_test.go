@@ -60,7 +60,7 @@ type calAccountT struct {
 // fakes, with logs captured.
 func calendarEnv(t *testing.T, cfg func(*config.Config)) (*apptest.Env, *lockedBuffer) {
 	logs := &lockedBuffer{}
-	e := apptest.Start(t, apptest.WithOptions(func(o *app.Options) {
+	e := start(t, apptest.WithOptions(func(o *app.Options) {
 		o.FetchPolicy = netpolicy.Policy{AllowedCIDRs: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}}
 		o.Log = slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	}), apptest.WithConfig(func(c *config.Config) {
@@ -493,7 +493,7 @@ func assertNoCalendarSecrets(t *testing.T, e *apptest.Env, logs *lockedBuffer, s
 func TestCalDAVPrivateServersNeedAllowedCIDRs(t *testing.T) {
 	dav := newFakeCalDAV(t)
 	// Default policy: public destinations only.
-	e := apptest.Start(t)
+	e := start(t)
 	if r := e.Admin.Do(http.MethodPost, "/calendar/accounts", map[string]any{"server_url": dav.URL, "username": davUser, "password": davPass}); r.Status != 422 ||
 		!strings.Contains(r.Message, "calendar.allowed_cidrs") {
 		t.Fatalf("loopback server accepted: %d %s", r.Status, r.Body)
@@ -502,7 +502,7 @@ func TestCalDAVPrivateServersNeedAllowedCIDRs(t *testing.T) {
 		t.Fatal("a refused server was contacted")
 	}
 	// Listed private ranges are reachable; metadata addresses never are.
-	e2 := apptest.Start(t, apptest.WithConfig(func(c *config.Config) { c.Calendar.AllowedCIDRs = []string{"127.0.0.0/8", "169.254.0.0/16"} }))
+	e2 := start(t, apptest.WithConfig(func(c *config.Config) { c.Calendar.AllowedCIDRs = []string{"127.0.0.0/8", "169.254.0.0/16"} }))
 	createDAVAccount(t, e2.Admin, dav)
 	if r := e2.Admin.Do(http.MethodPost, "/calendar/accounts", map[string]any{"server_url": "http://169.254.169.254/", "username": "x",
 		"password": "y"}); r.Status != 422 {
@@ -538,7 +538,7 @@ func callback(t *testing.T, c *apptest.Client, q url.Values) string {
 
 func TestGoogleConnectPromoteAndDisconnect(t *testing.T) {
 	// Without a client id and secret, Google is not configured.
-	plain := apptest.Start(t)
+	plain := start(t)
 	if r := plain.Admin.Do(http.MethodGet, "/calendar/google/connect", nil); r.Status != 409 || !strings.Contains(r.Message, "calendar.google.client_id") {
 		t.Fatalf("unconfigured connect: %d %s", r.Status, r.Body)
 	}

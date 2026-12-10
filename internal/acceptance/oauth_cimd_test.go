@@ -97,7 +97,7 @@ func cimdParams(a *oauthApp, clientID string, e *apptest.Env) url.Values {
 func TestOAuthCIMDChatGPTFlow(t *testing.T) {
 	m := newMetadataHost(t)
 	id := m.put("/oauth/client.json", chatGPTMetadata())
-	e := apptest.Start(t, oauthOn(nil), m.option())
+	e := start(t, oauthOn(nil), m.option())
 
 	_, meta := getMeta(t, e, http.MethodGet, "/.well-known/oauth-authorization-server")
 	if meta["client_id_metadata_document_supported"] != true || !strings.Contains(strings.Join(strs(meta["token_endpoint_auth_methods_supported"]), " "), "none") {
@@ -171,7 +171,7 @@ func TestOAuthCIMDRefusals(t *testing.T) {
 	other := chatGPTMetadata()
 	other["redirect_uris"] = []string{"https://evil.example.com/cb"}
 	outside := m.put("/oauth/outside.json", other)
-	e := apptest.Start(t, oauthOn(func(o *config.OAuth) { o.RedirectHosts = []string{"chatgpt.com"} }), m.option())
+	e := start(t, oauthOn(func(o *config.OAuth) { o.RedirectHosts = []string{"chatgpt.com"} }), m.option())
 	a := &oauthApp{t: t, e: e, c: &auth.OAuthClient{}, verifier: strings.Repeat("c", 43)}
 	for name, tc := range map[string]struct {
 		v    url.Values
@@ -192,13 +192,13 @@ func TestOAuthCIMDRefusals(t *testing.T) {
 		}
 	}
 	// The real policy (public addresses only) refuses the loopback host.
-	e2 := apptest.Start(t, oauthOn(nil))
+	e2 := start(t, oauthOn(nil))
 	resp, body := authorizePage(t, e2, cimdParams(a, good, e2))
 	if resp.StatusCode != http.StatusBadRequest || resp.Header.Get("Location") != "" || !strings.Contains(body, "public address") {
 		t.Errorf("private address: %d %q", resp.StatusCode, body)
 	}
 	// With metadata documents off an https client_id is an unknown app.
-	e3 := apptest.Start(t, oauthOn(func(o *config.OAuth) { o.ClientMetadataDocuments = false }), m.option())
+	e3 := start(t, oauthOn(func(o *config.OAuth) { o.ClientMetadataDocuments = false }), m.option())
 	if resp, body := authorizePage(t, e3, cimdParams(a, good, e3)); resp.StatusCode != http.StatusBadRequest || !strings.Contains(body, "Unknown app") {
 		t.Errorf("disabled: %d %q", resp.StatusCode, body)
 	}

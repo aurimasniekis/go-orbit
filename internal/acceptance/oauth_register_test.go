@@ -32,7 +32,7 @@ func register(t *testing.T, e *apptest.Env, contentType, body string) (*http.Res
 }
 
 func TestOAuthRegister(t *testing.T) {
-	e := apptest.Start(t, oauthOn(func(o *config.OAuth) { o.RegistrationRateLimit = 1000 }))
+	e := start(t, oauthOn(func(o *config.OAuth) { o.RegistrationRateLimit = 1000 }))
 	resp, m := register(t, e, "application/json; charset=utf-8", `{"client_name":"Assistant","redirect_uris":["https://app.example.com/cb","http://127.0.0.1:33418/cb"],
 		"grant_types":["authorization_code","refresh_token"],"response_types":["code"],"token_endpoint_auth_method":"none","logo_uri":"https://app.example.com/l.png"}`)
 	if resp.StatusCode != http.StatusCreated {
@@ -107,7 +107,7 @@ func TestOAuthRegister(t *testing.T) {
 }
 
 func TestOAuthRegisterRedirectHosts(t *testing.T) {
-	e := apptest.Start(t, oauthOn(func(o *config.OAuth) { o.RedirectHosts = []string{"chatgpt.com"} }))
+	e := start(t, oauthOn(func(o *config.OAuth) { o.RedirectHosts = []string{"chatgpt.com"} }))
 	if resp, m := register(t, e, "application/json", `{"redirect_uris":["https://chatgpt.com/connector_platform_oauth_redirect"]}`); resp.StatusCode != 201 {
 		t.Fatalf("allowed host: %d %v", resp.StatusCode, m)
 	}
@@ -118,7 +118,7 @@ func TestOAuthRegisterRedirectHosts(t *testing.T) {
 }
 
 func TestOAuthRegisterRateLimit(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil)) // default: 10 per hour per address
+	e := start(t, oauthOn(nil)) // default: 10 per hour per address
 	body := `{"redirect_uris":["https://app.example.com/cb"]}`
 	for i := range 10 {
 		if resp, m := register(t, e, "application/json", body); resp.StatusCode != 201 {
@@ -144,7 +144,7 @@ func TestOAuthRegisterRateLimit(t *testing.T) {
 }
 
 func TestOAuthRegisterUnusedClientsPurged(t *testing.T) {
-	e := apptest.Start(t, oauthOn(func(o *config.OAuth) { o.UnusedClientTTL = 2 * time.Hour }))
+	e := start(t, oauthOn(func(o *config.OAuth) { o.UnusedClientTTL = 2 * time.Hour }))
 	_, m := register(t, e, "application/json", `{"redirect_uris":["https://app.example.com/cb"]}`)
 	id := m["client_id"].(string)
 	e.Clock.Advance(time.Hour)
@@ -169,7 +169,7 @@ func TestOAuthRegisterDisabled(t *testing.T) {
 		"dcr off":   oauthOn(func(o *config.OAuth) { o.DynamicRegistration = false }),
 	} {
 		t.Run(name, func(t *testing.T) {
-			e := apptest.Start(t, opt)
+			e := start(t, opt)
 			resp, _ := register(t, e, "application/json", `{"redirect_uris":["https://app.example.com/cb"]}`)
 			if resp.StatusCode != http.StatusNotFound {
 				t.Fatalf("register: %d", resp.StatusCode)

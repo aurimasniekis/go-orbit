@@ -90,7 +90,7 @@ func blobCount(t *testing.T, e *apptest.Env) int {
 }
 
 func TestBrowserUploadServingAndThumbnails(t *testing.T) {
-	e := apptest.Start(t, apptest.WithConfig(func(c *config.Config) { c.Storage.MaxUploadBytes = 256 << 10 }))
+	e := start(t, apptest.WithConfig(func(c *config.Config) { c.Storage.MaxUploadBytes = 256 << 10 }))
 	it := createItem(t, e.Admin, map[string]any{"title": "Receipt"})
 	img := testPNG(t, 1200, 300)
 
@@ -213,7 +213,7 @@ func TestBrowserUploadServingAndThumbnails(t *testing.T) {
 }
 
 func TestJSONUploadLinkAndPurge(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	img := testPNG(t, 20, 20)
 	var at attachment
 	e.Admin.MustDo(http.MethodPost, "/attachments/upload", map[string]any{"filename": "dot.png",
@@ -270,7 +270,7 @@ func TestURLUploadSSRFGuard(t *testing.T) {
 	defer srv.Close()
 
 	// Loopback is refused by default.
-	e := apptest.Start(t)
+	e := start(t)
 	r := e.Admin.Do(http.MethodPost, "/attachments/upload", map[string]any{"url": srv.URL + "/a.png"})
 	if r.Status != 422 || !strings.Contains(string(r.Body), "url") {
 		t.Fatalf("loopback fetch: %d %s", r.Status, r.Body)
@@ -282,7 +282,7 @@ func TestURLUploadSSRFGuard(t *testing.T) {
 	}
 
 	// Explicitly allowed (as an operator would for a LAN host), it works.
-	e2 := apptest.Start(t, apptest.WithOptions(func(o *app.Options) {
+	e2 := start(t, apptest.WithOptions(func(o *app.Options) {
 		o.FetchPolicy = netpolicy.Policy{AllowedCIDRs: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}}
 	}))
 	var at attachment
@@ -295,7 +295,7 @@ func TestURLUploadSSRFGuard(t *testing.T) {
 // TestTIFFUploadGetsNoThumbnail: end to end, a TIFF declared as a JPEG is
 // stored as a plain file and never reaches the image decoder.
 func TestTIFFUploadGetsNoThumbnail(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	it := createItem(t, e.Admin, map[string]any{"title": "Scan"})
 	heads := map[string][]byte{
 		"little-endian": {'I', 'I', '*', 0, 8, 0, 0, 0, 0, 0},

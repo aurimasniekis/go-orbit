@@ -12,6 +12,7 @@ import (
 
 	"github.com/aurimasniekis/go-orbit/internal/api"
 	"github.com/aurimasniekis/go-orbit/internal/auth"
+	"github.com/aurimasniekis/go-orbit/internal/store"
 )
 
 // Handlers implements the authentication API.
@@ -23,6 +24,8 @@ type Handlers struct {
 	OAuth OAuthConfig
 	// Log records internal errors of the OAuth endpoints.
 	Log *slog.Logger
+	// AuditDB is read by the audit log listing.
+	AuditDB *store.DB
 
 	oauthLim oauthLimits
 }

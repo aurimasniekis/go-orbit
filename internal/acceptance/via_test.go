@@ -18,7 +18,7 @@ import (
 // calls, so items it captures say source=mcp and the audit says via=mcp. The
 // header is honoured for API tokens only.
 func TestStdioMCPRecordsTheChannel(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	tok := e.CreateToken("agent", true)
 	itemVia := func(id string) string {
 		t.Helper()
@@ -62,7 +62,7 @@ func TestStdioMCPRecordsTheChannel(t *testing.T) {
 // listed private range (here loopback, without any test policy override),
 // while metadata addresses stay blocked even when listed.
 func TestWebhookAllowedCIDRs(t *testing.T) {
-	e := apptest.Start(t, apptest.WithConfig(func(c *config.Config) {
+	e := start(t, apptest.WithConfig(func(c *config.Config) {
 		c.Webhooks.AllowedCIDRs = []string{"127.0.0.0/8", "169.254.0.0/16"}
 	}))
 	rcv := newReceiver(t)

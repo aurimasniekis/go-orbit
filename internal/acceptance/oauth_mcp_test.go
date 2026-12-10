@@ -87,7 +87,7 @@ func mcpPost(t *testing.T, e *apptest.Env, token string) *http.Response {
 }
 
 func TestOAuthMCPToolsAndAudit(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	ctx := context.Background()
 	g := connectOAuth(t, e, auth.PermItemsRead, auth.PermItemsWrite)
 	cs := mcpSession(t, e, g.access)
@@ -145,7 +145,7 @@ func TestOAuthMCPToolsAndAudit(t *testing.T) {
 // The OAuth access token is bound to the MCP resource: presented anywhere
 // but the MCP endpoint it is not accepted, whatever the path or headers.
 func TestOAuthTokenAudience(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	g := connectOAuth(t, e, auth.PermItemsRead, auth.PermItemsWrite)
 	c := e.WithToken(g.access)
 	for _, r := range []struct{ method, path string }{
@@ -204,7 +204,7 @@ func TestOAuthTokenAudience(t *testing.T) {
 }
 
 func TestOAuthMCPChallenge(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	pub := e.Server.URL
 	_, prm := getMeta(t, e, http.MethodGet, "/.well-known/oauth-protected-resource/api/v1/mcp")
 	scope := strings.Join(strs(prm["scopes_supported"]), " ")
@@ -248,7 +248,7 @@ func TestOAuthMCPChallenge(t *testing.T) {
 // A tool the grant lacks the permission for answers with the MCP scope
 // challenge, unless approving again could not help.
 func TestOAuthMCPInsufficientScope(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	g := connectOAuth(t, e, auth.PermItemsRead)
 	cs := mcpSession(t, e, g.access)
 	ctx := context.Background()
@@ -271,7 +271,7 @@ func TestOAuthMCPInsufficientScope(t *testing.T) {
 }
 
 func TestOAuthMCPChallengeScopesFollowConfig(t *testing.T) {
-	e := apptest.Start(t, oauthOn(func(o *config.OAuth) { o.Scopes = []string{"items.read", "automations.manage"} }))
+	e := start(t, oauthOn(func(o *config.OAuth) { o.Scopes = []string{"items.read", "automations.manage"} }))
 	_, prm := getMeta(t, e, http.MethodGet, "/.well-known/oauth-protected-resource/api/v1/mcp")
 	scope := strings.Join(strs(prm["scopes_supported"]), " ")
 	resp := mcpPost(t, e, "")
@@ -283,7 +283,7 @@ func TestOAuthMCPChallengeScopesFollowConfig(t *testing.T) {
 // With OAuth off the MCP endpoint behaves as before, and OAuth access
 // tokens are refused everywhere.
 func TestOAuthDisabledMCP(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	g := connectOAuth(t, e, auth.PermItemsRead)
 	for _, tok := range []string{"", g.access} {
 		resp := mcpPost(t, e, tok)

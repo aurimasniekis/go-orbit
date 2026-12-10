@@ -44,7 +44,7 @@ func (s *recordingSink) Publish(_ context.Context, subject, typ string, data jso
 }
 
 func pulseEnv(t *testing.T, sink events.Sink) *apptest.Env {
-	e := apptest.Start(t, apptest.WithConfig(func(c *config.Config) {
+	e := start(t, apptest.WithConfig(func(c *config.Config) {
 		c.Events.Pulse = config.Pulse{Enabled: true, URL: "tls://pulse.invalid:4222", CredsFile: "/nonexistent.creds", Source: "orbit-test",
 			PollInterval: time.Hour, MaxAttempts: 3, Retention: time.Hour}
 	}))
@@ -155,7 +155,7 @@ func TestRetriesReuseTheEventID(t *testing.T) {
 }
 
 func TestDisabledPulsePublishesNothing(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	createItem(t, e.Admin, map[string]any{"title": "x"})
 	if len(outboxTypes(t, e)) != 0 || e.App.Publisher != nil {
 		t.Fatal("events recorded while Pulse is disabled")

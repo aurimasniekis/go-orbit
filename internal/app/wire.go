@@ -157,13 +157,12 @@ func (a *App) wire(o Options) error {
 	ao.OAuth = oauthOptions(c)
 	ao.OAuth.MetadataFetcher = &auth.MetadataFetcher{Policy: a.fetchPolicy, RootCAs: o.OAuthMetadataRootCAs}
 	a.Auth = auth.New(a.DB, a.Clock, ao, a.Log, a.Metrics)
-	authapi.SetAuditDB(a.DB)
 	loc, err := time.LoadLocation(c.Locale.Timezone)
 	if err != nil {
 		return err
 	}
 	rec := &events.Recorder{Enabled: c.Events.Pulse.Enabled, Source: c.Events.Pulse.Source, IncludeBody: c.Events.Pulse.IncludeBody}
-	s := &Services{AuthAPI: &authapi.Handlers{Auth: a.Auth, Now: a.Clock.Now, Log: a.Log,
+	s := &Services{AuthAPI: &authapi.Handlers{Auth: a.Auth, AuditDB: a.DB, Now: a.Clock.Now, Log: a.Log,
 		OAuth: authapi.OAuthConfig{Enabled: c.MCP.Enabled && c.MCP.OAuth.Enabled, Issuer: strings.TrimRight(c.HTTP.PublicURL, "/")}}, Events: rec, Loc: loc,
 		Deps: domain.Deps{DB: a.DB, Clock: a.Clock, Events: rec, Changes: changes.NewHub(), Loc: loc}}
 	a.Svc = s

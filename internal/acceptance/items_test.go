@@ -67,7 +67,7 @@ func titles(p itemPage) []string {
 }
 
 func TestItemLifecycle(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	c := e.Admin
 	due := e.Clock.Now().Add(48 * time.Hour).UTC()
 	it := createItem(t, c, map[string]any{"title": "Fix leaky faucet", "body_md": "Kitchen sink", "labels": map[string]string{"project": "home"},
@@ -152,7 +152,7 @@ func TestItemLifecycle(t *testing.T) {
 }
 
 func TestCaptureAndSourceAndTriage(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	var it item
 	e.Admin.MustDo(http.MethodPost, "/items/capture", map[string]any{"text": "Fix leaky faucet #plumbing urgency=high @partner\nwasher is worn"}, 201, &it)
 	if it.Title != "Fix leaky faucet" || it.BodyMD != "washer is worn" || it.Labels["urgency"] != "high" ||
@@ -200,7 +200,7 @@ func TestCaptureAndSourceAndTriage(t *testing.T) {
 }
 
 func TestItemVisibilityBetweenUsers(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	bob := e.NewMember("bob")
 	private := createItem(t, e.Admin, map[string]any{"title": "Admin secret", "tags": []string{"gift"}, "labels": map[string]string{"for": "bob"}})
 	shared := createItem(t, e.Admin, map[string]any{"title": "Buy groceries", "visibility": "household"})
@@ -244,7 +244,7 @@ func TestItemVisibilityBetweenUsers(t *testing.T) {
 }
 
 func TestListFiltersSearchSortAndPaging(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	c := e.Admin
 	now := e.Clock.Now()
 	lat, lng := 54.6872, 25.2797

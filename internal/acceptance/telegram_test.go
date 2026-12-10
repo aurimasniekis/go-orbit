@@ -344,7 +344,7 @@ func TestTelegramWebhook(t *testing.T) {
 }
 
 func TestTelegramNotConfigured(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	c := e.Admin
 	var st struct {
 		Telegram struct {

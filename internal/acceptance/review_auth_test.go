@@ -53,7 +53,7 @@ func TestBrowserOnlyChannels(t *testing.T) {
 // TestPersonSecretNotSentToMCP (AUTH-04): the signing secret stays out of
 // MCP responses; REST callers (the web UI, Terraform) still get it once.
 func TestPersonSecretNotSentToMCP(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	body := map[string]any{"handle": "lamp-bot", "url": "https://hooks.example.com/orbit"}
 	var rest struct {
 		Secret       string `json:"secret"`
@@ -78,7 +78,7 @@ func TestPersonSecretNotSentToMCP(t *testing.T) {
 // TestGuardRunsBeforeBodyParsing (AUTH-06): anonymous and unauthorised
 // callers get 401/403 before the body is read or validated.
 func TestGuardRunsBeforeBodyParsing(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	anon := e.NewBrowser()
 	if r := anon.Do(http.MethodPost, "/items", map[string]any{"title": strings.Repeat("x", 5000), "status": "nope"}); r.Status != 401 {
 		t.Fatalf("anonymous invalid body: %d %s", r.Status, r.Body)
@@ -110,7 +110,7 @@ func slicesContains(list []string, s string) bool {
 // TestUpdateUserIsAtomic (AUTH-08): an invalid password leaves the user
 // exactly as it was.
 func TestUpdateUserIsAtomic(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	e.NewMember("bob")
 	var bobID string
 	if err := e.App.DB.R.QueryRow(`SELECT id FROM users WHERE username = 'bob'`).Scan(&bobID); err != nil {
@@ -137,7 +137,7 @@ func TestUpdateUserIsAtomic(t *testing.T) {
 
 // TestAuditViaFilterAcceptsPulseAndTelegram (AUTH-12).
 func TestAuditViaFilterAcceptsPulseAndTelegram(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	for _, via := range []string{"pulse", "telegram", "mcp"} {
 		e.Admin.MustDo(http.MethodGet, "/audit?via="+via, nil, 200, nil)
 	}
@@ -145,7 +145,7 @@ func TestAuditViaFilterAcceptsPulseAndTelegram(t *testing.T) {
 
 // TestWatchEndsWhenSessionRevoked (AUTH-11).
 func TestWatchEndsWhenSessionRevoked(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	c := e.SignIn("admin", apptest.AdminPassword)
 	s := openWatch(t, c)
 	if ev := s.next(); ev.Event != "ready" {

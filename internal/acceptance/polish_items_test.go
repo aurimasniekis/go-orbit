@@ -17,7 +17,7 @@ import (
 // TestIdempotentCreates covers Idempotency-Key on create-item and
 // capture-item for sessions, tokens and MCP.
 func TestIdempotentCreates(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	c := e.Admin
 	body := map[string]any{"title": "Buy oat milk", "labels": map[string]string{"aisle": "dairy"}}
 
@@ -97,7 +97,7 @@ func TestIdempotentCreates(t *testing.T) {
 
 // TestReopenItem covers POST /items/{id}/reopen.
 func TestReopenItem(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	c := e.Admin
 	now := e.Clock.Now()
 	it := createItem(t, c, map[string]any{"title": "Water plants", "due_at": now.Add(2 * time.Hour),
@@ -147,7 +147,7 @@ func TestReopenItem(t *testing.T) {
 // TestSearchRelevance covers sort=relevance (the default with q) and stable
 // cursor paging through ranked results.
 func TestSearchRelevance(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	c := e.Admin
 	// Body-only matches first (oldest), then title matches.
 	for i := range 6 {

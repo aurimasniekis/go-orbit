@@ -59,7 +59,7 @@ var pathParam = regexp.MustCompile(`\{[^}]+\}`)
 // for the MCP resource. Presented to any other route of the instance, by
 // any path spelling, it must be indistinguishable from no credential at all.
 func TestOAuthAudienceEveryRoute(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil), apptest.WithConfig(func(c *config.Config) {
+	e := start(t, oauthOn(nil), apptest.WithConfig(func(c *config.Config) {
 		c.Auth.SignInRateLimit = 1000 // public operations are called twice per spelling
 	}))
 	g := connectOAuth(t, e, auth.PermItemsRead, auth.PermItemsWrite, auth.PermSettingsRead)
@@ -161,7 +161,7 @@ func TestOAuthAudienceEveryRoute(t *testing.T) {
 // paths cannot steer the in-process dispatch of an OAuth call to another
 // operation, in particular a browser-only one.
 func TestOAuthAudienceThroughTools(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	e.CreateToken("victim-token", false, auth.PermItemsRead)
 	g := connectOAuth(t, e, auth.PermItemsRead, auth.PermItemsWrite, auth.PermSettingsRead)
 	cs := mcpSession(t, e, g.access)
@@ -183,7 +183,7 @@ func TestOAuthAudienceThroughTools(t *testing.T) {
 // TestOAuthCodeInjection (2.10 #3): the authorization code is short-lived,
 // single use and bound to its client, redirect URI, verifier and resource.
 func TestOAuthCodeInjection(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	c := newFakeClient(t, e)
 	c.discover()
 	c.register()
@@ -253,7 +253,7 @@ func rand43() string { return strings.Repeat("Z", 43) }
 // TestOAuthOpenRedirects (2.10 #2): nothing redirects to an address that is
 // not registered exactly, and the error page does not reflect input as markup.
 func TestOAuthOpenRedirects(t *testing.T) {
-	e := apptest.Start(t, oauthOn(func(o *config.OAuth) { o.RegistrationRateLimit = 100 }))
+	e := start(t, oauthOn(func(o *config.OAuth) { o.RegistrationRateLimit = 100 }))
 	c := newFakeClient(t, e)
 	c.discover()
 	c.register(appRedirect, "http://127.0.0.1:8080/cb")
@@ -294,7 +294,7 @@ func mustQuery(u string) url.Values {
 // TestOAuthRedirectHosts: mcp.oauth.redirect_hosts limits every client
 // kind's redirect URIs.
 func TestOAuthRedirectHosts(t *testing.T) {
-	e := apptest.Start(t, oauthOn(func(o *config.OAuth) {
+	e := start(t, oauthOn(func(o *config.OAuth) {
 		o.RedirectHosts = []string{"chatgpt.com", "*.example.com"}
 		o.RegistrationRateLimit = 100
 	}))
@@ -338,7 +338,7 @@ func TestOAuthRedirectHosts(t *testing.T) {
 // token and the instance's own origin, and a request belongs to the browser
 // that started it.
 func TestOAuthConsentCSRF(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	c := newFakeClient(t, e)
 	c.discover()
 	c.register()
@@ -392,7 +392,7 @@ func TestOAuthConsentCSRF(t *testing.T) {
 // client secret appears in the logs or any database column.
 func TestOAuthTokenLeakage(t *testing.T) {
 	logs := &lockedBuffer{}
-	e := apptest.Start(t, oauthOn(nil), apptest.WithOptions(func(o *app.Options) {
+	e := start(t, oauthOn(nil), apptest.WithOptions(func(o *app.Options) {
 		o.Log = slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	}))
 	var secrets []string
@@ -516,7 +516,7 @@ func scanTable(t *testing.T, db *sql.DB, table string, secrets []string) []strin
 // the allowlist, the never-grantable permissions and the user's current
 // role, whatever the client asks for.
 func TestOAuthPrivilegeCeiling(t *testing.T) {
-	e := apptest.Start(t, oauthOn(func(o *config.OAuth) {
+	e := start(t, oauthOn(func(o *config.OAuth) {
 		o.Scopes = []string{"items.read", "items.write", "settings.read", "automations.manage"}
 	}))
 	c := newFakeClient(t, e)
@@ -601,7 +601,7 @@ func setUser(t *testing.T, e *apptest.Env, name string, body map[string]any) {
 // stop at once and stay disconnected; an administrator's password reset
 // disconnects them; the user's own password change does not.
 func TestOAuthDisabledAndResetUsers(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	c := newFakeClient(t, e)
 	c.discover()
 	c.register()
@@ -633,7 +633,7 @@ func TestOAuthDisabledAndResetUsers(t *testing.T) {
 // TestOAuthLifetimes: access tokens expire, unused refresh tokens expire,
 // and a grant ends at its maximum age however often it is refreshed.
 func TestOAuthLifetimes(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	c := newFakeClient(t, e)
 	c.discover()
 	c.register()
@@ -662,7 +662,7 @@ func TestOAuthLifetimes(t *testing.T) {
 // so rotating the access token does not reset the budget, and another
 // grant is unaffected.
 func TestOAuthMCPRateLimitPerGrant(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	c := newFakeClient(t, e)
 	c.discover()
 	c.register()
@@ -698,7 +698,7 @@ func TestOAuthMCPRateLimitPerGrant(t *testing.T) {
 // TestOAuthEndpointLimitsAnswerAsOAuth (2.10 #7): a limited token endpoint
 // answers in OAuth's error format so clients can back off.
 func TestOAuthEndpointLimitsAnswerAsOAuth(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	c := newFakeClient(t, e)
 	c.discover()
 	c.register()
@@ -717,7 +717,7 @@ func TestOAuthEndpointLimitsAnswerAsOAuth(t *testing.T) {
 // TestOAuthFailedClientAuthLimit (2.10 #7): guessing a confidential client's
 // secret is limited per client, below the per-address budget.
 func TestOAuthFailedClientAuthLimit(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	var static staticOut
 	e.Admin.MustDo(http.MethodPost, "/oauth/clients", map[string]any{"client_name": "S", "redirect_uris": []string{appRedirect},
 		"token_endpoint_auth_method": "client_secret_basic"}, 201, &static)
@@ -740,7 +740,7 @@ func TestOAuthFailedClientAuthLimit(t *testing.T) {
 // off, the other still works.
 func TestOAuthDisabledMode(t *testing.T) {
 	t.Run("oauth off", func(t *testing.T) {
-		e := apptest.Start(t)
+		e := start(t)
 		resp := mcpPost(t, e, "")
 		scheme, ch := parseChallenge(resp.Header.Get("WWW-Authenticate"))
 		if resp.StatusCode != 401 || scheme != "Bearer" || ch["resource_metadata"] != "" {
@@ -770,7 +770,7 @@ func TestOAuthDisabledMode(t *testing.T) {
 	t.Run("registration off", func(t *testing.T) {
 		m := newMetadataHost(t)
 		id := m.put("/oauth/client.json", chatGPTMetadata())
-		e := apptest.Start(t, oauthOn(func(o *config.OAuth) { o.DynamicRegistration = false }), m.option())
+		e := start(t, oauthOn(func(o *config.OAuth) { o.DynamicRegistration = false }), m.option())
 		c := newFakeClient(t, e)
 		c.discover()
 		if _, ok := c.as["registration_endpoint"]; ok {
@@ -783,7 +783,7 @@ func TestOAuthDisabledMode(t *testing.T) {
 		c.useMCP(c.connect(e.Admin, "items.read items.write", "items.read", "items.write").Access, "CIMD only")
 	})
 	t.Run("metadata documents off", func(t *testing.T) {
-		e := apptest.Start(t, oauthOn(func(o *config.OAuth) { o.ClientMetadataDocuments = false }))
+		e := start(t, oauthOn(func(o *config.OAuth) { o.ClientMetadataDocuments = false }))
 		c := newFakeClient(t, e)
 		c.discover()
 		if _, ok := c.as["client_id_metadata_document_supported"]; ok {
@@ -820,7 +820,7 @@ func TestOAuthRequiresHTTPS(t *testing.T) {
 // TestOAuthConcurrentReplay (2.10 #3, #11): racing the same code or the same
 // refresh token yields at most one set of tokens.
 func TestOAuthConcurrentReplay(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	c := newFakeClient(t, e)
 	c.discover()
 	c.register()
@@ -858,7 +858,7 @@ func TestOAuthConcurrentReplay(t *testing.T) {
 // administrator deleting the client, and another client's revocation
 // request (ignored).
 func TestOAuthRevocationPaths(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	c := newFakeClient(t, e)
 	c.discover()
 	c.register()
@@ -896,7 +896,7 @@ func TestOAuthRevocationPaths(t *testing.T) {
 // A non-Bearer Authorization header is no token at all: the MCP challenge
 // must not claim an invalid token (RFC 6750 §3.1).
 func TestOAuthChallengeForOtherSchemes(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	req, _ := http.NewRequest(http.MethodPost, e.Server.URL+"/api/v1/mcp", strings.NewReader("{}"))
 	req.Header.Set("Content-Type", "application/json")
 	req.SetBasicAuth("user", "password")

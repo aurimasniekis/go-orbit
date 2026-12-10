@@ -49,7 +49,7 @@ func trashIDs(p trashPage) []string {
 }
 
 func TestTrashRestoreAndDeleteForever(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	bob := e.NewMember("bob")
 	now := e.Clock.Now()
 	var it trashItem
@@ -141,7 +141,7 @@ func TestTrashRestoreAndDeleteForever(t *testing.T) {
 }
 
 func TestTrashListPagesAndEmpties(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	bob := e.NewMember("bob")
 	var ids []string
 	for i := range 5 {
@@ -193,7 +193,7 @@ func TestTrashListPagesAndEmpties(t *testing.T) {
 }
 
 func TestTrashPurgeAfterRetention(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	e.Admin = e.WithToken(e.CreateToken("purge", true)) // a session would idle out
 	keep := createItem(t, e.Admin, map[string]any{"title": "Still here"})
 	var trashed []string
@@ -251,7 +251,7 @@ func TestTrashPurgeAfterRetention(t *testing.T) {
 }
 
 func TestTrashWatchAndRecipients(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	bob := e.NewMember("bob")
 	it := createItem(t, e.Admin, map[string]any{"title": "Plan the trip", "mentions": []string{"bob"}})
 	admin, bobs := openWatch(t, e.Admin), openWatch(t, bob)
@@ -317,7 +317,7 @@ func TestTrashTakesTheEventOffTheCalendarAndRestoreBringsItBack(t *testing.T) {
 // toast works for household members); nobody else can, and emptying the
 // trash only touches the caller's own items.
 func TestTrashRestoreByWhoTrashedIt(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	bob := e.NewMember("bob")
 	carol := e.NewMember("carol")
 	it := createItem(t, e.Admin, map[string]any{"title": "Shared shopping", "visibility": "household"})
@@ -354,7 +354,7 @@ func TestTrashRestoreByWhoTrashedIt(t *testing.T) {
 // predates the trash). They see it in their Trash and can restore it, but
 // not delete it for good; its owner can do all three.
 func TestTrashMentionedUserTrashesAndRestores(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	bob := e.NewMember("bob")
 	it := createItem(t, e.Admin, map[string]any{"title": "Plan the trip", "mentions": []string{"bob"}})
 	bob.MustDo(http.MethodDelete, "/items/"+it.ID, nil, 204, nil)
@@ -383,7 +383,7 @@ func TestTrashMentionedUserTrashesAndRestores(t *testing.T) {
 
 // The counts cover the whole trash, not the page that was read.
 func TestTrashCountsIgnorePaging(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	bob := e.NewMember("bob")
 	for i := range 3 {
 		it := createItem(t, e.Admin, map[string]any{"title": fmt.Sprintf("own %d", i)})

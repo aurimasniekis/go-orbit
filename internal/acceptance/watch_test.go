@@ -102,7 +102,7 @@ func (s *stream) change() change {
 }
 
 func TestWatchStreamsVisibleChanges(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	bob := e.NewMember("bob")
 	admin := openWatch(t, e.Admin)
 	bobs := openWatch(t, bob)
@@ -164,7 +164,7 @@ func TestWatchStreamsVisibleChanges(t *testing.T) {
 }
 
 func TestWatchIsForBrowserSessions(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	tok := e.WithToken(e.CreateToken("agent", true))
 	resp := tok.Raw(http.MethodGet, "/watch", nil)
 	resp.Body.Close()
@@ -179,7 +179,7 @@ func TestWatchIsForBrowserSessions(t *testing.T) {
 }
 
 func TestWatchResetsWhenTheFeedWasPruned(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	createItem(t, e.Admin, map[string]any{"title": "Old"})
 	createItem(t, e.Admin, map[string]any{"title": "Old too"})
 	e.Clock.Advance(8 * 24 * time.Hour)

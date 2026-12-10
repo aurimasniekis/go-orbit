@@ -164,7 +164,7 @@ func TestRemindersScheduleRecomputeFireSnoozeAndCancel(t *testing.T) {
 }
 
 func TestReminderReplaceValidationAndAccess(t *testing.T) {
-	e := apptest.Start(t)
+	e := start(t)
 	c := e.Admin
 	t0 := e.Clock.Now()
 	var it remItem

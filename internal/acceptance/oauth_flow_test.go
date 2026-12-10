@@ -160,7 +160,7 @@ func (a *oauthApp) connect(scopes ...string) map[string]any {
 }
 
 func TestOAuthAuthorizeFlow(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	app := newOAuthApp(t, e, auth.OAuthClientInput{})
 	resp := app.authorize(app.params())
 	if resp.StatusCode != http.StatusFound || resp.Header.Get("Referrer-Policy") != "no-referrer" || resp.Header.Get("Cache-Control") != "no-store" {
@@ -266,7 +266,7 @@ func TestOAuthAuthorizeFlow(t *testing.T) {
 }
 
 func TestOAuthAuthorizeErrors(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	app := newOAuthApp(t, e, auth.OAuthClientInput{RedirectURIs: []string{appRedirect, "http://127.0.0.1:8080/cb"}})
 	// Errors that must never redirect: Orbit shows its own page.
 	for name, mod := range map[string]func(url.Values){
@@ -335,7 +335,7 @@ func TestOAuthAuthorizeErrors(t *testing.T) {
 }
 
 func TestOAuthConsentRules(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	app := newOAuthApp(t, e, auth.OAuthClientInput{})
 	member := e.NewMember("mia")
 
@@ -409,7 +409,7 @@ func TestOAuthConsentRules(t *testing.T) {
 }
 
 func TestOAuthTokenEndpointErrors(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	app := newOAuthApp(t, e, auth.OAuthClientInput{})
 	other := newOAuthApp(t, e, auth.OAuthClientInput{Name: "Other"})
 	code := func() string { return approve(t, e.Admin, app.requestID(app.params()), "items.read").Get("code") }
@@ -469,7 +469,7 @@ func TestOAuthTokenEndpointErrors(t *testing.T) {
 }
 
 func TestOAuthStaticConfidentialClient(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	basic := newOAuthApp(t, e, auth.OAuthClientInput{Kind: auth.OAuthKindStatic, Name: "Static", AuthMethod: auth.OAuthAuthSecretBasic})
 	if basic.secret == "" {
 		t.Fatal("no secret")
@@ -534,7 +534,7 @@ func TestOAuthStaticConfidentialClient(t *testing.T) {
 }
 
 func TestOAuthGrantsAndClients(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	app := newOAuthApp(t, e, auth.OAuthClientInput{})
 	member := e.NewMember("mo")
 	tok := app.connect("items.read")
@@ -599,7 +599,7 @@ func TestOAuthEndpointsDisabled(t *testing.T) {
 		"mcp off":   apptest.WithConfig(func(c *config.Config) { c.MCP.OAuth.Enabled = true; c.MCP.Enabled = false }),
 	} {
 		t.Run(name, func(t *testing.T) {
-			e := apptest.Start(t, opt)
+			e := start(t, opt)
 			app := newOAuthApp(t, e, auth.OAuthClientInput{})
 			if resp := app.authorize(app.params()); resp.StatusCode != 404 {
 				t.Errorf("authorize: %d", resp.StatusCode)
@@ -617,7 +617,7 @@ func TestOAuthEndpointsDisabled(t *testing.T) {
 }
 
 func TestOAuthRateLimits(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	app := newOAuthApp(t, e, auth.OAuthClientInput{})
 	var last *http.Response
 	for range 35 {
@@ -645,7 +645,7 @@ func TestOAuthRateLimits(t *testing.T) {
 
 // The OAuth operations stay browser-only: none is an MCP tool.
 func TestOAuthOperationsAreNotMCPTools(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	n := 0
 	for _, op := range e.App.API.Ops {
 		if strings.HasPrefix(op.Path, "/oauth/") {
@@ -663,7 +663,7 @@ func TestOAuthOperationsAreNotMCPTools(t *testing.T) {
 // A request for a step-up permission alone (no items.read) can still be
 // connected: items.read is offered as required.
 func TestOAuthScopeStepUp(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	for _, scope := range []string{"items.write", "settings.read"} {
 		app := newOAuthApp(t, e, auth.OAuthClientInput{})
 		v := app.params()
@@ -699,7 +699,7 @@ func TestOAuthScopeStepUp(t *testing.T) {
 
 // A request is tied to the browser that started it.
 func TestOAuthBrowserBinding(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	app := newOAuthApp(t, e, auth.OAuthClientInput{})
 	resp := app.authorize(app.params())
 	var cookie *http.Cookie
@@ -733,7 +733,7 @@ func TestOAuthBrowserBinding(t *testing.T) {
 
 // One address cannot lock a client out for everyone else.
 func TestOAuthTokenLimitPerClientAddress(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil), apptest.WithConfig(func(c *config.Config) { c.HTTP.TrustedProxies = []string{"127.0.0.1/32", "::1/128"} }))
+	e := start(t, oauthOn(nil), apptest.WithConfig(func(c *config.Config) { c.HTTP.TrustedProxies = []string{"127.0.0.1/32", "::1/128"} }))
 	app := newOAuthApp(t, e, auth.OAuthClientInput{})
 	form := url.Values{"grant_type": {"authorization_code"}, "client_id": {app.c.ClientID}}
 	var resp *http.Response
@@ -751,7 +751,7 @@ func TestOAuthTokenLimitPerClientAddress(t *testing.T) {
 }
 
 func TestOAuthConsentDecisionLimit(t *testing.T) {
-	e := apptest.Start(t, oauthOn(nil))
+	e := start(t, oauthOn(nil))
 	app := newOAuthApp(t, e, auth.OAuthClientInput{})
 	last := 0
 	for range 25 {
