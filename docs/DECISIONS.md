@@ -16,7 +16,7 @@ embedded React UI and the background jobs. One writer connection and a read pool
 this scale.
 
 ### Conventions copied from sibling projects, not imported
-**Decision.** The skeleton (config, migrator, API layer, auth, MCP dispatch) was copied from the author's `ledger`
+**Decision.** The skeleton (config, migrator, API layer, auth, MCP dispatch) was copied from the author's earlier Go
 project and adapted. Nothing is imported from it.
 **Why.** Those packages are `internal/` in their own modules, and a copy can diverge where Orbit needs it to.
 **Rejected.** The engineering choices of an earlier generated system prompt, and a shared library extracted before
