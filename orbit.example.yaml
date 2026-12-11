@@ -219,6 +219,10 @@ links:
   # Link preview fetches allowed per user per minute (cached previews do not count).
   per_minute: 20
 
+terralink:
+  # Experimental. Serve label keys and views as a TerraLink Link under /api/v1/terralink/ so the shared terralink Terraform provider can manage them. It needs an API token with the items.read and items.write permissions.
+  enabled: false
+
 trash:
   # How long a deleted item stays in its owner's trash before it is deleted for good, with its attachments. At least 1h.
   retention: 720h

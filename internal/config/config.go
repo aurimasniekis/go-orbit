@@ -24,27 +24,33 @@ const EnvPrefix = "ORBIT_"
 
 // Config is the complete typed configuration.
 type Config struct {
-	HTTP     HTTP     `yaml:"http"`
-	Log      Log      `yaml:"log"`
-	Database Database `yaml:"database"`
-	Locale   Locale   `yaml:"locale"`
-	Storage  Storage  `yaml:"storage"`
-	Auth     Auth     `yaml:"auth"`
-	MCP      MCP      `yaml:"mcp"`
-	Events   Events   `yaml:"events"`
-	Secrets  Secrets  `yaml:"secrets"`
-	Webhooks Webhooks `yaml:"webhooks"`
-	Notify   Notify   `yaml:"notify"`
-	Push     Push     `yaml:"push"`
-	Telegram Telegram `yaml:"telegram"`
-	Calendar Calendar `yaml:"calendar"`
-	Links    Links    `yaml:"links"`
-	Trash    Trash    `yaml:"trash"`
+	HTTP      HTTP      `yaml:"http"`
+	Log       Log       `yaml:"log"`
+	Database  Database  `yaml:"database"`
+	Locale    Locale    `yaml:"locale"`
+	Storage   Storage   `yaml:"storage"`
+	Auth      Auth      `yaml:"auth"`
+	MCP       MCP       `yaml:"mcp"`
+	Events    Events    `yaml:"events"`
+	Secrets   Secrets   `yaml:"secrets"`
+	Webhooks  Webhooks  `yaml:"webhooks"`
+	Notify    Notify    `yaml:"notify"`
+	Push      Push      `yaml:"push"`
+	Telegram  Telegram  `yaml:"telegram"`
+	Calendar  Calendar  `yaml:"calendar"`
+	Links     Links     `yaml:"links"`
+	Terralink Terralink `yaml:"terralink"`
+	Trash     Trash     `yaml:"trash"`
 }
 
 // Trash configures the trash deleted items land in.
 type Trash struct {
 	Retention time.Duration `yaml:"retention" desc:"How long a deleted item stays in its owner's trash before it is deleted for good, with its attachments. At least 1h."`
+}
+
+// Terralink configures the experimental TerraLink Link.
+type Terralink struct {
+	Enabled bool `yaml:"enabled" desc:"Experimental. Serve label keys and views as a TerraLink Link under /api/v1/terralink/ so the shared terralink Terraform provider can manage them. It needs an API token with the items.read and items.write permissions."`
 }
 
 // Links configures link previews (POST /links/preview).

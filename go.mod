@@ -5,6 +5,7 @@ go 1.27.4
 require (
 	github.com/SherClockHolmes/webpush-go v1.4.0
 	github.com/aurimasniekis/go-pulse v0.1.9
+	github.com/aurimasniekis/terraform-provider-terralink/sdk v0.1.0
 	github.com/coreos/go-oidc/v3 v3.21.0
 	github.com/danielgtaylor/huma/v2 v2.40.0
 	github.com/disintegration/imaging v1.6.2
