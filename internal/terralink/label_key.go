@@ -49,7 +49,7 @@ func labelKeyResource() schema.Resource {
 					"color": {Type: schema.TypeString, Optional: true, Computed: true, Default: "neutral", Description: "Colour token.",
 						Validators: &schema.Validators{OneOf: []string{"neutral", "primary", "time", "location", "urgent", "mcp"}}},
 				}},
-			"position":   {Type: schema.TypeInt64, Optional: true, Computed: true, KeepPrior: &schema.KeepPrior{}, Description: "Order among label keys; last when unset.", Validators: &schema.Validators{Min: i64(0)}},
+			"position":   {Type: schema.TypeInt64, Optional: true, Computed: true, KeepPrior: &schema.KeepPrior{}, Description: "Order among label keys. Unset: a new key goes last and an existing one keeps its place.", Validators: &schema.Validators{Min: i64(0)}},
 			"revision":   {Type: schema.TypeInt64, Computed: true, Description: "Revision Orbit increments on every change. It is sent as If-Match on update and delete."},
 			"created_at": {Type: schema.TypeString, Computed: true, Stable: true, Description: "Creation time (RFC 3339)."},
 		},

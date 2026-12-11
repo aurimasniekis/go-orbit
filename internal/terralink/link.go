@@ -34,8 +34,8 @@ import (
 const ID = "orbit"
 
 // Version is the contract version. Any change to the definitions, including
-// their documentation, is a new contract digest and needs a new version.
-const Version = "0.3.0"
+// their documentation, changes the contract digest, so it needs a new version.
+const Version = "0.4.0"
 
 // Handlers bundles the services the Link calls.
 type Handlers struct {

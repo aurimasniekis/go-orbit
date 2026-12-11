@@ -196,7 +196,7 @@ func TestTerralinkWebhookSecrets(t *testing.T) {
 	tok := e.CreateToken("terraform", false, terralinkGrants...)
 	l := newLink(t, e, tok)
 	planned := map[string]any{"handle": "secret-bot", "display_name": nil, "color": "mcp", "icon": "", "url": "https://93.184.216.34/hook", "enabled": true,
-		"when": "", "headers": nil, "headers_version": 1, "secret_version": nil}
+		"when": "", "headers": nil, "headers_version": 1, "secret_version": 0}
 	unknown := []string{"/id", "/display_name", "/secret", "/header_names", "/disabled_reason", "/revision", "/created_at"}
 	config := map[string]any{"handle": "secret-bot", "url": "https://93.184.216.34/hook", "headers": map[string]any{"X-Api-Key": "header-value-1"}, "headers_version": 1}
 	status, out := l.call("webhook", "create", map[string]any{"config": config, "planned": planned, "unknown_paths": unknown})
@@ -248,21 +248,21 @@ func TestTerralinkWebhookSecrets(t *testing.T) {
 		return state(t, status, out)
 	}
 	// An update that changes neither version keeps the secret and the headers.
-	s1 := update(s, 1, nil, nil)
+	s1 := update(s, 1, 0, nil)
 	if s1["secret"] != secret {
 		t.Errorf("update without a version change lost the secret held in state")
 	}
 	if names, _ := s1["header_names"].([]any); len(names) != 1 {
 		t.Errorf("headers were dropped without a headers_version change: %v", s1["header_names"])
 	}
-	// Setting secret_version for the first time only records it.
+	// The first explicit secret_version (default 0 -> 1) rotates the secret.
 	s2 := update(s1, 1, 1, nil)
-	if s2["secret"] != secret {
-		t.Errorf("secret_version null -> 1 rotated the secret")
+	if rot, _ := s2["secret"].(string); !strings.HasPrefix(rot, "whsec_") || rot == secret {
+		t.Errorf("secret_version 0 -> 1 did not rotate the secret")
 	}
 	// Changing it from one value to another rotates the secret.
 	s3 := update(s2, 1, 2, nil)
-	if rot, _ := s3["secret"].(string); !strings.HasPrefix(rot, "whsec_") || rot == secret {
+	if rot, _ := s3["secret"].(string); !strings.HasPrefix(rot, "whsec_") || rot == s2["secret"] {
 		t.Errorf("secret_version 1 -> 2 did not rotate the secret")
 	}
 	// Bumping headers_version resends the headers (replacing all of them);
@@ -274,7 +274,7 @@ func TestTerralinkWebhookSecrets(t *testing.T) {
 	if s4["headers"] != nil || s4["secret"] != s3["secret"] {
 		t.Errorf("a headers resend changed write-only or secret state: %v", s4)
 	}
-	// Setting headers_version for the first time only records it: no resend.
+	// After an import both versions are null: setting them only records them, no resend.
 	s5 := update(s4, 2, 2, nil)
 	imp := maps.Clone(s5)
 	imp["headers_version"], imp["secret_version"] = nil, nil
@@ -336,5 +336,72 @@ func TestTerralinkPersonAdopt(t *testing.T) {
 	status, _ = l.call("person", "import", map[string]any{"import_id": "me"})
 	if status != 200 {
 		t.Errorf("import me: status %d", status)
+	}
+}
+
+// TestTerralinkMoves: a view or folder moved to another folder or parent,
+// with position unset, goes last there. keep_prior plans position as unknown
+// on a move (unless_changed folder_id / parent_id), so the planned state the
+// server checks the result against does not pin the old position.
+func TestTerralinkMoves(t *testing.T) {
+	e := startTerralink(t)
+	l := newLink(t, e, e.CreateToken("terraform", false, terralinkGrants...))
+	mk := func(resource string, planned map[string]any, unknown ...string) map[string]any {
+		t.Helper()
+		status, out := l.call(resource, "create", map[string]any{"config": planned, "planned": planned, "unknown_paths": unknown})
+		return state(t, status, out)
+	}
+	move := func(resource string, prior, planned map[string]any, unknown ...string) map[string]any {
+		t.Helper()
+		unknown = append(unknown, "/revision")
+		status, out := l.call(resource, "update", map[string]any{"config": planned, "planned": planned, "prior": prior, "unknown_paths": unknown})
+		return state(t, status, out)
+	}
+	pos := func(s map[string]any) int { n, _ := s["position"].(float64); return int(n) }
+
+	// Folders: two parents, two children under the first, one under the second.
+	fplan := func(name string, parent any) map[string]any {
+		return map[string]any{"name": name, "icon": "", "description": "", "parent_id": parent, "shared_with": nil, "position": nil}
+	}
+	fcreate := []string{"/id", "/position", "/revision", "/created_at"}
+	pa := mk("view_folder", fplan("Move A", nil), fcreate...)
+	pb := mk("view_folder", fplan("Move B", nil), fcreate...)
+	c1 := mk("view_folder", fplan("Child 1", pa["id"]), fcreate...)
+	c2 := mk("view_folder", fplan("Child 2", pa["id"]), fcreate...)
+	d1 := mk("view_folder", fplan("Other child", pb["id"]), fcreate...)
+	// Move c1 under B with position unset: it goes last there.
+	p := fplan("Child 1", pb["id"])
+	p["position"] = nil
+	got := move("view_folder", c1, p, "/position")
+	if got["parent_id"] != pb["id"] || pos(got) != pos(d1)+1 {
+		t.Errorf("moved folder = parent %v position %d, want parent %v position %d", got["parent_id"], pos(got), pb["id"], pos(d1)+1)
+	}
+	// Rename without a move keeps the place (position planned as the prior).
+	p = fplan("Child 2 renamed", pa["id"])
+	p["position"] = c2["position"]
+	if got = move("view_folder", c2, p); pos(got) != pos(c2) {
+		t.Errorf("renamed folder moved from %d to %d", pos(c2), pos(got))
+	}
+
+	// Views: two in folder A, one in folder B, move the first to B.
+	vplan := func(name string, folder any) map[string]any {
+		return map[string]any{"slug": nil, "name": name, "icon": "", "description": "", "filter": "", "layout": "list", "group_by": "", "sort": "",
+			"visible_fields": nil, "shared_with": nil, "folder_id": folder, "position": nil}
+	}
+	vcreate := []string{"/id", "/slug", "/position", "/revision", "/created_at"}
+	v1 := mk("view", vplan("Move view 1", pa["id"]), vcreate...)
+	mk("view", vplan("Move view 2", pa["id"]), vcreate...)
+	w1 := mk("view", vplan("Other view", pb["id"]), vcreate...)
+	p = vplan("Move view 1", pb["id"])
+	p["slug"] = v1["slug"]
+	got = move("view", v1, p, "/position")
+	if got["folder_id"] != pb["id"] || pos(got) != pos(w1)+1 {
+		t.Errorf("moved view = folder %v position %d, want folder %v position %d", got["folder_id"], pos(got), pb["id"], pos(w1)+1)
+	}
+	// Moving back to the top level works the same way.
+	p = vplan("Move view 1", nil)
+	p["slug"] = v1["slug"]
+	if got = move("view", got, p, "/position"); got["folder_id"] != nil {
+		t.Errorf("view moved to the top level is in folder %v", got["folder_id"])
 	}
 }

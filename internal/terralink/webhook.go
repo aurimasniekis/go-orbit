@@ -23,7 +23,8 @@ func webhookResource() schema.Resource {
 				"Needs an API token with `automations.manage`.\n\n" +
 				"**Secrets.** The signing secret is returned by Orbit only once, when the persona is created or its secret rotated. It is a computed, sensitive attribute: " +
 				"Terraform redacts it in output but stores it in state, so keep state encrypted. It cannot be read again; an imported persona has no `secret`, and rotating it is the only way to get one. " +
-				"**After an import**, the first apply that sets `secret_version` or `headers_version` only records the number: it neither rotates the secret nor sends `headers`. " +
+				"Both versions start at 0 (the default), so setting one to 1 later is a change: it rotates the secret or sends `headers`. " +
+				"**After an import** the versions are unset in state, and the first apply only records them (0 or what you set): it neither rotates the secret nor sends `headers`. " +
 				"Bump the number once more to do that. " +
 				"Static header values (for example an API key) are `headers`, a write-only attribute: sent to Orbit, never stored in plan or state, and never returned. " +
 				"Because Terraform cannot see a write-only value change, bump `headers_version` to send `headers` again. Bump `secret_version` to rotate the signing secret " +
@@ -48,7 +49,7 @@ output "signing_secret" {
 		Attributes: map[string]*schema.Attribute{
 			"id":           {Type: schema.TypeString, Computed: true, Stable: true, Description: "Person id (per_...)."},
 			"handle":       {Type: schema.TypeString, Required: true, Description: "Mention handle, without @. Shared with human people.", Validators: &schema.Validators{Pattern: handlePattern}},
-			"display_name": {Type: schema.TypeString, Optional: true, Computed: true, KeepPrior: &schema.KeepPrior{}, Description: "Display name; the handle when unset.", Validators: &schema.Validators{MaxLength: i64(120)}},
+			"display_name": {Type: schema.TypeString, Optional: true, Computed: true, KeepPrior: &schema.KeepPrior{}, Description: "Display name. Unset: the handle on create, unchanged on update.", Validators: &schema.Validators{MaxLength: i64(120)}},
 			"color":        {Type: schema.TypeString, Optional: true, Computed: true, Default: "mcp", Description: "Avatar colour token.", Validators: &schema.Validators{OneOf: colorTokens}},
 			"icon":         {Type: schema.TypeString, Optional: true, Computed: true, Default: "", Description: "Avatar lucide icon name, for example bot.", Validators: &schema.Validators{Pattern: `^[a-z0-9-]{0,64}$`}},
 			"url": {Type: schema.TypeString, Required: true, Description: "Public http(s) URL that receives the POST. Private, loopback and cloud metadata addresses are refused. Put credentials in headers, not in the URL.",
@@ -57,8 +58,8 @@ output "signing_secret" {
 			"when":    {Type: schema.TypeString, Optional: true, Computed: true, Default: "", Description: "Filter expression (the find_items language), validated by Orbit; the persona fires only for matching items.", Validators: &schema.Validators{MaxLength: i64(2000)}},
 			"headers": {Type: schema.TypeMap, Element: &schema.TypeSpec{Type: schema.TypeString}, Optional: true, Sensitive: true, WriteOnly: true,
 				Description: "Static headers sent with every delivery. Write-only: the values are never stored or returned. Replaces all headers when sent; send it again by changing headers_version."},
-			"headers_version": {Type: schema.TypeInt64, Optional: true, Description: "Change this number from one value to another to send headers again (Terraform cannot see a write-only value change). Setting it for the first time (for example after an import) only records it.", Validators: &schema.Validators{Min: i64(0)}},
-			"secret_version":  {Type: schema.TypeInt64, Optional: true, Description: "Change this number from one value to another to rotate the signing secret. The previous secret keeps signing for 24 hours. Setting it for the first time (for example after an import) only records it.", Validators: &schema.Validators{Min: i64(0)}},
+			"headers_version": {Type: schema.TypeInt64, Optional: true, Computed: true, Default: int64(0), Description: "Change this number to send headers again (Terraform cannot see a write-only value change). It starts at 0, so setting 1 the first time sends them. After an import it is unset in state, and the first apply only records it.", Validators: &schema.Validators{Min: i64(0)}},
+			"secret_version":  {Type: schema.TypeInt64, Optional: true, Computed: true, Default: int64(0), Description: "Change this number to rotate the signing secret. The previous secret keeps signing for 24 hours. It starts at 0, so setting 1 the first time rotates. After an import it is unset in state, and the first apply only records it.", Validators: &schema.Validators{Min: i64(0)}},
 			"secret":          {Type: schema.TypeString, Computed: true, Sensitive: true, KeepPrior: &schema.KeepPrior{UnlessChanged: []string{"secret_version"}}, Description: "Signing secret (whsec_...). Returned by Orbit once, on create and on rotation; not available after an import."},
 			"header_names":    {Type: schema.TypeList, Element: &schema.TypeSpec{Type: schema.TypeString}, Computed: true, KeepPrior: &schema.KeepPrior{UnlessChanged: []string{"headers_version"}}, Description: "Names of the static headers Orbit holds (their values are secret)."},
 			"disabled_reason": {Type: schema.TypeString, Computed: true, KeepPrior: &schema.KeepPrior{UnlessChanged: []string{"enabled"}}, Description: "Why Orbit disabled the persona, if it did."},

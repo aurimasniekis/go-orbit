@@ -46,7 +46,7 @@ func viewResource() schema.Resource {
 			"shared_with": {Type: schema.TypeSet, Optional: true, Element: &schema.TypeSpec{Type: schema.TypeString}, Description: "User ids who may also see the view.",
 				Validators: &schema.Validators{MinItems: i64(1), MaxItems: i64(50)}},
 			"folder_id":  {Type: schema.TypeString, Optional: true, Description: "View folder id (vfd_...); unset for the top level."},
-			"position":   {Type: schema.TypeInt64, Optional: true, Computed: true, KeepPrior: &schema.KeepPrior{}, Description: "Order among views; last when unset.", Validators: &schema.Validators{Min: i64(0)}},
+			"position":   {Type: schema.TypeInt64, Optional: true, Computed: true, KeepPrior: &schema.KeepPrior{UnlessChanged: []string{"folder_id"}}, Description: "Order among views. Unset: a new view goes last, an existing one keeps its place, and a view moved to another folder goes last.", Validators: &schema.Validators{Min: i64(0)}},
 			"revision":   {Type: schema.TypeInt64, Computed: true, Description: "Revision Orbit increments on every change. It is sent as If-Match on update and delete."},
 			"created_at": {Type: schema.TypeString, Computed: true, Stable: true, Description: "Creation time (RFC 3339)."},
 		},
@@ -158,19 +158,16 @@ func (h *viewsHandler) Update(ctx context.Context, req *link.UpdateRequest) (*li
 	var prior struct {
 		ID       string `json:"id"`
 		Slug     string `json:"slug"`
-		Position int64  `json:"position"`
 		Revision int64  `json:"revision"`
 	}
 	if err := req.Prior.Decode(&prior); err != nil {
 		return nil, link.InvalidArgument("", "Malformed prior state", err.Error())
 	}
-	// slug and position are computed when unset: an unset one stays as it is
-	// (the plan shows them as unknown on every update).
+	// An unset slug stays as it is. An unset position is only unknown when the
+	// view moves to another folder: it is then omitted, and Orbit puts the
+	// view last there. Sending the old position would not match the plan.
 	if p.Slug == nil {
 		p.Slug = &prior.Slug
-	}
-	if p.Position == nil {
-		p.Position = &prior.Position
 	}
 	v, err := h.svc.Update(ctx, prior.ID, prior.Revision, p.input(true))
 	if err != nil {
