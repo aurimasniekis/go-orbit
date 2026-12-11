@@ -4,6 +4,12 @@ All notable changes to Orbit are recorded here. The format follows [Keep a Chang
 and versions follow [Semantic Versioning](https://semver.org/). Release notes for tagged versions are also
 generated from Conventional Commits by the release workflow.
 
+## 0.2.2 - 2026-12-11
+
+### Security
+
+- Built with Go 1.27.5, which fixes several standard library vulnerabilities.
+
 ## 0.2.1 - 2026-12-10
 
 ### Fixes
