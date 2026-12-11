@@ -22,6 +22,8 @@ import (
 	"github.com/aurimasniekis/go-orbit/internal/api"
 	"github.com/aurimasniekis/go-orbit/internal/auth"
 	"github.com/aurimasniekis/go-orbit/internal/labels"
+	"github.com/aurimasniekis/go-orbit/internal/people"
+	"github.com/aurimasniekis/go-orbit/internal/rules"
 	"github.com/aurimasniekis/go-orbit/internal/views"
 )
 
@@ -31,12 +33,14 @@ const ID = "orbit"
 
 // Version is the contract version. Any change to the definitions, including
 // their documentation, is a new contract digest and needs a new version.
-const Version = "0.1.0"
+const Version = "0.2.0"
 
 // Handlers bundles the services the Link calls.
 type Handlers struct {
 	Labels *labels.Service
 	Views  *views.Service
+	People *people.Service
+	Rules  *rules.Service
 }
 
 // New builds the frozen Link.
@@ -45,15 +49,29 @@ func New(h Handlers) (*link.Frozen, error) {
 		ID:      ID,
 		Name:    "Orbit Link",
 		Version: Version,
-		Summary: "Manages Orbit label keys (custom fields) and saved views.",
-		AuthNotesMD: "Create an Orbit API token with the `items.read` and `items.write` permissions and send it as " +
-			"`Authorization: Bearer <token>` in the provider block `headers`. The endpoint is the Orbit API prefix, " +
+		Summary: "Manages Orbit label keys (custom fields), saved views and view folders, people, webhook personas and Pulse rules.",
+		AuthNotesMD: "Create an Orbit API token and send it as " +
+			"`Authorization: Bearer <token>` in the provider block `headers`. The token needs `items.read` and `items.write` for label keys, views and view folders, and " +
+			"`automations.manage` for people, webhooks and Pulse rules. " +
+			"The endpoint is the Orbit API prefix, " +
 			"for example `https://orbit.example.com/api/v1`.",
 	})
 	if err := l.Resource("label_key", labelKeyResource(), &labelKeys{svc: h.Labels}); err != nil {
 		return nil, err
 	}
 	if err := l.Resource("view", viewResource(), &viewsHandler{svc: h.Views}); err != nil {
+		return nil, err
+	}
+	if err := l.Resource("view_folder", viewFolderResource(), &viewFolders{svc: h.Views}); err != nil {
+		return nil, err
+	}
+	if err := l.Resource("person", personResource(), &persons{svc: h.People}); err != nil {
+		return nil, err
+	}
+	if err := l.Resource("webhook", webhookResource(), &webhooks{svc: h.People}); err != nil {
+		return nil, err
+	}
+	if err := l.Resource("pulse_rule", pulseRuleResource(), &pulseRules{svc: h.Rules}); err != nil {
 		return nil, err
 	}
 	return l.Freeze()

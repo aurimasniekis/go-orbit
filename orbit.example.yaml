@@ -220,7 +220,7 @@ links:
   per_minute: 20
 
 terralink:
-  # Experimental. Serve label keys and views as a TerraLink Link under /api/v1/terralink/ so the shared terralink Terraform provider can manage them. It needs an API token with the items.read and items.write permissions.
+  # Experimental. Serve label keys, views, view folders, people, webhook personas and Pulse rules as a TerraLink Link under /api/v1/terralink/ so the shared terralink Terraform provider can manage them. It needs an API token with the items.read and items.write permissions, plus automations.manage for people, webhooks and rules.
   enabled: false
 
 trash:

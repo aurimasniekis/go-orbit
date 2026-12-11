@@ -50,7 +50,7 @@ type Trash struct {
 
 // Terralink configures the experimental TerraLink Link.
 type Terralink struct {
-	Enabled bool `yaml:"enabled" desc:"Experimental. Serve label keys and views as a TerraLink Link under /api/v1/terralink/ so the shared terralink Terraform provider can manage them. It needs an API token with the items.read and items.write permissions."`
+	Enabled bool `yaml:"enabled" desc:"Experimental. Serve label keys, views, view folders, people, webhook personas and Pulse rules as a TerraLink Link under /api/v1/terralink/ so the shared terralink Terraform provider can manage them. It needs an API token with the items.read and items.write permissions, plus automations.manage for people, webhooks and rules."`
 }
 
 // Links configures link previews (POST /links/preview).

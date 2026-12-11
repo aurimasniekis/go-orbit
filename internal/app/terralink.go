@@ -14,13 +14,13 @@ func wireTerralink(a *App, s *Services) error {
 	if a == nil {
 		return nil
 	}
-	if s.Labels == nil || s.Views == nil {
+	if s.Labels == nil || s.Views == nil || s.People == nil || s.Pulse == nil {
 		return errItemsNotWired("terralink")
 	}
 	if !a.Cfg.Terralink.Enabled {
 		return nil
 	}
-	f, err := terralink.New(terralink.Handlers{Labels: s.Labels, Views: s.Views})
+	f, err := terralink.New(terralink.Handlers{Labels: s.Labels, Views: s.Views, People: s.People, Rules: s.Pulse.Rules})
 	if err != nil {
 		return err
 	}

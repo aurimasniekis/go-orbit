@@ -83,7 +83,7 @@ var features = []feature{
 	{name: "calendar", needs: []string{"core", "notify"}, wire: wireCalendar},
 	{name: "pulse", needs: []string{"core"}, wire: wirePulse},
 	{name: "links", needs: []string{"core"}, wire: wireLinks},
-	{name: "terralink", needs: []string{"core"}, wire: wireTerralink},
+	{name: "terralink", needs: []string{"core", "people", "pulse"}, wire: wireTerralink},
 }
 
 // checkFeatureOrder reports a slice listed before one it needs, an unknown
