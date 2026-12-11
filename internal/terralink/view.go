@@ -32,7 +32,7 @@ func viewResource() schema.Resource {
 		Lifecycle: schema.Lifecycle{Update: true, Import: true},
 		Attributes: map[string]*schema.Attribute{
 			"id":          {Type: schema.TypeString, Computed: true, Stable: true, Description: "View id (viw_...)."},
-			"slug":        {Type: schema.TypeString, Optional: true, Computed: true, Description: "URL name; derived from the name when unset.", Validators: &schema.Validators{MaxLength: i64(64)}},
+			"slug":        {Type: schema.TypeString, Optional: true, Computed: true, KeepPrior: &schema.KeepPrior{UnlessChanged: []string{"name"}}, Description: "URL name; derived from the name when unset.", Validators: &schema.Validators{MaxLength: i64(64)}},
 			"name":        {Type: schema.TypeString, Required: true, Description: "Display name.", Validators: &schema.Validators{MinLength: i64(1), MaxLength: i64(80)}},
 			"icon":        str("Lucide icon name.", 64),
 			"description": str("Description.", 500),
@@ -46,7 +46,7 @@ func viewResource() schema.Resource {
 			"shared_with": {Type: schema.TypeSet, Optional: true, Element: &schema.TypeSpec{Type: schema.TypeString}, Description: "User ids who may also see the view.",
 				Validators: &schema.Validators{MinItems: i64(1), MaxItems: i64(50)}},
 			"folder_id":  {Type: schema.TypeString, Optional: true, Description: "View folder id (vfd_...); unset for the top level."},
-			"position":   {Type: schema.TypeInt64, Optional: true, Computed: true, Description: "Order among views; last when unset.", Validators: &schema.Validators{Min: i64(0)}},
+			"position":   {Type: schema.TypeInt64, Optional: true, Computed: true, KeepPrior: &schema.KeepPrior{}, Description: "Order among views; last when unset.", Validators: &schema.Validators{Min: i64(0)}},
 			"revision":   {Type: schema.TypeInt64, Computed: true, Description: "Revision Orbit increments on every change. It is sent as If-Match on update and delete."},
 			"created_at": {Type: schema.TypeString, Computed: true, Stable: true, Description: "Creation time (RFC 3339)."},
 		},

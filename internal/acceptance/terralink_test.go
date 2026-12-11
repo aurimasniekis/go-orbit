@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"maps"
 	"net/http"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -34,6 +35,10 @@ func terralinkConfig(t *testing.T, e *apptest.Env, token string) conformance.Con
 	if err != nil {
 		t.Fatal(err)
 	}
+	var userID string
+	if err := e.App.DB.R.QueryRow(`SELECT user_id FROM people WHERE kind = 'human' ORDER BY created_at LIMIT 1`).Scan(&userID); err != nil {
+		t.Fatal(err)
+	}
 	return conformance.Config{
 		Endpoint: e.Server.URL + "/api/v1",
 		Headers:  map[string]string{"Authorization": "Bearer " + token},
@@ -53,9 +58,13 @@ func terralinkConfig(t *testing.T, e *apptest.Env, token string) conformance.Con
 			},
 			"webhook": {
 				Create: map[string]any{"handle": "conf-bot", "url": "https://93.184.216.34/hook", "when": `"deploy" in tags`,
-					"headers_version": 1},
+					"headers": map[string]any{"X-Api-Key": "conformance-header"}, "headers_version": 1},
 				Update: map[string]any{"handle": "conf-bot", "url": "https://93.184.216.34/hook2", "enabled": false, "color": "urgent",
-					"headers_version": 2, "secret_version": 1},
+					"headers": map[string]any{"X-Api-Key": "conformance-header-2"}, "headers_version": 2, "secret_version": 1},
+			},
+			"person": {
+				Create: map[string]any{"user_id": userID, "display_name": "Conformance person"},
+				Update: map[string]any{"user_id": userID, "display_name": "Conformance person renamed", "color": "primary"},
 			},
 			"pulse_rule": {
 				Create: map[string]any{"name": "Conformance rule", "subject": "evt.conformance.thing.created", "action": "create_item",
@@ -213,19 +222,73 @@ func TestTerralinkWebhookSecrets(t *testing.T) {
 	if got := state(t, status, out); got["secret"] != secret {
 		t.Errorf("read changed the secret held in state")
 	}
-	// Bumping secret_version rotates the secret; headers are not resent
-	// while headers_version is unchanged.
-	up := maps.Clone(planned)
-	up["secret_version"] = 1
-	up["display_name"], up["revision"], up["secret"], up["header_names"] = s["display_name"], s["revision"], nil, nil
-	status, out = l.call("webhook", "update", map[string]any{"config": map[string]any{"handle": "secret-bot", "url": "https://93.184.216.34/hook", "headers_version": 1, "secret_version": 1},
-		"planned": up, "prior": s, "unknown_paths": []string{"/revision", "/secret", "/header_names", "/disabled_reason"}})
-	s2 := state(t, status, out)
-	if rot, _ := s2["secret"].(string); !strings.HasPrefix(rot, "whsec_") || rot == secret {
-		t.Errorf("secret_version did not rotate the secret")
+	// update runs an update of s with the given versions and headers (nil: not
+	// configured). The secret and header_names are planned unknown only when
+	// their version changes, as keep_prior plans them.
+	update := func(prior map[string]any, hv, sv any, headers map[string]any) map[string]any {
+		t.Helper()
+		up := maps.Clone(planned)
+		up["headers_version"], up["secret_version"] = hv, sv
+		up["display_name"], up["revision"] = prior["display_name"], prior["revision"]
+		up["secret"], up["header_names"], up["disabled_reason"] = prior["secret"], prior["header_names"], prior["disabled_reason"]
+		unknown := []string{"/revision"}
+		if !reflect.DeepEqual(hv, prior["headers_version"]) {
+			up["header_names"] = nil
+			unknown = append(unknown, "/header_names")
+		}
+		if !reflect.DeepEqual(sv, prior["secret_version"]) {
+			up["secret"] = nil
+			unknown = append(unknown, "/secret")
+		}
+		cfg := map[string]any{"handle": "secret-bot", "url": "https://93.184.216.34/hook", "headers_version": hv, "secret_version": sv}
+		if headers != nil {
+			cfg["headers"] = headers
+		}
+		status, out := l.call("webhook", "update", map[string]any{"config": cfg, "planned": up, "prior": prior, "unknown_paths": unknown})
+		return state(t, status, out)
 	}
-	if names, _ := s2["header_names"].([]any); len(names) != 1 {
-		t.Errorf("headers were dropped without a headers_version change: %v", s2["header_names"])
+	// An update that changes neither version keeps the secret and the headers.
+	s1 := update(s, 1, nil, nil)
+	if s1["secret"] != secret {
+		t.Errorf("update without a version change lost the secret held in state")
+	}
+	if names, _ := s1["header_names"].([]any); len(names) != 1 {
+		t.Errorf("headers were dropped without a headers_version change: %v", s1["header_names"])
+	}
+	// Setting secret_version for the first time only records it.
+	s2 := update(s1, 1, 1, nil)
+	if s2["secret"] != secret {
+		t.Errorf("secret_version null -> 1 rotated the secret")
+	}
+	// Changing it from one value to another rotates the secret.
+	s3 := update(s2, 1, 2, nil)
+	if rot, _ := s3["secret"].(string); !strings.HasPrefix(rot, "whsec_") || rot == secret {
+		t.Errorf("secret_version 1 -> 2 did not rotate the secret")
+	}
+	// Bumping headers_version resends the headers (replacing all of them);
+	// the new value reaches neither the API nor the audit log.
+	s4 := update(s3, 2, 2, map[string]any{"X-Other": "header-value-2"})
+	if names, _ := s4["header_names"].([]any); len(names) != 1 || names[0] != "X-Other" {
+		t.Errorf("header_names after a resend = %v, want [X-Other]", s4["header_names"])
+	}
+	if s4["headers"] != nil || s4["secret"] != s3["secret"] {
+		t.Errorf("a headers resend changed write-only or secret state: %v", s4)
+	}
+	// Setting headers_version for the first time only records it: no resend.
+	s5 := update(s4, 2, 2, nil)
+	imp := maps.Clone(s5)
+	imp["headers_version"], imp["secret_version"] = nil, nil
+	s6 := update(imp, 3, 3, map[string]any{"X-Third": "header-value-3"})
+	if names, _ := s6["header_names"].([]any); len(names) != 1 || names[0] != "X-Other" {
+		t.Errorf("headers_version null -> 3 resent the headers: %v", s6["header_names"])
+	}
+	if s6["secret"] != s5["secret"] {
+		t.Errorf("secret_version null -> 3 rotated the secret")
+	}
+	secret = s6["secret"].(string)
+	e.Admin.MustDo(http.MethodGet, "/people/secret-bot", nil, 200, &raw)
+	if strings.Contains(string(raw), secret) || strings.Contains(string(raw), "header-value-2") || strings.Contains(string(raw), "header-value-3") {
+		t.Error("the people API leaked a secret after an update")
 	}
 	// Import cannot recover the secret.
 	status, out = l.call("webhook", "import", map[string]any{"import_id": "secret-bot"})
@@ -234,7 +297,7 @@ func TestTerralinkWebhookSecrets(t *testing.T) {
 	}
 	// The secret never reaches the audit log.
 	var n int
-	_ = e.App.DB.R.QueryRow(`SELECT count(*) FROM audit_log WHERE details LIKE '%whsec_%' OR details LIKE '%header-value-1%'`).Scan(&n)
+	_ = e.App.DB.R.QueryRow(`SELECT count(*) FROM audit_log WHERE details LIKE '%whsec_%' OR details LIKE '%header-value-%'`).Scan(&n)
 	if n != 0 {
 		t.Errorf("a secret reached the audit log")
 	}

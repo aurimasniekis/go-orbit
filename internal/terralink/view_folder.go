@@ -40,7 +40,7 @@ resource "tl_orbit_view" "open" {
 			"parent_id":   {Type: schema.TypeString, Optional: true, Description: "Parent folder id (vfd_...); unset for the top level."},
 			"shared_with": {Type: schema.TypeSet, Optional: true, Element: &schema.TypeSpec{Type: schema.TypeString}, Description: "User ids the folder, and everything inside it, is shared with.",
 				Validators: &schema.Validators{MinItems: i64(1), MaxItems: i64(50)}},
-			"position":   {Type: schema.TypeInt64, Optional: true, Computed: true, Description: "Order among the parent's folders; last when unset.", Validators: &schema.Validators{Min: i64(0)}},
+			"position":   {Type: schema.TypeInt64, Optional: true, Computed: true, KeepPrior: &schema.KeepPrior{}, Description: "Order among the parent's folders; last when unset.", Validators: &schema.Validators{Min: i64(0)}},
 			"revision":   {Type: schema.TypeInt64, Computed: true, Description: "Revision Orbit increments on every change. It is sent as If-Match on update and delete."},
 			"created_at": {Type: schema.TypeString, Computed: true, Stable: true, Description: "Creation time (RFC 3339)."},
 		},

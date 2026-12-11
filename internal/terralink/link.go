@@ -1,6 +1,6 @@
-// Package terralink serves a small slice of Orbit (label keys and saved views)
-// as a TerraLink Link, so it can be managed with Terraform through the shared
-// "terralink" provider. It is an experiment: it sits beside the API and
+// Package terralink serves a slice of Orbit (label keys, saved views and view
+// folders, people, webhook personas and Pulse rules) as a TerraLink Link, so
+// it can be managed with Terraform through the shared "terralink" provider. It is an experiment: it sits beside the API and
 // terraform-provider-orbit and replaces neither.
 //
 // The Link adds no new write path. Handlers call the label and view services,
@@ -12,12 +12,14 @@ package terralink
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
 
 	"github.com/aurimasniekis/terraform-provider-terralink/sdk/gateway"
 	"github.com/aurimasniekis/terraform-provider-terralink/sdk/link"
+	"github.com/aurimasniekis/terraform-provider-terralink/sdk/value"
 
 	"github.com/aurimasniekis/go-orbit/internal/api"
 	"github.com/aurimasniekis/go-orbit/internal/auth"
@@ -33,7 +35,7 @@ const ID = "orbit"
 
 // Version is the contract version. Any change to the definitions, including
 // their documentation, is a new contract digest and needs a new version.
-const Version = "0.2.0"
+const Version = "0.3.0"
 
 // Handlers bundles the services the Link calls.
 type Handlers struct {
@@ -112,6 +114,21 @@ func deny(w http.ResponseWriter, status int, code, summary string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	_, _ = w.Write([]byte(`{"diagnostics":[{"severity":"error","code":"` + code + `","summary":"` + summary + `"}]}`))
+}
+
+// carryPrior returns a handler's state with the named attributes filled from
+// the prior state where the handler has none: values Orbit returns only once.
+func carryPrior(prior value.Object, s any, names ...string) (map[string]any, error) {
+	b, err := json.Marshal(s)
+	if err != nil {
+		return nil, err
+	}
+	m := map[string]any{}
+	if err := json.Unmarshal(b, &m); err != nil {
+		return nil, err
+	}
+	link.CarryPrior(prior, m, names...)
+	return m, nil
 }
 
 func need(ctx context.Context, p auth.Permission) error {

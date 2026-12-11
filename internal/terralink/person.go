@@ -18,7 +18,9 @@ func personResource() schema.Resource {
 			DescriptionMD: "Every Orbit user has exactly one human person, created with the user, that others mention as @handle. Terraform cannot create or delete it: " +
 				"this resource **adopts** the person of an existing user on create and **detaches** on destroy (the user and person stay). " +
 				"It manages how the person looks and is addressed: handle, display name, colour and icon. Webhook personas (bots) are a separate resource, `tl_orbit_webhook`. " +
-				"Needs an API token with `automations.manage`.",
+				"**Adopt and detach.** Destroying the resource only detaches it: the person keeps the values Terraform last set, and the previous ones are not restored. " +
+				"Nothing stops two configurations from adopting the same person, so adopt each person once. " +
+				"**Permissions.** Every call needs `automations.manage`, reads included. That is stricter than reading a person in the app (`items.read`), and a member token cannot manage its own person this way.",
 			Category: "People",
 			Examples: []schema.Example{{Title: "Adopt a user's person", HCL: `resource "tl_orbit_person" "alice" {
   user_id      = "usr_01example"
@@ -29,14 +31,14 @@ func personResource() schema.Resource {
 `}},
 		},
 		Identity:  schema.Identity{Attributes: []string{"id"}, ImportIDDescription: "the person id (per_...) or handle of a human person"},
-		Lifecycle: schema.Lifecycle{Update: true, Import: true},
+		Lifecycle: schema.Lifecycle{Update: true, Import: true, DetachOnDelete: true},
 		Attributes: map[string]*schema.Attribute{
 			"id":           {Type: schema.TypeString, Computed: true, Stable: true, Description: "Person id (per_...)."},
 			"user_id":      {Type: schema.TypeString, Required: true, ReplaceOnChange: true, Description: "The user whose person this is (usr_...). Changing it adopts another person."},
-			"handle":       {Type: schema.TypeString, Optional: true, Computed: true, Description: "Mention handle, without @; unchanged when unset.", Validators: &schema.Validators{Pattern: handlePattern}},
-			"display_name": {Type: schema.TypeString, Optional: true, Computed: true, Description: "Display name; unchanged when unset.", Validators: &schema.Validators{MaxLength: i64(120)}},
-			"color":        {Type: schema.TypeString, Optional: true, Computed: true, Description: "Avatar colour token; unchanged when unset.", Validators: &schema.Validators{OneOf: colorTokens}},
-			"icon":         {Type: schema.TypeString, Optional: true, Computed: true, Description: "Avatar lucide icon name; unchanged when unset.", Validators: &schema.Validators{Pattern: `^[a-z0-9-]{0,64}$`}},
+			"handle":       {Type: schema.TypeString, Optional: true, Computed: true, KeepPrior: &schema.KeepPrior{}, Description: "Mention handle, without @; unchanged when unset.", Validators: &schema.Validators{Pattern: handlePattern}},
+			"display_name": {Type: schema.TypeString, Optional: true, Computed: true, KeepPrior: &schema.KeepPrior{}, Description: "Display name; unchanged when unset.", Validators: &schema.Validators{MaxLength: i64(120)}},
+			"color":        {Type: schema.TypeString, Optional: true, Computed: true, KeepPrior: &schema.KeepPrior{}, Description: "Avatar colour token; unchanged when unset.", Validators: &schema.Validators{OneOf: colorTokens}},
+			"icon":         {Type: schema.TypeString, Optional: true, Computed: true, KeepPrior: &schema.KeepPrior{}, Description: "Avatar lucide icon name; unchanged when unset.", Validators: &schema.Validators{Pattern: `^[a-z0-9-]{0,64}$`}},
 			"revision":     {Type: schema.TypeInt64, Computed: true, Description: "Revision Orbit increments on every change. It is sent as If-Match on update."},
 			"created_at":   {Type: schema.TypeString, Computed: true, Stable: true, Description: "Creation time (RFC 3339)."},
 		},
