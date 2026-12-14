@@ -80,6 +80,20 @@ describe('IconStyleControls', () => {
     expect(screen.queryByTestId('icon-contrast-warning')).toBeNull()
   })
 
+  it('follows outside value changes: Custom is never checked together with a token', () => {
+    const onChange = () => {}
+    const { rerender } = render(<IconStyleControls value={{ color: '#12abef' }} onChange={onChange} />)
+    expect(screen.getByRole('radio', { name: 'Custom colour' })).toBeChecked()
+    rerender(<IconStyleControls value={{ color: 'urgent' }} onChange={onChange} />)
+    expect(screen.getByRole('radio', { name: 'Rose' })).toBeChecked()
+    expect(screen.getByRole('radio', { name: 'Custom colour' })).not.toBeChecked()
+    expect(screen.queryByLabelText('Custom colour (hex)')).toBeNull()
+    rerender(<IconStyleControls value={{ color: '#12abef' }} onChange={onChange} />)
+    rerender(<IconStyleControls value={{}} onChange={onChange} />)
+    expect(screen.getByRole('radio', { name: 'Default colour' })).toBeChecked()
+    expect(screen.getByRole('radio', { name: 'Custom colour' })).not.toBeChecked()
+  })
+
   it('does not warn for palette tokens', () => {
     document.documentElement.style.setProperty('--bg-surface', '#161920')
     setup({ color: 'neutral' })

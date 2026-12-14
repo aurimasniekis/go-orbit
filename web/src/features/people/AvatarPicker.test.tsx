@@ -52,4 +52,18 @@ describe('AvatarPicker', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Reset style' }))
     expect(onIconStyle).toHaveBeenLastCalledWith({})
   })
+
+  it('clears the style when Initials is chosen, as Remove icon does for label keys', async () => {
+    const onIconStyle = vi.fn()
+    const onIcon = vi.fn()
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    render(
+      <QueryClientProvider client={qc}>
+        <AvatarPicker name="Ada" color="primary" icon="bot" iconStyle={{ color: 'mcp', rotate: 90 }} onColor={vi.fn()} onIcon={onIcon} onIconStyle={onIconStyle} />
+      </QueryClientProvider>,
+    )
+    await userEvent.click(screen.getByRole('radio', { name: 'Initials' }))
+    expect(onIcon).toHaveBeenCalledWith('')
+    expect(onIconStyle).toHaveBeenLastCalledWith({})
+  })
 })

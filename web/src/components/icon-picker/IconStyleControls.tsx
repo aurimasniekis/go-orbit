@@ -28,7 +28,7 @@ const SWATCHES: { id: IconColorToken; label: string; swatch: string }[] = [
 ]
 
 const ring = 'focus-visible:outline-none focus-visible:ring-[3px] focus-visible:ring-accent/25'
-const swatchBtn = cn('relative flex size-8 items-center justify-center rounded-full disabled:opacity-50 pointer-coarse:size-9', ring)
+const swatchBtn = cn('relative flex size-8 items-center justify-center rounded-full disabled:opacity-50 pointer-coarse:size-11', ring)
 
 /**
  * IconStyleControls edits an icon's style: a colour (the Orbit palette or any
@@ -39,9 +39,8 @@ const swatchBtn = cn('relative flex size-8 items-center justify-center rounded-f
 export function IconStyleControls({ value, onChange, disabled, className }: { value: IconStyle | null | undefined; onChange: (s: IconStyle) => void; disabled?: boolean; className?: string }) {
   const s = normalizeIconStyle(value)
   const isCustom = HEX_COLOR_RE.test(s.color)
-  // Picking Custom shows the inputs before the colour is valid, so remember the choice.
-  const [customOpen, setCustomOpen] = React.useState(isCustom)
-  const showCustom = isCustom || customOpen
+  // Picking Custom always stores a valid colour, so the choice is derived from the value, never remembered.
+  const showCustom = isCustom
   const [hex, setHex] = React.useState(isCustom ? s.color : DEFAULT_CUSTOM_COLOR)
   React.useEffect(() => {
     if (HEX_COLOR_RE.test(s.color)) setHex(s.color)
@@ -64,17 +63,14 @@ export function IconStyleControls({ value, onChange, disabled, className }: { va
         <button
           type="button"
           role="radio"
-          aria-checked={!s.color && !customOpen}
+          aria-checked={!s.color}
           aria-label="Default colour"
           title="Default colour"
           disabled={disabled}
-          onClick={() => {
-            setCustomOpen(false)
-            set({ color: '' })
-          }}
+          onClick={() => set({ color: '' })}
           className={swatchBtn}
         >
-          <span className="flex size-5 items-center justify-center rounded-full border border-strong bg-canvas">{!s.color && !customOpen && <Check className="size-3 text-primary" strokeWidth={2.5} aria-hidden="true" />}</span>
+          <span className="flex size-5 items-center justify-center rounded-full border border-strong bg-canvas">{!s.color && <Check className="size-3 text-primary" strokeWidth={2.5} aria-hidden="true" />}</span>
         </button>
         {SWATCHES.map((c) => {
           const on = s.color === c.id
@@ -87,10 +83,7 @@ export function IconStyleControls({ value, onChange, disabled, className }: { va
               aria-label={c.label}
               title={c.label}
               disabled={disabled}
-              onClick={() => {
-                setCustomOpen(false)
-                set({ color: c.id })
-              }}
+              onClick={() => set({ color: c.id })}
               className={swatchBtn}
             >
               <span className={cn('flex size-5 items-center justify-center rounded-full', c.swatch)}>{on && <Check className="size-3 text-canvas" strokeWidth={2.5} aria-hidden="true" />}</span>
@@ -105,7 +98,6 @@ export function IconStyleControls({ value, onChange, disabled, className }: { va
           title="Custom colour"
           disabled={disabled}
           onClick={() => {
-            setCustomOpen(true)
             if (!isCustom) set({ color: hexValid ? hex.toLowerCase() : DEFAULT_CUSTOM_COLOR })
           }}
           className={swatchBtn}
@@ -151,6 +143,7 @@ export function IconStyleControls({ value, onChange, disabled, className }: { va
         <Segmented
           label="Rotate icon"
           size="md"
+          className="[&_button]:pointer-coarse:h-11 [&_button]:pointer-coarse:min-w-11"
           disabled={disabled}
           value={String(s.rotate)}
           onValueChange={(v) => set({ rotate: Number(v) as IconRotation })}
@@ -169,7 +162,7 @@ export function IconStyleControls({ value, onChange, disabled, className }: { va
               title={label}
               disabled={disabled}
               onClick={() => set({ [key]: !s[key] })}
-              className={cn('flex size-7 items-center justify-center rounded-md border border-default text-secondary transition-colors hover:border-strong hover:text-primary disabled:opacity-50 aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent-fg pointer-coarse:size-9', ring)}
+              className={cn('flex size-7 items-center justify-center rounded-md border border-default text-secondary transition-colors hover:border-strong hover:text-primary disabled:opacity-50 aria-pressed:border-accent aria-pressed:bg-accent-soft aria-pressed:text-accent-fg pointer-coarse:size-11', ring)}
             >
               <Icon className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
             </button>
@@ -178,11 +171,8 @@ export function IconStyleControls({ value, onChange, disabled, className }: { va
         <button
           type="button"
           disabled={disabled || isDefaultIconStyle(s)}
-          onClick={() => {
-            setCustomOpen(false)
-            onChange({})
-          }}
-          className={cn('flex h-7 items-center gap-1 rounded-md px-2 text-[12px] text-secondary hover:bg-surface-hover hover:text-primary disabled:pointer-events-none disabled:opacity-45 pointer-coarse:h-9', ring)}
+          onClick={() => onChange({})}
+          className={cn('flex h-7 items-center gap-1 rounded-md px-2 text-[12px] text-secondary hover:bg-surface-hover hover:text-primary disabled:pointer-events-none disabled:opacity-45 pointer-coarse:h-11 pointer-coarse:px-3', ring)}
         >
           <RotateCcw className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
           Reset style

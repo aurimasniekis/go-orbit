@@ -52,6 +52,8 @@ export function AvatarPicker({
     pushRecent(n)
     setRecent(readRecent())
     onIcon(n)
+    // Initials have no icon to style; clear the style as "Remove icon" does for label keys.
+    if (!n) onIconStyle?.({})
   }
   // Empty search: Recent first, then the built-in avatar icons (and the current
   // icon when it is neither). Typing searches every set, built-in matches first.
