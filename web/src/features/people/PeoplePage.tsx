@@ -174,7 +174,7 @@ function PersonRow({ person, mentions, isMe, canManage, onOpen }: { person: Pers
         onClick={onOpen}
         className="flex min-h-[60px] min-w-0 flex-1 items-center gap-3 rounded-md py-3 pl-4 text-left focus-visible:ring-[3px] focus-visible:ring-accent/25 focus-visible:outline-none pointer-coarse:min-h-16"
       >
-        <PersonAvatar name={person.display_name} color={person.color} icon={person.icon} />
+        <PersonAvatar name={person.display_name} color={person.color} icon={person.icon} iconStyle={person.icon_style} />
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-center gap-2">
             <span className="truncate text-item text-primary">{person.display_name}</span>

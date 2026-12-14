@@ -271,3 +271,8 @@ Icons outside the built-in set are loaded by your browser from the public Iconif
 the Orbit server, so those icons need that connection and the host learns which icons you view. If it cannot be
 reached, the picker still offers your recent icons and the built-in icons and shows a short message, and Iconify icons already in
 use show a dashed circle until you reload the page. The icon licence is the set's own; check it for public use.
+
+An icon can also have a style: a colour (one of the palette colours, or any `#rrggbb`), a rotation by quarter turns and
+a horizontal or vertical flip. Orbit draws the style everywhere the icon appears; palette colours follow the theme.
+The picker does not offer styles yet; set them through the API or an assistant (`icon_style` in
+[core-api.md](../contracts/core-api.md#icon-style)).

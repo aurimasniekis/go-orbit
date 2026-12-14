@@ -1,6 +1,6 @@
 import { CalendarClock, CalendarRange, Link2 } from 'lucide-react'
 import { Chip } from '@/components/ui/chip'
-import { resolveIcon } from '@/lib/icons'
+import { resolveStyledIcon } from '@/lib/styled-icon'
 import type { LabelKey } from './api'
 import { labelDisplay, type TokenChip } from './chips'
 import { formatWhen, type DatePhrase, type DateRole } from './dates'
@@ -72,7 +72,7 @@ export function TokenChips({ chips, date, dateRole, now, labelKeys, onRemove, on
 function LabelChip({ chip, labelKeys, onRemove }: { chip: Extract<TokenChip, { kind: 'label' }>; labelKeys: LabelKey[] | undefined; onRemove: () => void }) {
   const d = labelDisplay(chip.key, chip.value, labelKeys)
   const key = labelKeys?.find((k) => k.key === chip.key)
-  const icon = key?.icon ? resolveIcon(key.icon) : undefined
+  const icon = key?.icon ? resolveStyledIcon(key.icon, key.icon_style) : undefined
   return (
     <Chip tone={d.tone} dot={!icon && d.known} icon={icon} onRemove={onRemove} removeLabel={`${d.keyName} ${d.text}`} title={`${chip.key}=${chip.value}`}>
       {d.known ? (

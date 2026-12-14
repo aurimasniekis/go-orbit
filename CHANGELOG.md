@@ -8,6 +8,11 @@ generated from Conventional Commits by the release workflow.
 
 ### Features
 
+- Icon style: views, folders, label keys and people's avatars store how their icon is drawn, as `icon_style`:
+  a colour (a palette token such as `urgent`, or a custom `#rrggbb`), a rotation of 0, 90, 180 or 270 degrees and a
+  horizontal or vertical flip. The API, MCP tools and OpenAPI document carry it; an update without `icon_style` keeps
+  the current one. Styled icons are drawn so everywhere in the web UI (sidebar, palette, pages, cards, labels,
+  avatars); token colours follow the theme. Choosing a style in the icon picker comes in a later release.
 - Icons: both icon pickers open on your recent icons (any set) instead of Orbit's built-in set, and typing searches
   every Iconify icon, built-in matches first. The full browser starts on Recent with "Search all icons"; Orbit stays
   as one set in the sidebar. Offline, the pickers fall back to recent and built-in icons.

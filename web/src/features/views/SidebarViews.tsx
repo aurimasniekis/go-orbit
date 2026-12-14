@@ -5,7 +5,7 @@ import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalList
 import { CSS } from '@dnd-kit/utilities'
 import { ChevronRight, GripVertical, Users } from 'lucide-react'
 import { Tooltip } from '@/components/ui/tooltip'
-import { resolveIcon } from '@/lib/icons'
+import { resolveStyledIcon } from '@/lib/styled-icon'
 import { useSession } from '@/lib/session'
 import { setFolderOpen, uiStore, useUI } from '@/lib/ui-store'
 import { cn } from '@/lib/utils'
@@ -157,7 +157,7 @@ function FolderRow({ node, tree, open, draggable }: { node: FolderNode; tree: Vi
   const canDrag = draggable && arrangeable(node, tree)
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({ id: node.id, disabled: !canDrag })
   const isOpen = !!open[node.id]
-  const Icon = resolveIcon(node.folder.icon || 'folder')
+  const Icon = resolveStyledIcon(node.folder.icon || 'folder', node.folder.icon_style)
   const hasKids = node.children.length > 0
   const label = node.folder.name
   return (
@@ -206,7 +206,7 @@ function ViewRow({ node, draggable }: { node: ViewNode; draggable: boolean }) {
 }
 
 function RailFolder({ node }: { node: FolderNode }) {
-  const Icon = resolveIcon(node.folder.icon || 'folder')
+  const Icon = resolveStyledIcon(node.folder.icon || 'folder', node.folder.icon_style)
   return (
     <li>
       <Tooltip content={`${node.folder.name} · ${node.viewCount === 1 ? '1 view' : `${node.viewCount} views`}`} side="right">
@@ -220,7 +220,7 @@ function RailFolder({ node }: { node: FolderNode }) {
 
 function ViewLink({ node, collapsed }: { node: ViewNode; collapsed: boolean }) {
   const view = node.view
-  const Icon = resolveIcon(view.icon)
+  const Icon = resolveStyledIcon(view.icon, view.icon_style)
   const count = view.item_count
   const link = (
     <Link to="/views/$slug" params={{ slug: view.slug }} className={cn(itemClass(collapsed), !collapsed && 'min-w-0 flex-1')} aria-label={collapsed ? (count ? `${view.name}, ${count}` : view.name) : undefined}>

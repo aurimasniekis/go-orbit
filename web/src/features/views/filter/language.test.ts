@@ -8,6 +8,7 @@ const aisle: LabelKey = {
   name: 'Aisle',
   type: 'enum',
   icon: 'shopping-cart',
+  icon_style: {},
   values: [
     { value: 'produce', name: 'Produce', color: 'location' },
     { value: 'dairy', name: 'Dairy', color: 'primary' },

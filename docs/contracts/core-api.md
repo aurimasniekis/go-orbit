@@ -142,12 +142,57 @@ stored, up to 64 characters of `[a-z0-9-]`, stays valid); anything else is 422. 
 icon exists: the browser draws built-in names itself and loads other names from the public Iconify API, showing a
 dashed circle for one it cannot find.
 
+## Icon style
+
+Next to its `icon`, every view, view folder (and each folder in a folder's `path`), label key and person carries
+`icon_style`: how the icon is drawn. It is always returned, with every field spelled out:
+
+```json
+"icon": "tabler:plane",
+"icon_style": { "color": "urgent", "rotate": 90, "h_flip": false, "v_flip": false }
+```
+
+| Field | Values | Default |
+|---|---|---|
+| `color` | a colour token (`neutral`, `primary`, `time`, `location`, `urgent`, `mcp`, the palette of label values and avatars) or a custom `#rrggbb` (`^#[0-9a-fA-F]{6}$`, stored as sent) | `""`: the colour of the surrounding text |
+| `rotate` | `0`, `90`, `180` or `270`: degrees clockwise | `0` |
+| `h_flip` | mirror horizontally | `false` |
+| `v_flip` | mirror vertically | `false` |
+
+Writes (`create-view`, `update-view`, `create-view-folder`, `update-view-folder`, `create-label-key`,
+`update-label-key`, `create-person`, `update-person`, `update-my-person`, and the MCP tools of the same names):
+
+- **Omitted** `icon_style` is the default on create and **unchanged** on update, also on the full-replacement `PUT`s.
+  A client that does not know the field (an older UI, Terraform configuration without it) never wipes a style.
+- **Sent**, it replaces the whole style: fields left out of the object take their default, so `{}` resets it.
+- Validation is 422 `validation_failed` on `icon_style.color` or `icon_style.rotate`; an unknown field inside the
+  object (`size`) is refused too.
+- A change bumps the entity's `revision` (and so its `ETag`), and is a normal `updated` change-feed entry and
+  event. On a built-in view the style is shared, like its name and icon. On a view or folder shared with you,
+  sending a different style is 409, as for any other field only the owner may change.
+- For a person, `color` stays the avatar colour (the round badge and initials); `icon_style.color` tints the icon
+  glyph only.
+
+The style applies to whatever icon is drawn, the default one included. The browser maps a token to a theme variable
+(the readable foreground of that accent), so token colours follow the theme; a custom colour is used as is. Lucide
+icons are transformed with CSS, Iconify icons with Iconify's own `rotate`/`hFlip`/`vFlip`; flips apply before the
+rotation in both. Iconify icons with their own colours (brand logos, emoji) ignore `color`.
+
+**What is not stored.** The Iconify component's `width`/`height` and `inline` are layout: the place that draws an
+icon (a sidebar row, a page title, an avatar) decides its size and alignment, so one entity's icon fits every place
+it appears. `mode` (svg, mask, background) is how the browser renders, not how the icon looks. Rotations other
+than quarter turns are not offered: Iconify supports only quarter turns.
+
+**Storage.** One `icon_style` TEXT column per table, a JSON object with default fields left out (`{}` is the
+default), checked with `json_valid`. See [DECISIONS.md](../DECISIONS.md#icon-style-is-one-object-next-to-the-icon).
+
 ## Label key
 
 ```json
 { "id": "lbk_01…", "key": "urgency", "name": "Urgency", "type": "enum",   // text | enum | number | date | duration
-  "icon": "flame", "values": [ { "value": "high", "name": "High", "color": "urgent" },
-                               { "value": "medium", "name": "Medium", "color": "time" } ],
+  "icon": "flame", "icon_style": { "color": "", "rotate": 0, "h_flip": false, "v_flip": false },   // see Icon style
+  "values": [ { "value": "high", "name": "High", "color": "urgent" },
+              { "value": "medium", "name": "Medium", "color": "time" } ],
   "position": 0, "item_count": 12, "revision": 1, "created_at": "…", "updated_at": "…" }
 ```
 
@@ -167,6 +212,7 @@ change, 422), `delete-label-key` (does not remove the label from items), `list-l
 ```json
 { "id": "viw_01…", "owner_id": "usr_01…",   // null for system views
   "slug": "diy", "name": "DIY & Making", "icon": "hammer", "description": "",
+  "icon_style": { "color": "#c2410c", "rotate": 0, "h_flip": false, "v_flip": false },   // see Icon style
   "filter": "labels.project == \"diy\" && status != \"done\"",
   "layout": "gallery",                  // list | board | table | gallery | timeline | aisle | grid
   "group_by": "labels.urgency",         // "" | status | labels.<key> | due (today/this week/later) | source
@@ -204,6 +250,7 @@ and `validate-filter`: `POST /filters/validate` `{ "filter" }` → `{ "ok": true
 ```json
 { "id": "vfd_01…", "owner_id": "usr_01…", "parent_id": null,   // null at the top level
   "name": "Travel", "icon": "plane", "description": "", "position": 0,
+  "icon_style": { "color": "location", "rotate": 0, "h_flip": false, "v_flip": false },   // see Icon style
   "shared_with": [], "share_root": false, "depth": 1,          // shared_with: owner only
   "view_count": 3,                                             // views directly inside that the caller sees
   "path": [], "subtree": { "folders": 2, "own_views": 5, "other_views": 1, "shared_out_views": 2 },
@@ -212,7 +259,7 @@ and `validate-filter`: `POST /filters/validate` `{ "filter" }` → `{ "ok": true
 
 Folders organise the views in the sidebar: a tree up to 4 levels deep (a top-level folder has `depth` 1), at most 200
 folders per user, names 1–80 characters (not unique). A view's `folder_id` is the caller's own placement (null at the top
-level and for built-in views, which cannot be filed). `path` (the folders above, top level first) and `subtree` (counts at
+level and for built-in views, which cannot be filed). `path` (the folders above, top level first, each `{id, name, icon, icon_style}`) and `subtree` (counts at
 any depth: `folders`, the caller's `own_views`, `other_views` shared with the caller and filed there, and
 `shared_out_views`, the own views shared with others) come with `get-view-folder` only; `subtree` only for the owner.
 Operations (`items.read`; the rest `items.write`):

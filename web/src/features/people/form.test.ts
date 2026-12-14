@@ -10,6 +10,7 @@ const bot: Person = {
   kind: 'webhook',
   color: 'mcp',
   icon: 'bot',
+  icon_style: {},
   created_at: '2026-11-15T09:00:00Z',
   updated_at: '2026-11-15T09:00:00Z',
   revision: 2,

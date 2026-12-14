@@ -48,39 +48,42 @@ type FolderEvent struct {
 
 // Folder is a folder of views.
 type Folder struct {
-	ID          string      `json:"id"`
-	OwnerID     string      `json:"owner_id"`
-	ParentID    *string     `json:"parent_id" doc:"The folder this one is in, in your tree; null at the top level. For a shared folder you placed (share_root), your folder it is in."`
-	Name        string      `json:"name"`
-	Icon        string      `json:"icon" doc:"Icon: a lucide name (flame) or any Iconify name set:name (tabler:plane, simple-icons:github); empty for the default."`
-	Description string      `json:"description"`
-	Position    int         `json:"position" doc:"Order among the folders with the same parent."`
-	SharedWith  []string    `json:"shared_with" doc:"User ids this folder is shared with, with everything inside it. Shown to the owner only: empty on folders shared with you."`
-	ShareRoot   bool        `json:"share_root" doc:"A folder shared with you that you see at the top of the share (its parent is not shared with you): you can place it in your own folders (arrange-views, update-view-folder parent_id/position). Everything inside it is read-only for you."`
-	Depth       int         `json:"depth" doc:"1 for a top-level folder; your own folders go at most 4 deep, a shared folder placed in one of yours can be deeper."`
-	ViewCount   int         `json:"view_count" doc:"Views directly in this folder that you can see."`
-	Path        []FolderRef `json:"path,omitempty" doc:"The folders above this one, top level first (get-view-folder only)."`
-	Subtree     *Subtree    `json:"subtree,omitempty" doc:"What is inside this folder, at any depth (get-view-folder only; owners only)."`
-	Revision    int64       `json:"revision"`
-	CreatedAt   time.Time   `json:"created_at"`
-	UpdatedAt   time.Time   `json:"updated_at"`
+	ID          string          `json:"id"`
+	OwnerID     string          `json:"owner_id"`
+	ParentID    *string         `json:"parent_id" doc:"The folder this one is in, in your tree; null at the top level. For a shared folder you placed (share_root), your folder it is in."`
+	Name        string          `json:"name"`
+	Icon        string          `json:"icon" doc:"Icon: a lucide name (flame) or any Iconify name set:name (tabler:plane, simple-icons:github); empty for the default."`
+	IconStyle   icons.IconStyle `json:"icon_style" doc:"How the icon is drawn: colour, rotation and flips."`
+	Description string          `json:"description"`
+	Position    int             `json:"position" doc:"Order among the folders with the same parent."`
+	SharedWith  []string        `json:"shared_with" doc:"User ids this folder is shared with, with everything inside it. Shown to the owner only: empty on folders shared with you."`
+	ShareRoot   bool            `json:"share_root" doc:"A folder shared with you that you see at the top of the share (its parent is not shared with you): you can place it in your own folders (arrange-views, update-view-folder parent_id/position). Everything inside it is read-only for you."`
+	Depth       int             `json:"depth" doc:"1 for a top-level folder; your own folders go at most 4 deep, a shared folder placed in one of yours can be deeper."`
+	ViewCount   int             `json:"view_count" doc:"Views directly in this folder that you can see."`
+	Path        []FolderRef     `json:"path,omitempty" doc:"The folders above this one, top level first (get-view-folder only)."`
+	Subtree     *Subtree        `json:"subtree,omitempty" doc:"What is inside this folder, at any depth (get-view-folder only; owners only)."`
+	Revision    int64           `json:"revision"`
+	CreatedAt   time.Time       `json:"created_at"`
+	UpdatedAt   time.Time       `json:"updated_at"`
 }
 
 // FolderRef names a folder in a path.
 type FolderRef struct {
-	ID   string `json:"id"`
-	Name string `json:"name"`
-	Icon string `json:"icon"`
+	ID        string          `json:"id"`
+	Name      string          `json:"name"`
+	Icon      string          `json:"icon"`
+	IconStyle icons.IconStyle `json:"icon_style"`
 }
 
 // FolderInput creates or replaces a folder.
 type FolderInput struct {
-	Name        string   `json:"name" minLength:"1" maxLength:"80"`
-	Icon        string   `json:"icon,omitempty" maxLength:"128" doc:"Icon: a lucide name (flame) or any Iconify name set:name (tabler:plane, simple-icons:github); empty for the default."`
-	Description string   `json:"description,omitempty" maxLength:"500"`
-	ParentID    *string  `json:"parent_id,omitempty" doc:"Parent folder id; \"\" for the top level. On update, omitted keeps the folder where it is."`
-	Position    *int     `json:"position,omitempty" minimum:"0" doc:"Order among the parent's folders; omitted puts a new or moved folder last and keeps the place otherwise."`
-	SharedWith  []string `json:"shared_with,omitempty" maxItems:"50" doc:"User ids to share the folder, and everything inside it, with."`
+	Name        string           `json:"name" minLength:"1" maxLength:"80"`
+	Icon        string           `json:"icon,omitempty" maxLength:"128" doc:"Icon: a lucide name (flame) or any Iconify name set:name (tabler:plane, simple-icons:github); empty for the default."`
+	IconStyle   *icons.IconStyle `json:"icon_style,omitempty" doc:"How the icon is drawn: colour, rotation and flips. Omitted: unchanged on update, the default on create; {} resets it. Sent fields replace the whole style."`
+	Description string           `json:"description,omitempty" maxLength:"500"`
+	ParentID    *string          `json:"parent_id,omitempty" doc:"Parent folder id; \"\" for the top level. On update, omitted keeps the folder where it is."`
+	Position    *int             `json:"position,omitempty" minimum:"0" doc:"Order among the parent's folders; omitted puts a new or moved folder last and keeps the place otherwise."`
+	SharedWith  []string         `json:"shared_with,omitempty" maxItems:"50" doc:"User ids to share the folder, and everything inside it, with."`
 }
 
 // FolderDeleted reports what deleting a folder deleted and what it moved to
@@ -93,17 +96,18 @@ type FolderDeleted struct {
 }
 
 // folderCols read a folder row (alias f).
-const folderCols = `f.id, f.owner_id, f.parent_id, f.name, f.icon, f.description, f.position, f.shared_with, f.created_at, f.updated_at, f.revision`
+const folderCols = `f.id, f.owner_id, f.parent_id, f.name, f.icon, f.icon_style, f.description, f.position, f.shared_with, f.created_at, f.updated_at, f.revision`
 
 func scanFolder(sc store.Scanner) (Folder, error) {
 	var f Folder
 	var parent sql.NullString
-	var shared string
+	var shared, style string
 	var created, updated int64
-	err := sc.Scan(&f.ID, &f.OwnerID, &parent, &f.Name, &f.Icon, &f.Description, &f.Position, &shared, &created, &updated, &f.Revision)
+	err := sc.Scan(&f.ID, &f.OwnerID, &parent, &f.Name, &f.Icon, &style, &f.Description, &f.Position, &shared, &created, &updated, &f.Revision)
 	if parent.Valid {
 		f.ParentID = &parent.String
 	}
+	f.IconStyle = icons.DecodeStyle(style)
 	f.SharedWith = []string{}
 	_ = json.Unmarshal([]byte(shared), &f.SharedWith)
 	f.CreatedAt, f.UpdatedAt = domain.FromMS(created), domain.FromMS(updated)
@@ -184,12 +188,15 @@ func (s *Service) getFolder(ctx context.Context, q store.Execer, id string) (*Fo
 func ancestors(ctx context.Context, q store.Execer, id string) ([]FolderRef, error) {
 	return store.Query(ctx, q, func(sc store.Scanner) (FolderRef, error) {
 		var r FolderRef
-		return r, sc.Scan(&r.ID, &r.Name, &r.Icon)
-	}, `WITH RECURSIVE anc(id, parent_id, name, icon, lvl) AS (
-			SELECT id, parent_id, name, icon, 0 FROM view_folders WHERE id = ?
+		var style string
+		err := sc.Scan(&r.ID, &r.Name, &r.Icon, &style)
+		r.IconStyle = icons.DecodeStyle(style)
+		return r, err
+	}, `WITH RECURSIVE anc(id, parent_id, name, icon, icon_style, lvl) AS (
+			SELECT id, parent_id, name, icon, icon_style, 0 FROM view_folders WHERE id = ?
 			UNION ALL
-			SELECT f.id, f.parent_id, f.name, f.icon, a.lvl + 1 FROM view_folders f JOIN anc a ON f.id = a.parent_id WHERE a.lvl < ?)
-		SELECT id, name, icon FROM anc WHERE lvl > 0 ORDER BY lvl DESC`, id, MaxFolderDepth+1)
+			SELECT f.id, f.parent_id, f.name, f.icon, f.icon_style, a.lvl + 1 FROM view_folders f JOIN anc a ON f.id = a.parent_id WHERE a.lvl < ?)
+		SELECT id, name, icon, icon_style FROM anc WHERE lvl > 0 ORDER BY lvl DESC`, id, MaxFolderDepth+1)
 }
 
 // height is the number of levels of the subtree rooted at id (1: no subfolders).
@@ -264,6 +271,7 @@ func (s *Service) validateFolder(ctx context.Context, q store.Execer, owner stri
 	if !icons.ValidName(in.Icon) {
 		v.Add("icon", icons.Message)
 	}
+	domain.CheckIconStyle(&v, in.IconStyle)
 	if len([]rune(in.Description)) > 500 {
 		v.Add("description", "must be at most 500 characters")
 	}
@@ -398,8 +406,8 @@ func (s *Service) CreateFolder(ctx context.Context, in FolderInput) (*Folder, er
 			}
 		}
 		shared, _ := json.Marshal(in.SharedWith)
-		if _, err := tx.ExecContext(ctx, `INSERT INTO view_folders(id, owner_id, parent_id, name, icon, description, position, shared_with, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, uid, domain.NullString(parent), in.Name, in.Icon, in.Description, pos, string(shared),
+		if _, err := tx.ExecContext(ctx, `INSERT INTO view_folders(id, owner_id, parent_id, name, icon, icon_style, description, position, shared_with, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, uid, domain.NullString(parent), in.Name, in.Icon, domain.IconStyleOr(in.IconStyle, icons.IconStyle{}).Encode(), in.Description, pos, string(shared),
 			domain.MS(now), domain.MS(now)); err != nil {
 			return err
 		}
@@ -426,7 +434,8 @@ func (s *Service) folderEditable(ctx context.Context, f *Folder) error {
 	return domain.ConflictError{Message: "only the owner can change a shared folder"}
 }
 
-// UpdateFolder replaces a folder's name, icon, description and sharing. An
+// UpdateFolder replaces a folder's name, icon, description and sharing
+// (icon_style only when sent). An
 // omitted parent_id or position keeps the folder's place; a new parent puts
 // it last there unless a position is given. On a folder shared with the
 // caller see placeSharedFolder.
@@ -470,8 +479,8 @@ func (s *Service) UpdateFolder(ctx context.Context, id string, rev int64, in Fol
 			return err
 		}
 		shared, _ := json.Marshal(in.SharedWith)
-		if _, err := tx.ExecContext(ctx, `UPDATE view_folders SET parent_id = ?, name = ?, icon = ?, description = ?, position = ?, shared_with = ?,
-			updated_at = ?, revision = revision + 1 WHERE id = ?`, domain.NullString(parent), in.Name, in.Icon, in.Description, pos, string(shared),
+		if _, err := tx.ExecContext(ctx, `UPDATE view_folders SET parent_id = ?, name = ?, icon = ?, icon_style = ?, description = ?, position = ?, shared_with = ?,
+			updated_at = ?, revision = revision + 1 WHERE id = ?`, domain.NullString(parent), in.Name, in.Icon, domain.IconStyleOr(in.IconStyle, cur.IconStyle).Encode(), in.Description, pos, string(shared),
 			domain.MS(now), cur.ID); err != nil {
 			return err
 		}
@@ -508,7 +517,8 @@ func (s *Service) placeSharedFolder(ctx context.Context, tx *sql.Tx, now time.Ti
 	if !f.ShareRoot {
 		return notOwner
 	}
-	if strings.TrimSpace(in.Name) != f.Name || in.Icon != f.Icon || in.Description != f.Description || len(in.SharedWith) > 0 {
+	if strings.TrimSpace(in.Name) != f.Name || in.Icon != f.Icon || (in.IconStyle != nil && *in.IconStyle != f.IconStyle) ||
+		in.Description != f.Description || len(in.SharedWith) > 0 {
 		return domain.ConflictError{Message: "only the owner can change a shared folder; you can change only where it sits in your folders (parent_id and position)"}
 	}
 	if err := domain.CheckRevision(rev, f.Revision); err != nil {

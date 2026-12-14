@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/aurimasniekis/go-orbit/internal/domain"
+	"github.com/aurimasniekis/go-orbit/internal/icons"
 	"github.com/aurimasniekis/go-orbit/internal/store"
 )
 
@@ -132,13 +133,14 @@ func (s *Service) folderTree(ctx context.Context, q store.Execer) ([]Folder, err
 	rows, err := store.Query(ctx, q, func(sc store.Scanner) (row, error) {
 		var r row
 		var parent sql.NullString
-		var shared string
+		var shared, style string
 		var created, updated int64
-		err := sc.Scan(&r.f.ID, &r.f.OwnerID, &parent, &r.f.Name, &r.f.Icon, &r.f.Description, &r.f.Position, &shared, &created, &updated, &r.f.Revision,
+		err := sc.Scan(&r.f.ID, &r.f.OwnerID, &parent, &r.f.Name, &r.f.Icon, &style, &r.f.Description, &r.f.Position, &shared, &created, &updated, &r.f.Revision,
 			&r.pParent, &r.pPosition, &r.pRevision)
 		if parent.Valid {
 			r.f.ParentID = &parent.String
 		}
+		r.f.IconStyle = icons.DecodeStyle(style)
 		r.f.SharedWith = []string{}
 		if all || r.f.OwnerID == uid {
 			_ = json.Unmarshal([]byte(shared), &r.f.SharedWith)
@@ -227,7 +229,7 @@ func treePath(tree []Folder, id string) []FolderRef {
 		if f == nil {
 			break
 		}
-		path = append(path, FolderRef{ID: f.ID, Name: f.Name, Icon: f.Icon})
+		path = append(path, FolderRef{ID: f.ID, Name: f.Name, Icon: f.Icon, IconStyle: f.IconStyle})
 	}
 	slices.Reverse(path)
 	return path

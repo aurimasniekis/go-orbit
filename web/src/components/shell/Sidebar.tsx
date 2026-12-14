@@ -13,7 +13,7 @@ import { openNewView } from '@/features/views/new-view'
 import { SidebarViews } from '@/features/views/SidebarViews'
 import { useViews } from '@/features/views/useViews'
 import { useConnection } from '@/lib/connection'
-import { resolveIcon } from '@/lib/icons'
+import { resolveStyledIcon } from '@/lib/styled-icon'
 import { SyncStatus } from '@/lib/offline/SyncStatus'
 import { useSession } from '@/lib/session'
 import { toggleSidebar } from '@/lib/ui-store'
@@ -76,7 +76,7 @@ export function Sidebar({ collapsed, canToggle }: { collapsed: boolean; canToggl
       <nav aria-label="Primary" className={cn('no-scrollbar min-h-0 flex-1 overflow-y-auto pb-4', collapsed ? 'px-2.5' : 'px-3')}>
         <NavGroup label="Smart views" collapsed={collapsed} first>
           {views.smart.map((v) => (
-            <NavLink key={v.slug} to={v.path} label={v.name} icon={resolveIcon(v.icon)} count={v.count} collapsed={collapsed} shortcut={v.shortcut} />
+            <NavLink key={v.slug} to={v.path} label={v.name} icon={resolveStyledIcon(v.icon, v.icon_style)} count={v.count} collapsed={collapsed} shortcut={v.shortcut} />
           ))}
         </NavGroup>
 

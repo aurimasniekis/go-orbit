@@ -12,6 +12,7 @@ receiver side (signature verification, retries) is described in `../guides/webho
   "user_id": "usr_01…",                  // humans only; omitted for personas
   "color": "mcp",                        // neutral | primary | time | location | urgent | mcp (token names)
   "icon": "bot",                         // lucide name or Iconify "set:name", "" = initials
+  "icon_style": { "color": "", "rotate": 0, "h_flip": false, "v_flip": false },   // tints and turns the icon only (core-api.md, Icon style)
   "webhook": {                           // null for humans
     "url": "https://hooks.example.com/orbit",   // callers without automations.manage get "https://hooks.example.com/…"
     "url_redacted": false,               // true when url was shortened to scheme and host for the caller

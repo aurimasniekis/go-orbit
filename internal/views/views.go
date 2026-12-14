@@ -54,44 +54,46 @@ type ViewEvent struct {
 
 // View is a saved view.
 type View struct {
-	ID            string         `json:"id"`
-	OwnerID       *string        `json:"owner_id" doc:"Creator; null for system views."`
-	Slug          string         `json:"slug"`
-	Name          string         `json:"name"`
-	Icon          string         `json:"icon"`
-	Description   string         `json:"description"`
-	Filter        string         `json:"filter" doc:"Filter expression (see the filter language)."`
-	Layout        string         `json:"layout" enum:"list,board,table,gallery,timeline,aisle,grid"`
-	GroupBy       string         `json:"group_by" doc:"\"\", status, source, due, or labels.<key>."`
-	Sort          string         `json:"sort" doc:"field:asc|desc; empty means created_at:desc."`
-	VisibleFields []string       `json:"visible_fields"`
-	Options       map[string]any `json:"options"`
-	System        bool           `json:"system"`
-	Position      int            `json:"position"`
-	SharedWith    []string       `json:"shared_with" doc:"User ids this view is shared with. Only its owner sees the whole list; anyone else sees only themselves, if listed."`
-	FolderID      *string        `json:"folder_id" doc:"Your folder for this view: the owner's folder for their own view and inside a folder shared with you, your own placement for a view shared with you directly; null at the top level and for built-in views."`
-	Personalized  bool           `json:"personalized" doc:"Built-in views: you saved your own layout, group_by, sort, visible_fields or options (reset with reset-view-preferences)."`
-	ItemCount     int            `json:"item_count" doc:"Items matching the filter that you can see."`
-	Revision      int64          `json:"revision"`
-	CreatedAt     time.Time      `json:"created_at"`
-	UpdatedAt     time.Time      `json:"updated_at"`
+	ID            string          `json:"id"`
+	OwnerID       *string         `json:"owner_id" doc:"Creator; null for system views."`
+	Slug          string          `json:"slug"`
+	Name          string          `json:"name"`
+	Icon          string          `json:"icon"`
+	IconStyle     icons.IconStyle `json:"icon_style" doc:"How the icon is drawn: colour, rotation and flips."`
+	Description   string          `json:"description"`
+	Filter        string          `json:"filter" doc:"Filter expression (see the filter language)."`
+	Layout        string          `json:"layout" enum:"list,board,table,gallery,timeline,aisle,grid"`
+	GroupBy       string          `json:"group_by" doc:"\"\", status, source, due, or labels.<key>."`
+	Sort          string          `json:"sort" doc:"field:asc|desc; empty means created_at:desc."`
+	VisibleFields []string        `json:"visible_fields"`
+	Options       map[string]any  `json:"options"`
+	System        bool            `json:"system"`
+	Position      int             `json:"position"`
+	SharedWith    []string        `json:"shared_with" doc:"User ids this view is shared with. Only its owner sees the whole list; anyone else sees only themselves, if listed."`
+	FolderID      *string         `json:"folder_id" doc:"Your folder for this view: the owner's folder for their own view and inside a folder shared with you, your own placement for a view shared with you directly; null at the top level and for built-in views."`
+	Personalized  bool            `json:"personalized" doc:"Built-in views: you saved your own layout, group_by, sort, visible_fields or options (reset with reset-view-preferences)."`
+	ItemCount     int             `json:"item_count" doc:"Items matching the filter that you can see."`
+	Revision      int64           `json:"revision"`
+	CreatedAt     time.Time       `json:"created_at"`
+	UpdatedAt     time.Time       `json:"updated_at"`
 }
 
 // ViewInput creates or replaces a view.
 type ViewInput struct {
-	Slug          string         `json:"slug,omitempty" maxLength:"64" doc:"URL name; derived from the name when omitted. Cannot change on system views."`
-	Name          string         `json:"name" minLength:"1" maxLength:"80"`
-	Icon          string         `json:"icon,omitempty" maxLength:"128" doc:"Icon: a lucide name (flame) or any Iconify name set:name (tabler:plane, simple-icons:github); empty for the default."`
-	Description   string         `json:"description,omitempty" maxLength:"500"`
-	Filter        string         `json:"filter,omitempty" maxLength:"2000" doc:"Filter expression; validated on write."`
-	Layout        string         `json:"layout,omitempty" enum:"list,board,table,gallery,timeline,aisle,grid," doc:"Defaults to list."`
-	GroupBy       string         `json:"group_by,omitempty" maxLength:"64"`
-	Sort          string         `json:"sort,omitempty" maxLength:"64"`
-	VisibleFields []string       `json:"visible_fields,omitempty" maxItems:"30"`
-	Options       map[string]any `json:"options,omitempty"`
-	Position      *int           `json:"position,omitempty" minimum:"0"`
-	SharedWith    []string       `json:"shared_with,omitempty" maxItems:"50"`
-	FolderID      *string        `json:"folder_id,omitempty" maxLength:"64" doc:"Your folder for the view (vfd_…), \"\" for the top level; omitted keeps the view where it is. A new or moved view goes last in the folder unless a position is given. Moving your view into a shared folder (or a folder inside one) shares it with that folder's people; moving it out stops that. On a view shared with you it files the view for you only, in your own folders; a view inside a folder shared with you stays where its owner put it. Built-in views cannot be put in folders."`
+	Slug          string           `json:"slug,omitempty" maxLength:"64" doc:"URL name; derived from the name when omitted. Cannot change on system views."`
+	Name          string           `json:"name" minLength:"1" maxLength:"80"`
+	Icon          string           `json:"icon,omitempty" maxLength:"128" doc:"Icon: a lucide name (flame) or any Iconify name set:name (tabler:plane, simple-icons:github); empty for the default."`
+	IconStyle     *icons.IconStyle `json:"icon_style,omitempty" doc:"How the icon is drawn: colour, rotation and flips. Omitted: unchanged on update, the default on create; {} resets it. Sent fields replace the whole style."`
+	Description   string           `json:"description,omitempty" maxLength:"500"`
+	Filter        string           `json:"filter,omitempty" maxLength:"2000" doc:"Filter expression; validated on write."`
+	Layout        string           `json:"layout,omitempty" enum:"list,board,table,gallery,timeline,aisle,grid," doc:"Defaults to list."`
+	GroupBy       string           `json:"group_by,omitempty" maxLength:"64"`
+	Sort          string           `json:"sort,omitempty" maxLength:"64"`
+	VisibleFields []string         `json:"visible_fields,omitempty" maxItems:"30"`
+	Options       map[string]any   `json:"options,omitempty"`
+	Position      *int             `json:"position,omitempty" minimum:"0"`
+	SharedWith    []string         `json:"shared_with,omitempty" maxItems:"50"`
+	FolderID      *string          `json:"folder_id,omitempty" maxLength:"64" doc:"Your folder for the view (vfd_…), \"\" for the top level; omitted keeps the view where it is. A new or moved view goes last in the folder unless a position is given. Moving your view into a shared folder (or a folder inside one) shares it with that folder's people; moving it out stops that. On a view shared with you it files the view for you only, in your own folders; a view inside a folder shared with you stays where its owner put it. Built-in views cannot be put in folders."`
 }
 
 // Service manages views.
@@ -105,7 +107,7 @@ func New(d domain.Deps) *Service { return &Service{Deps: d} }
 // views shared with them; the revision of a built-in view or a view shared
 // with the caller includes the caller's preference revision, so its ETag
 // changes with either. The caller's folder is added by selectView.
-const cols = `v.id, v.owner_id, v.slug, v.name, v.icon, v.description, v.filter, coalesce(p.layout, v.layout), coalesce(p.group_by, v.group_by),
+const cols = `v.id, v.owner_id, v.slug, v.name, v.icon, v.icon_style, v.description, v.filter, coalesce(p.layout, v.layout), coalesce(p.group_by, v.group_by),
 	coalesce(p.sort, v.sort), coalesce(p.visible_fields, v.visible_fields), coalesce(p.options, v.options), v.system, coalesce(p.position, v.position),
 	v.shared_with, v.created_at, max(v.updated_at, coalesce(p.updated_at, 0)),
 	v.revision + CASE WHEN p.user_id IS NOT v.owner_id THEN coalesce(p.revision, 0) ELSE 0 END,
@@ -132,10 +134,10 @@ func selectView(ctx context.Context) (string, []any) {
 func scan(sc store.Scanner) (View, error) {
 	var v View
 	var owner sql.NullString
-	var fields, opts, shared string
+	var fields, opts, shared, style string
 	var folder sql.NullString
 	var created, updated int64
-	err := sc.Scan(&v.ID, &owner, &v.Slug, &v.Name, &v.Icon, &v.Description, &v.Filter, &v.Layout, &v.GroupBy, &v.Sort, &fields, &opts,
+	err := sc.Scan(&v.ID, &owner, &v.Slug, &v.Name, &v.Icon, &style, &v.Description, &v.Filter, &v.Layout, &v.GroupBy, &v.Sort, &fields, &opts,
 		&v.System, &v.Position, &shared, &created, &updated, &v.Revision, &v.Personalized, &folder)
 	if owner.Valid {
 		v.OwnerID = &owner.String
@@ -143,6 +145,7 @@ func scan(sc store.Scanner) (View, error) {
 	if folder.Valid {
 		v.FolderID = &folder.String
 	}
+	v.IconStyle = icons.DecodeStyle(style)
 	v.VisibleFields, v.Options, v.SharedWith = []string{}, map[string]any{}, []string{}
 	_ = json.Unmarshal([]byte(fields), &v.VisibleFields)
 	_ = json.Unmarshal([]byte(opts), &v.Options)
@@ -327,6 +330,7 @@ func (s *Service) validate(ctx context.Context, q store.Execer, in *ViewInput, s
 	if !icons.ValidName(in.Icon) {
 		v.Add("icon", icons.Message)
 	}
+	domain.CheckIconStyle(&v, in.IconStyle)
 	if len([]rune(in.Description)) > 500 {
 		v.Add("description", "must be at most 500 characters")
 	}
@@ -431,9 +435,9 @@ func (s *Service) Create(ctx context.Context, in ViewInput) (*View, error) {
 			return err
 		}
 		fields, opts, shared := marshal(in)
-		if _, err := tx.ExecContext(ctx, `INSERT INTO views(id, owner_id, slug, name, icon, description, filter, layout, group_by, sort, visible_fields,
-			options, position, shared_with, folder_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			id, uid, in.Slug, in.Name, in.Icon, in.Description, in.Filter, in.Layout, in.GroupBy, in.Sort, fields, opts, pos, shared,
+		if _, err := tx.ExecContext(ctx, `INSERT INTO views(id, owner_id, slug, name, icon, icon_style, description, filter, layout, group_by, sort, visible_fields,
+			options, position, shared_with, folder_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			id, uid, in.Slug, in.Name, in.Icon, domain.IconStyleOr(in.IconStyle, icons.IconStyle{}).Encode(), in.Description, in.Filter, in.Layout, in.GroupBy, in.Sort, fields, opts, pos, shared,
 			domain.NullString(folder), domain.MS(now), domain.MS(now)); err != nil {
 			if domain.IsUnique(err) {
 				return domain.Invalid("slug", "you already have a view called %q", in.Slug)
@@ -519,9 +523,9 @@ func (s *Service) Update(ctx context.Context, idOrSlug string, rev int64, in Vie
 		}
 		id = cur.ID
 		fields, opts, shared := marshal(in)
-		if _, err := tx.ExecContext(ctx, `UPDATE views SET slug = ?, name = ?, icon = ?, description = ?, filter = ?, layout = ?, group_by = ?, sort = ?,
+		if _, err := tx.ExecContext(ctx, `UPDATE views SET slug = ?, name = ?, icon = ?, icon_style = ?, description = ?, filter = ?, layout = ?, group_by = ?, sort = ?,
 			visible_fields = ?, options = ?, position = ?, shared_with = ?, folder_id = ?, updated_at = ?, revision = revision + 1 WHERE id = ?`,
-			in.Slug, in.Name, in.Icon, in.Description, in.Filter, in.Layout, in.GroupBy, in.Sort, fields, opts, pos, shared, domain.NullString(folder),
+			in.Slug, in.Name, in.Icon, domain.IconStyleOr(in.IconStyle, cur.IconStyle).Encode(), in.Description, in.Filter, in.Layout, in.GroupBy, in.Sort, fields, opts, pos, shared, domain.NullString(folder),
 			domain.MS(now), id); err != nil {
 			if domain.IsUnique(err) {
 				return domain.Invalid("slug", "you already have a view called %q", in.Slug)
@@ -555,16 +559,17 @@ func (s *Service) Update(ctx context.Context, idOrSlug string, rev int64, in Vie
 
 // updateSystemForUser applies a user's change to a built-in view: the
 // presentation (layout, group_by, sort, visible_fields, options) is saved as
-// the user's preference; name, icon, description, filter and position are
+// the user's preference; name, icon, icon_style, description, filter and position are
 // shared and change for everyone, only when they differ.
 func (s *Service) updateSystemForUser(ctx context.Context, tx *sql.Tx, now time.Time, uid string, cur *View, in ViewInput) error {
 	pos := cur.Position
 	if in.Position != nil {
 		pos = *in.Position
 	}
-	if in.Name != cur.Name || in.Icon != cur.Icon || in.Description != cur.Description || in.Filter != cur.Filter || pos != cur.Position {
-		if _, err := tx.ExecContext(ctx, `UPDATE views SET name = ?, icon = ?, description = ?, filter = ?, position = ?, updated_at = ?,
-			revision = revision + 1 WHERE id = ?`, in.Name, in.Icon, in.Description, in.Filter, pos, domain.MS(now), cur.ID); err != nil {
+	style := domain.IconStyleOr(in.IconStyle, cur.IconStyle)
+	if in.Name != cur.Name || in.Icon != cur.Icon || style != cur.IconStyle || in.Description != cur.Description || in.Filter != cur.Filter || pos != cur.Position {
+		if _, err := tx.ExecContext(ctx, `UPDATE views SET name = ?, icon = ?, icon_style = ?, description = ?, filter = ?, position = ?, updated_at = ?,
+			revision = revision + 1 WHERE id = ?`, in.Name, in.Icon, style.Encode(), in.Description, in.Filter, pos, domain.MS(now), cur.ID); err != nil {
 			return err
 		}
 		if err := domain.Audit(ctx, tx, now, "view.update", "view", cur.ID, map[string]any{"slug": cur.Slug}); err != nil {

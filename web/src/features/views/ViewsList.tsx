@@ -1,7 +1,7 @@
 import { Link } from '@tanstack/react-router'
 import { FolderPlus, Plus } from 'lucide-react'
 import { PageContainer, PageHeader } from '@/components/shell/PageHeader'
-import { resolveIcon } from '@/lib/icons'
+import { resolveStyledIcon } from '@/lib/styled-icon'
 import { card, FolderCard, ViewCard } from './cards'
 import { openNewFolder } from './folder-dialogs'
 import { openNewView } from './new-view'
@@ -30,7 +30,7 @@ export function ViewsList() {
           </h2>
           <ul className="grid grid-cols-2 gap-2">
             {views.smart.map((v) => {
-              const Icon = resolveIcon(v.icon)
+              const Icon = resolveStyledIcon(v.icon, v.icon_style)
               return (
                 <li key={v.slug}>
                   <Link to={v.path} className={card}>
