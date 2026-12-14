@@ -41,7 +41,9 @@ async function openNewView(page: Page) {
     await page.goto('/views')
     await page.getByRole('button', { name: 'New view' }).click()
   } else {
-    await page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: 'New view' }).click()
+    const nav = page.getByRole('navigation', { name: 'Primary' })
+    await nav.getByRole('button', { name: 'Add view or folder' }).click()
+    await page.getByRole('menuitem', { name: 'New view' }).click()
   }
   await expect(drawer(page).getByRole('heading', { name: 'New view' })).toBeVisible()
 }
@@ -273,4 +275,25 @@ test('saving a filter changes the count', async ({ page }) => {
   await expect(page.getByText(/2 items/).first()).toBeVisible()
   const r = await a.req.get(`${a.base}/api/v1/views/${slug}`)
   expect(((await r.json()) as { filter: string }).filter).toBe('"groceries" in tags && labels.aisle == "dairy"')
+})
+
+test('navigating away closes the view editor and leaves the other view alone', async ({ page }) => {
+  const a = await api(page)
+  const slug = await createFromTemplate(page, 'groceries')
+  await openEditView(page)
+  const d = drawer(page)
+  await d.getByRole('tab', { name: 'Expression' }).click()
+  await d.getByRole('textbox', { name: 'Filter expression' }).click()
+  await page.keyboard.press('ControlOrMeta+a')
+  await page.keyboard.type('"groceries" in tags && labels.aisle == "dairy"')
+  await expect(d.getByText('Valid filter')).toBeVisible()
+
+  if (isPhone(page)) await page.goBack()
+  else await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Today' }).click()
+  await expect(page).not.toHaveURL(new RegExp(`/views/${slug}$`))
+  await expect(drawer(page)).toHaveCount(0)
+
+  // The unsaved draft was dropped: the view keeps its saved filter.
+  const r = await a.req.get(`${a.base}/api/v1/views/${slug}`)
+  expect(((await r.json()) as { filter: string }).filter).not.toBe('"groceries" in tags && labels.aisle == "dairy"')
 })
