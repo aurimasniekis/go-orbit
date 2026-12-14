@@ -1,6 +1,8 @@
 // Client for the public Iconify API. The browser talks to it directly: Orbit's
 // server neither proxies nor caches it (the hosts are allowed in connect-src).
 
+import * as React from 'react'
+
 const HOSTS = ['https://api.iconify.design', 'https://api2.iconify.design']
 
 async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
@@ -76,6 +78,27 @@ export async function searchIcons(query: string, prefix: string | undefined, sig
   if (prefix) p.set('prefix', prefix)
   const raw = await get<{ icons?: string[] }>(`/search?${p}`, signal)
   return raw.icons ?? []
+}
+
+/** matchCurated returns the built-in Orbit icons whose name contains the query. */
+export function matchCurated(names: readonly string[], query: string): string[] {
+  const q = query.trim().toLowerCase()
+  return names.filter((n) => n.includes(q))
+}
+
+/** mergeResults lists curated matches first, then Iconify results, without repeats. */
+export function mergeResults(curated: string[], remote: string[] | undefined): string[] {
+  return [...new Set([...curated, ...(remote ?? [])])]
+}
+
+/** useDebounced delays a fast-changing value (a search box) by ms. */
+export function useDebounced<T>(v: T, ms: number): T {
+  const [d, setD] = React.useState(v)
+  React.useEffect(() => {
+    const t = setTimeout(() => setD(v), ms)
+    return () => clearTimeout(t)
+  }, [v, ms])
+  return d
 }
 
 // ---- Recent icons (this device) ---------------------------------------------------

@@ -4,6 +4,14 @@ All notable changes to Orbit are recorded here. The format follows [Keep a Chang
 and versions follow [Semantic Versioning](https://semver.org/). Release notes for tagged versions are also
 generated from Conventional Commits by the release workflow.
 
+## Unreleased
+
+### Features
+
+- Icons: both icon pickers open on your recent icons (any set) instead of Orbit's built-in set, and typing searches
+  every Iconify icon, built-in matches first. The full browser starts on Recent with "Search all icons"; Orbit stays
+  as one set in the sidebar. Offline, the pickers fall back to recent and built-in icons.
+
 ## 0.3.1 - 2026-12-14
 
 ### Features

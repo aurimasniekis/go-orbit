@@ -5,22 +5,13 @@ import { AppIcon } from '@/components/AppIcon'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
-import { fetchSetIcons, fetchSets, pushRecent, readRecent, searchIcons, type IconSet } from '@/lib/iconify'
+import { fetchSetIcons, fetchSets, matchCurated, mergeResults, pushRecent, readRecent, searchIcons, useDebounced, type IconSet } from '@/lib/iconify'
 import { iconNames } from '@/lib/icons'
 import { cn } from '@/lib/utils'
 import { IconGrid } from './IconGrid'
 
 const ORBIT = '@orbit'
 const ALL = '@all'
-
-function useDebounced<T>(v: T, ms: number): T {
-  const [d, setD] = React.useState(v)
-  React.useEffect(() => {
-    const t = setTimeout(() => setD(v), ms)
-    return () => clearTimeout(t)
-  }, [v, ms])
-  return d
-}
 
 const rowClass = 'flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-[13px] transition-colors hover:bg-surface-hover aria-pressed:bg-accent-soft aria-pressed:text-accent-fg pointer-coarse:min-h-11'
 
@@ -41,7 +32,7 @@ export function IconPickerDialog({ open, onOpenChange, value, onSelect }: { open
 }
 
 function Body({ value, onCancel, onSelect }: { value: string; onCancel: () => void; onSelect: (n: string) => void }) {
-  const [setId, setSetId] = React.useState<string>(ORBIT)
+  const [setId, setSetId] = React.useState<string>(ALL)
   const [setFilter, setSetFilter] = React.useState('')
   const [category, setCategory] = React.useState('')
   const [q, setQ] = React.useState('')
@@ -66,13 +57,13 @@ function Body({ value, onCancel, onSelect }: { value: string; onCancel: () => vo
   const categories = remoteSet ? Object.keys(content.data?.categories ?? {}).filter(Boolean).sort() : []
 
   const shown = React.useMemo<string[]>(() => {
-    if (setId === ORBIT) return iconNames.filter((n) => n.includes(dq))
-    if (dq.length >= 2) return search.data ?? []
-    if (setId === ALL) return []
+    if (setId === ORBIT) return matchCurated(iconNames, dq)
+    if (dq.length >= 2) return setId === ALL ? mergeResults(matchCurated(iconNames, dq), search.data) : (search.data ?? [])
+    if (setId === ALL) return dq ? matchCurated(iconNames, dq) : recent
     const c = content.data
     if (!c) return []
     return category ? (c.categories[category] ?? []) : c.all
-  }, [setId, dq, search.data, content.data, category])
+  }, [setId, dq, search.data, content.data, category, recent])
 
   const filteredSets = (sets.data ?? []).filter((s) => {
     const f = setFilter.trim().toLowerCase()
@@ -91,7 +82,8 @@ function Body({ value, onCancel, onSelect }: { value: string; onCancel: () => vo
   const loading = (remoteSet && content.isPending && !content.isError) || (dq.length >= 2 && setId !== ORBIT && search.isFetching)
   const remoteFailed = (remoteSet && content.isError) || (dq.length >= 2 && setId !== ORBIT && search.isError)
   const pickedLabel = picked || 'No icon'
-  const setName = setId === ORBIT ? 'Orbit' : setId === ALL ? 'All icons' : (current?.name ?? setId)
+  const showingRecent = setId === ALL && !dq && recent.length > 0
+  const setName = setId === ORBIT ? 'Orbit' : setId === ALL ? 'Recent & all icons' : (current?.name ?? setId)
 
   return (
     <div className="flex min-h-[60vh] flex-col gap-3 md:h-[68vh] md:flex-row">
@@ -108,14 +100,14 @@ function Body({ value, onCancel, onSelect }: { value: string; onCancel: () => vo
         )}
         <ul aria-label="Sets" className="min-h-0 flex-1 overflow-y-auto">
           <li>
-            <button type="button" aria-pressed={setId === ORBIT} onClick={() => choose(ORBIT)} className={rowClass}>
-              <span className="font-medium">Orbit</span>
-              <span className="text-[12px] text-muted">{iconNames.length}</span>
+            <button type="button" aria-pressed={setId === ALL} onClick={() => choose(ALL)} className={rowClass}>
+              <span className="font-medium">Recent &amp; all icons</span>
             </button>
           </li>
           <li>
-            <button type="button" aria-pressed={setId === ALL} onClick={() => choose(ALL)} className={rowClass}>
-              <span className="font-medium">All icons (search)</span>
+            <button type="button" aria-pressed={setId === ORBIT} onClick={() => choose(ORBIT)} className={rowClass}>
+              <span className="font-medium">Orbit</span>
+              <span className="text-[12px] text-muted">{iconNames.length}</span>
             </button>
           </li>
           {sets.isPending && <li className="px-2.5 py-3 text-[13px] text-muted">Loading sets…</li>}
@@ -137,10 +129,10 @@ function Body({ value, onCancel, onSelect }: { value: string; onCancel: () => vo
         </button>
         <div className="relative">
           <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted" strokeWidth={1.75} aria-hidden="true" />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={setId === ORBIT ? 'Search Orbit icons' : remoteSet ? `Search ${setName}` : 'Search all icons'} aria-label="Search icons" className="pl-8" autoFocus />
+          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder={setId === ORBIT ? 'Search Orbit' : remoteSet ? `Search ${setName}` : 'Search all icons'} aria-label="Search icons" className="pl-8" autoFocus />
         </div>
 
-        {offline && <p role="status" className="rounded-md bg-elevated px-3 py-2 text-[13px] text-secondary">Can't reach the Iconify icon service, so only the built-in Orbit icons are available right now.</p>}
+        {offline && <p role="status" className="rounded-md bg-elevated px-3 py-2 text-[13px] text-secondary">Can't reach the Iconify icon service, so only your recent icons and the built-in Orbit icons are available right now.</p>}
         {remoteFailed && !offline && <p role="status" className="rounded-md bg-elevated px-3 py-2 text-[13px] text-secondary">Couldn't load icons from the Iconify icon service. Try again or pick another set.</p>}
 
         {current && (
@@ -158,7 +150,7 @@ function Body({ value, onCancel, onSelect }: { value: string; onCancel: () => vo
             ))}
           </div>
         )}
-        {recent.length > 0 && (
+        {recent.length > 0 && setId !== ALL && (
           <div>
             <div className="mb-1 text-micro text-muted">Recent</div>
             <div role="group" aria-label="Recent icons" className="flex flex-wrap gap-0.5">
@@ -171,12 +163,13 @@ function Body({ value, onCancel, onSelect }: { value: string; onCancel: () => vo
           </div>
         )}
 
+        {showingRecent && <div className="text-micro text-muted">Recent</div>}
         <div className="min-h-0 flex-1">
           {shown.length > 0 ? (
-            <IconGrid items={shown} value={picked} onPick={setPicked} label={`${setName} icons`} className="h-full max-md:h-64" />
+            <IconGrid items={shown} value={picked} onPick={setPicked} label={showingRecent ? 'Recent icons' : `${setName} icons`} className="h-full max-md:h-64" />
           ) : (
             <p role="status" className="px-2 py-6 text-center text-[13px] text-muted">
-              {loading ? 'Loading icons…' : setId === ALL && dq.length < 2 ? 'Type at least two letters to search every set.' : remoteFailed || offline ? '' : 'No icon matches.'}
+              {loading ? 'Loading icons…' : setId === ALL && dq.length < 2 ? (dq ? 'No icon matches yet. Keep typing to search every set.' : 'No recent icons yet. Search to find one in any set.') : remoteFailed || offline ? '' : 'No icon matches.'}
             </p>
           )}
         </div>

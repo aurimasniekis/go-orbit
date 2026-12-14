@@ -1,5 +1,16 @@
 import { expect, expectAccessible, expectNoPageScroll, isPhone, signIn, test } from './fixtures'
+import { mkdirSync } from 'node:fs'
+import path from 'node:path'
+import type { Page } from '@playwright/test'
 import { api, post } from './seed'
+
+// Screenshots are written only when ORBIT_SCREENSHOTS_DIR is set.
+const SHOTS = process.env.ORBIT_SCREENSHOTS_DIR
+async function shot(page: Page, name: string) {
+  if (!SHOTS) return
+  mkdirSync(SHOTS, { recursive: true })
+  await page.screenshot({ path: path.join(SHOTS, name) })
+}
 
 /**
  * Iconify icons: the browser fetches them from the public Iconify API, which
@@ -32,6 +43,51 @@ test.beforeEach(async ({ page }) => {
     if (u.pathname === '/line-md.json') return json(lineMd)
     return json({ prefix: u.pathname.slice(1).replace('.json', ''), icons: {}, not_found: (u.searchParams.get('icons') ?? '').split(',') })
   })
+})
+
+test('the pickers open on recent icons and search every set', async ({ page }) => {
+  await signIn(page)
+  const a = await api(page)
+  const v = await post<{ id: string; slug: string }>(a, '/views', { name: 'Journeys', icon: 'flame' })
+  await page.goto(`/views/${v.slug}`)
+  if (isPhone(page)) {
+    await page.getByRole('button', { name: 'View options' }).click()
+    await page.getByRole('menuitem', { name: 'Edit view' }).click()
+  } else {
+    await page.getByRole('button', { name: 'Edit view' }).click()
+  }
+  const editor = page.locator('[data-view-editor], [role="dialog"]').filter({ has: page.getByRole('heading', { name: 'Edit view' }) })
+
+  // Nothing used yet: the popover offers Orbit's icons as suggestions.
+  await editor.getByRole('button', { name: /^Icon: flame/ }).click()
+  const list = page.getByRole('listbox', { name: 'Icons' })
+  await expect(list.getByRole('group', { name: 'Suggestions' })).toBeVisible()
+  await expect(list.getByRole('group', { name: 'Recent' })).toHaveCount(0)
+
+  // Typing searches every Iconify set, not only Orbit's.
+  await page.getByLabel('Search icons').fill('plane')
+  await expect(list.getByRole('option', { name: 'plane departure (tabler)' })).toBeVisible()
+  await expectAccessible(page)
+  await shot(page, `icon-popover-${isPhone(page) ? 'phone' : 'desktop'}.png`)
+  await list.getByRole('option', { name: 'plane (tabler)', exact: true }).click()
+
+  // The pick is a recent icon: the popover opens on it, and so does the dialog.
+  await editor.getByRole('button', { name: /^Icon: tabler:plane/ }).click()
+  await expect(list.getByRole('group', { name: 'Recent' }).getByRole('option', { name: 'plane (tabler)' })).toBeVisible()
+  await expect(page.getByPlaceholder('Search all icons')).toBeVisible()
+  await page.getByRole('button', { name: 'More icons…' }).click()
+
+  const dlg = page.getByRole('dialog', { name: 'Choose an icon' })
+  await expect(dlg.getByPlaceholder('Search all icons')).toBeVisible()
+  await expect(dlg.getByText('Recent', { exact: true })).toBeVisible()
+  await expect(dlg.getByRole('listbox', { name: 'Recent icons' }).getByRole('option', { name: 'plane (tabler)' })).toBeVisible()
+  await expectAccessible(page)
+  if (isPhone(page)) await expectNoPageScroll(page)
+  await shot(page, `icon-dialog-${isPhone(page) ? 'phone' : 'desktop'}.png`)
+
+  // Searching all sets from the dialog's default view.
+  await dlg.getByLabel('Search icons').fill('plane')
+  await expect(dlg.getByRole('listbox', { name: /icons$/ }).getByRole('option', { name: 'plane departure (tabler)' })).toBeVisible()
 })
 
 test('pick tabler:plane for a view from the icon dialog, reload, it renders', async ({ page }) => {

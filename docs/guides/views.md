@@ -249,15 +249,19 @@ change the filter instead.
 
 ## Icons
 
-Views, folders, labels & fields and people's avatars share one icon picker. It opens with Orbit's built-in icons
-(about 110, drawn by Orbit itself). **More icons…** opens the full browser: every icon set from [Iconify](https://iconify.design)
-(Tabler, Material Design, Simple Icons for brands, emoji sets and more), listed with its licence and author.
-Pick a set, narrow it with its categories, or search across all sets or inside the selected one; the arrow keys move
-through the grid, Enter chooses, and Select confirms. Recently used icons are kept on the device.
+Views, folders, labels & fields and people's avatars share one icon picker. The small picker opens on your **recent**
+icons, from any set. When you have only a few, Orbit's built-in icons (about 110, drawn by Orbit itself) follow as
+**suggestions**. Type to search every icon on [Iconify](https://iconify.design); built-in matches come first, and each
+icon's name and set show on hover and to screen readers. **More icons…** opens the full browser: it also starts on
+Recent, with the search box ready ("Search all icons"). It covers every Iconify set (Tabler, Material Design, Simple
+Icons for brands, emoji sets and more), listed with its licence and author. Pick a set in the sidebar to browse it
+by category or to search only inside it ("Search <set>"); **Orbit** is one of those sets. The arrow keys move
+through the grid, Enter chooses, and Select confirms. Choosing an icon in either picker adds it to the recent list
+(up to 24, kept on this device).
 
-![The icon browser on a computer: the Tabler Icons set searched for "plane", with the chosen icon previewed and named tabler:plane](../../site/public/screenshots/icon-picker.png "The icon browser: sets on the left, a grid, a preview")
+![The icon browser on a computer: it opens on Recent, with the search box "Search all icons" and the chosen icon previewed as tabler:plane](../../site/public/screenshots/icon-picker.png "The icon browser: sets on the left, recent icons, a preview")
 
-![The same browser on a phone: a set menu, the search box, the grid and the preview](../../site/public/screenshots/icon-picker-phone.png "On a phone the browser fills the screen")
+![The same browser on a phone: a set menu, the search box, recent icons and the preview](../../site/public/screenshots/icon-picker-phone.png "On a phone the browser fills the screen")
 
 An icon is stored as text: a bare name such as `flame` is a built-in icon, and `set:name` such as `tabler:plane` or
 `simple-icons:github` is an Iconify icon. Existing icons keep working unchanged. Orbit does not check that an Iconify
@@ -265,5 +269,5 @@ name exists; an unknown one shows a dashed circle.
 
 Icons outside the built-in set are loaded by your browser from the public Iconify API (`api.iconify.design`), not by
 the Orbit server, so those icons need that connection and the host learns which icons you view. If it cannot be
-reached, the picker still offers the built-in icons and shows a short message, and Iconify icons already in use show
+reached, the picker still offers your recent icons and the built-in icons and shows a short message, and Iconify icons already in use show
 a dashed circle until you reload the page. The icon licence is the set's own; check it for public use.
