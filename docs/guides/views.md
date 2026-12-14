@@ -252,8 +252,9 @@ change the filter instead.
 Views, folders, labels & fields and people's avatars share one icon picker. The small picker opens on your **recent**
 icons, from any set. When you have only a few, Orbit's built-in icons (about 110, drawn by Orbit itself) follow as
 **suggestions**. Type to search every icon on [Iconify](https://iconify.design); built-in matches come first, and each
-icon's name and set show on hover and to screen readers. **More icons…** opens the full browser: it also starts on
-Recent, with the search box ready ("Search all icons"). It covers every Iconify set (Tabler, Material Design, Simple
+icon's name and set show on hover and to screen readers. **More icons…** opens the full browser: it starts on
+Recent when you have recent icons (otherwise on Orbit's built-in suggestions), with the search box ready ("Search all
+icons"). It covers every Iconify set (Tabler, Material Design, Simple
 Icons for brands, emoji sets and more), listed with its licence and author. Pick a set in the sidebar to browse it
 by category or to search only inside it ("Search <set>"); **Orbit** is one of those sets. The arrow keys move
 through the grid, Enter chooses, and Select confirms. Choosing an icon in either picker adds it to the recent list
