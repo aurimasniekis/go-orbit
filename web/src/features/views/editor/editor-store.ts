@@ -1,6 +1,7 @@
 import * as React from 'react'
 import { Store, useSelector } from '@tanstack/react-store'
 import type { View, ViewLayout } from '@/lib/api/types'
+import type { IconStyle } from '@/lib/icon-style'
 import type { TemplateLabelKey } from './templates'
 
 /**
@@ -11,6 +12,8 @@ import type { TemplateLabelKey } from './templates'
 export interface ViewDraft {
   name: string
   icon: string
+  /** Unset (a template) means the default style. */
+  icon_style?: IconStyle
   description: string
   filter: string
   layout: ViewLayout
@@ -41,6 +44,7 @@ export interface EditorState {
 export const BLANK_DRAFT: ViewDraft = {
   name: '',
   icon: 'layers',
+  icon_style: {},
   description: '',
   filter: 'status != "done" && status != "archived"',
   layout: 'list',
@@ -54,6 +58,7 @@ export function draftOf(v: View): ViewDraft {
   return {
     name: v.name,
     icon: v.icon,
+    icon_style: { ...v.icon_style },
     description: v.description,
     filter: v.filter,
     layout: v.layout,

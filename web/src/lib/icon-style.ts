@@ -96,3 +96,53 @@ export function iconCSS(s: IconStyle | null | undefined): React.CSSProperties {
   if (transform) css.transform = transform
   return css
 }
+
+/** compactIconStyle is the style as the API takes it: only the fields that differ from the default ({} resets). */
+export function compactIconStyle(s: IconStyle | null | undefined): IconStyle {
+  const n = normalizeIconStyle(s)
+  const out: IconStyle = {}
+  if (n.color) out.color = n.color
+  if (n.rotate) out.rotate = n.rotate
+  if (n.h_flip) out.h_flip = true
+  if (n.v_flip) out.v_flip = true
+  return out
+}
+
+/** hexOf is #rrggbb for a 24-bit number. */
+export function hexOf(n: number): string {
+  return `#${(n & 0xffffff).toString(16).padStart(6, '0')}`
+}
+
+/** The colour a custom colour starts at when the user first picks Custom. */
+export const DEFAULT_CUSTOM_COLOR = hexOf(0x6366f1)
+
+function luminance(hex: string): number | null {
+  if (!HEX_COLOR_RE.test(hex)) return null
+  const lin = [1, 3, 5].map((i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+  }) as [number, number, number]
+  return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+}
+
+/** contrastRatio is the WCAG contrast ratio (1 to 21) of two #rrggbb colours; null when either is not one. */
+export function contrastRatio(a: string, b: string): number | null {
+  const la = luminance(a)
+  const lb = luminance(b)
+  if (la === null || lb === null) return null
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
+}
+
+/** The least contrast an icon colour should have against its background (WCAG for graphical objects). */
+export const MIN_ICON_CONTRAST = 3
+
+/**
+ * surfaceContrast is the contrast of a custom colour against the current theme's
+ * --bg-surface; null when it cannot be measured (not a #rrggbb colour, or the
+ * token is not a hex value).
+ */
+export function surfaceContrast(color: string): number | null {
+  if (typeof document === 'undefined' || !HEX_COLOR_RE.test(color)) return null
+  const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg-surface').trim()
+  return contrastRatio(color, bg)
+}

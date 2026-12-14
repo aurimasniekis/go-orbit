@@ -93,7 +93,7 @@ export function BotForm({
       <FilterField value={form.when} onChange={(when) => set({ when })} check={check} />
       <div className="flex flex-col gap-1.5">
         <Label>Avatar</Label>
-        <AvatarPicker name={shownName} color={form.color} icon={form.icon} onColor={(color) => set({ color })} onIcon={(icon) => set({ icon })} />
+        <AvatarPicker name={shownName} color={form.color} icon={form.icon} iconStyle={form.iconStyle} onColor={(color) => set({ color })} onIcon={(icon) => set({ icon })} onIconStyle={(iconStyle) => set({ iconStyle })} />
       </div>
       <div className="flex min-h-11 items-center justify-between gap-3 rounded-md border border-subtle bg-canvas px-3 py-2">
         <div className="min-w-0">

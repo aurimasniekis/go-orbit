@@ -309,7 +309,7 @@ function EditorBody({ heading }: { heading: boolean }) {
         {base && !base.system && !own && <p className="mb-3 rounded-md bg-elevated px-3 py-2 text-[13px] leading-5 text-secondary">Shared with you. Only its owner can save changes; duplicate it to make your own.</p>}
 
         <div className="flex items-start gap-2.5">
-          <IconPicker value={draft.icon} onChange={(icon) => updateDraft({ icon })} />
+          <IconPicker value={draft.icon} onChange={(icon) => updateDraft({ icon })} iconStyle={draft.icon_style} onStyleChange={(icon_style) => updateDraft({ icon_style })} />
           <div className="min-w-0 flex-1">
             <Input
               aria-label="View name"

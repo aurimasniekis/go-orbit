@@ -6,10 +6,12 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { matchCurated, mergeResults, pushRecent, readRecent, searchIcons, useDebounced } from '@/lib/iconify'
-import { iconNames, resolveIcon } from '@/lib/icons'
+import { iconNames } from '@/lib/icons'
 import { cn } from '@/lib/utils'
 import { iconLabel } from './IconGrid'
+import type { IconStyle } from '@/lib/icon-style'
 import { IconPickerDialog } from './IconPickerDialog'
+import { IconStyleControls } from './IconStyleControls'
 
 /** Below this many recent icons the empty popover adds Orbit suggestions. */
 const FEW_RECENT = 12
@@ -21,12 +23,11 @@ const SHOWN_MAX = 84
  * Typing searches every Iconify set, built-in matches first. "More icons…"
  * opens the full browser.
  */
-export function IconPicker({ value, onChange }: { value: string; onChange: (name: string) => void }) {
+export function IconPicker({ value, onChange, iconStyle, onStyleChange }: { value: string; onChange: (name: string) => void; iconStyle?: IconStyle | null; onStyleChange?: (s: IconStyle) => void }) {
   const [open, setOpen] = React.useState(false)
   const [q, setQ] = React.useState('')
   const [more, setMore] = React.useState(false)
   const [recent, setRecent] = React.useState<string[]>([])
-  const Icon = resolveIcon(value)
   const dq = useDebounced(q.trim().toLowerCase(), 250)
   const searching = q.trim().length >= 2
   const remote = useQuery({
@@ -67,7 +68,16 @@ export function IconPicker({ value, onChange }: { value: string; onChange: (name
 
   return (
     <>
-      <IconPickerDialog open={more} onOpenChange={setMore} value={value} onSelect={onChange} />
+      <IconPickerDialog
+        open={more}
+        onOpenChange={setMore}
+        value={value}
+        iconStyle={onStyleChange ? (iconStyle ?? {}) : undefined}
+        onSelect={(n, s) => {
+          onChange(n)
+          if (s) onStyleChange?.(s)
+        }}
+      />
       <Popover open={open} onOpenChange={onOpenChange}>
         <PopoverTrigger asChild>
           <button
@@ -75,7 +85,7 @@ export function IconPicker({ value, onChange }: { value: string; onChange: (name
             aria-label={`Icon: ${value || 'none'}. Change icon`}
             className="flex size-11 shrink-0 items-center justify-center rounded-md border border-default bg-canvas text-accent-fg transition-colors hover:border-strong hover:bg-surface-hover"
           >
-            <Icon className="size-5" strokeWidth={1.75} aria-hidden="true" />
+            <AppIcon name={value} className="size-5" iconStyle={iconStyle} />
           </button>
         </PopoverTrigger>
         <PopoverContent className="w-80 p-2">
@@ -83,7 +93,7 @@ export function IconPicker({ value, onChange }: { value: string; onChange: (name
             <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted" strokeWidth={1.75} aria-hidden="true" />
             <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search all icons" aria-label="Search icons" className="pl-8" autoFocus />
           </div>
-          <div role="listbox" aria-label="Icons" className="mt-2 max-h-64 overflow-y-auto">
+          <div role="listbox" aria-label="Icons" className={cn('mt-2 overflow-y-auto', onStyleChange ? 'max-h-44' : 'max-h-64')}>
             {groups.map((g) => (
               <div key={g.label} role="group" aria-label={g.label}>
                 <div aria-hidden="true" className="px-1 pt-1 pb-0.5 text-micro text-muted">
@@ -118,6 +128,7 @@ export function IconPicker({ value, onChange }: { value: string; onChange: (name
               Can't reach the Iconify icon service; showing built-in icons only.
             </p>
           )}
+          {onStyleChange && <IconStyleControls value={iconStyle} onChange={onStyleChange} className="mt-2 border-t border-subtle pt-2" />}
           <Button
             variant="ghost"
             block

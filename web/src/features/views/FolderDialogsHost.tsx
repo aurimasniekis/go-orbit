@@ -10,6 +10,7 @@ import { announce } from '@/lib/announce'
 import { errorMessage } from '@/lib/api/client'
 import { qk } from '@/lib/api/queries'
 import type { Folder } from '@/lib/api/types'
+import { compactIconStyle, type IconStyle } from '@/lib/icon-style'
 import { resolveStyledIcon } from '@/lib/styled-icon'
 import { cn } from '@/lib/utils'
 import { IconPicker } from './editor/sections'
@@ -51,6 +52,7 @@ function FolderFormDialog({ folder, parentId = '', onOpenChange }: { folder?: Fo
   const actions = useFolderActions()
   const [name, setName] = React.useState(folder?.name ?? '')
   const [icon, setIcon] = React.useState(folder?.icon ?? 'folder')
+  const [iconStyle, setIconStyle] = React.useState<IconStyle>(folder?.icon_style ?? {})
   const [description, setDescription] = React.useState(folder?.description ?? '')
   const [error, setError] = React.useState<string>()
   const [busy, setBusy] = React.useState(false)
@@ -65,8 +67,8 @@ function FolderFormDialog({ folder, parentId = '', onOpenChange }: { folder?: Fo
     }
     setBusy(true)
     try {
-      if (folder) await actions.update(folder, (i) => ({ ...i, name: n, icon, description: description.trim() }))
-      else await actions.create({ name: n, icon, description: description.trim(), parent_id: parentId })
+      if (folder) await actions.update(folder, (i) => ({ ...i, name: n, icon, icon_style: compactIconStyle(iconStyle), description: description.trim() }))
+      else await actions.create({ name: n, icon, icon_style: compactIconStyle(iconStyle), description: description.trim(), parent_id: parentId })
       onOpenChange(false)
     } catch (err) {
       setError(errorMessage(err))
@@ -90,7 +92,7 @@ function FolderFormDialog({ folder, parentId = '', onOpenChange }: { folder?: Fo
       >
         <form id={formId} onSubmit={submit} className="flex flex-col gap-4">
           <div className="flex items-end gap-3">
-            <IconPicker value={icon} onChange={setIcon} />
+            <IconPicker value={icon} onChange={setIcon} iconStyle={iconStyle} onStyleChange={setIconStyle} />
             <Field label="Name" className="min-w-0 flex-1" error={error} required>
               {(p) => <Input {...p} value={name} maxLength={80} onChange={(e) => setName(e.target.value)} autoFocus placeholder="Trips" />}
             </Field>

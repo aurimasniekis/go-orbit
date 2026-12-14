@@ -71,6 +71,7 @@ export function applyInput(v: View, input: ViewInput): View {
     name: input.name,
     slug: input.slug || v.slug,
     icon: input.icon ?? v.icon,
+    icon_style: input.icon_style ?? v.icon_style,
     description: input.description ?? v.description,
     filter: input.filter ?? v.filter,
     layout: (input.layout || 'list') as View['layout'],

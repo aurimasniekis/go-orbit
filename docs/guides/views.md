@@ -274,5 +274,22 @@ use show a dashed circle until you reload the page. The icon licence is the set'
 
 An icon can also have a style: a colour (one of the palette colours, or any `#rrggbb`), a rotation by quarter turns and
 a horizontal or vertical flip. Orbit draws the style everywhere the icon appears; palette colours follow the theme.
-The picker does not offer styles yet; set them through the API or an assistant (`icon_style` in
+
+Both pickers (and the avatar picker for people) have a **Style** row under the icons:
+
+- **Colour**: the default (the normal text colour), the six palette colours (Grey, Indigo, Violet, Green, Amber, Rose),
+  or **Custom colour**. Custom shows a colour chooser and a text field for a `#rrggbb` value. A custom colour with less
+  than 3:1 contrast against the surface it is drawn on gets a warning ("Low contrast"); the colour is still saved, so
+  the choice stays yours. Palette colours follow the theme and never warn.
+- **Rotate**: 0°, 90°, 180° or 270°, clockwise.
+- **Flip horizontally** and **Flip vertically**: toggles that can be combined with a rotation.
+- **Reset style** puts the colour, rotation and flips back to the default.
+
+In the small picker a style change applies to the icon button at once; in the full browser it is previewed beside the
+selected icon and applies with **Select**. Either way it is saved with the rest of the form (**Save** on a view, field or
+profile, **Save** or **Create** on a folder). Assistants and scripts set the same thing as `icon_style` (see
 [core-api.md](../contracts/core-api.md#icon-style)).
+
+![The icon picker on a computer with the Style row: colour swatches, rotation, flips and Reset style](../../site/public/screenshots/icon-style.png "The Style row of the icon picker")
+
+![The same Style row on a phone](../../site/public/screenshots/icon-style-phone.png "On a phone the Style row fits the picker")
