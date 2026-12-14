@@ -86,7 +86,7 @@ Desktop (≥ 1024 px): sidebar · main · optional right panel (inspector or Edi
 ≥ 1280 px and overlays with a scrim below.
 
 Sidebar, top to bottom: Logo · `Quick capture ⌘K` button · **Smart views** (Inbox, Today, Upcoming, Anytime,
-with counts) · **Views** (custom, + New view) · **Automations** (Pulse, Webhooks) · **System** (MCP, People &
+with counts) · **Views** (custom, with a + menu for New view and New folder) · **Automations** (Pulse, Webhooks) · **System** (MCP, People &
 bots, Settings) · footer: connection status dot + label, user avatar menu.
 
 Mobile (< 768 px, and the installed PWA): no sidebar. Bottom tab bar: Today · Inbox · Views · Search · More,

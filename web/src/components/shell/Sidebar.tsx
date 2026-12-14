@@ -5,6 +5,7 @@ import { FolderPlus, PanelLeftClose, PanelLeftOpen, Plus, Zap } from 'lucide-rea
 import { Logo } from '@/components/brand/Logo'
 import { IconButton } from '@/components/ui/button'
 import { KbdCombo } from '@/components/ui/kbd'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Tooltip } from '@/components/ui/tooltip'
 import { openComposer } from '@/features/composer/composer-store'
 import { openNewFolder } from '@/features/views/folder-dialogs'
@@ -12,7 +13,7 @@ import { openNewView } from '@/features/views/new-view'
 import { SidebarViews } from '@/features/views/SidebarViews'
 import { useViews } from '@/features/views/useViews'
 import { useConnection } from '@/lib/connection'
-import { resolveIcon } from '@/lib/icons'
+import { resolveStyledIcon } from '@/lib/styled-icon'
 import { SyncStatus } from '@/lib/offline/SyncStatus'
 import { useSession } from '@/lib/session'
 import { toggleSidebar } from '@/lib/ui-store'
@@ -75,14 +76,12 @@ export function Sidebar({ collapsed, canToggle }: { collapsed: boolean; canToggl
       <nav aria-label="Primary" className={cn('no-scrollbar min-h-0 flex-1 overflow-y-auto pb-4', collapsed ? 'px-2.5' : 'px-3')}>
         <NavGroup label="Smart views" collapsed={collapsed} first>
           {views.smart.map((v) => (
-            <NavLink key={v.slug} to={v.path} label={v.name} icon={resolveIcon(v.icon)} count={v.count} collapsed={collapsed} shortcut={v.shortcut} />
+            <NavLink key={v.slug} to={v.path} label={v.name} icon={resolveStyledIcon(v.icon, v.icon_style)} count={v.count} collapsed={collapsed} shortcut={v.shortcut} />
           ))}
         </NavGroup>
 
-        <NavGroup label="Views" collapsed={collapsed}>
+        <NavGroup label="Views" collapsed={collapsed} action={<NewMenu collapsed={collapsed} />}>
           <SidebarViews collapsed={collapsed} />
-          <NavButton label="New view" icon={Plus} onClick={() => openNewView()} collapsed={collapsed} muted />
-          <NavButton label="New folder" icon={FolderPlus} onClick={() => openNewFolder()} collapsed={collapsed} muted />
         </NavGroup>
 
         {automations.length > 0 && (
@@ -127,15 +126,50 @@ export function Sidebar({ collapsed, canToggle }: { collapsed: boolean; canToggl
   )
 }
 
-function NavGroup({ label, collapsed, first, children }: { label: string; collapsed: boolean; first?: boolean; children: React.ReactNode }) {
+/** NewMenu is the "+" beside the Views title: New view and New folder. */
+function NewMenu({ collapsed }: { collapsed: boolean }) {
+  const trigger = (
+    <DropdownMenuTrigger asChild>
+      <button
+        type="button"
+        aria-label="Add view or folder"
+        className={cn(
+          'flex items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-hover hover:text-primary',
+          collapsed ? 'size-10' : 'size-6 pointer-coarse:size-9',
+        )}
+      >
+        <Plus className="size-4" strokeWidth={1.75} aria-hidden="true" />
+      </button>
+    </DropdownMenuTrigger>
+  )
+  return (
+    <DropdownMenu>
+      {collapsed ? <Tooltip content="Add view or folder" side="right">{trigger}</Tooltip> : trigger}
+      <DropdownMenuContent align={collapsed ? 'start' : 'end'} className="w-44">
+        <DropdownMenuItem onSelect={() => openNewView()}>
+          <Plus strokeWidth={1.75} /> New view
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => openNewFolder()}>
+          <FolderPlus strokeWidth={1.75} /> New folder
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  )
+}
+
+function NavGroup({ label, collapsed, first, action, children }: { label: string; collapsed: boolean; first?: boolean; action?: React.ReactNode; children: React.ReactNode }) {
   const id = React.useId()
   return (
     <div className={cn(first ? 'mt-2' : collapsed ? 'mt-3 border-t border-subtle pt-3' : 'mt-6')}>
       {!collapsed && (
-        <p id={id} className="mb-1 px-2.5 text-micro text-muted">
-          {label}
-        </p>
+        <div className="mb-1 flex items-center justify-between pr-1 pl-2.5">
+          <p id={id} className="text-micro text-muted">
+            {label}
+          </p>
+          {action}
+        </div>
       )}
+      {collapsed && action && <div className="mb-1 flex justify-center">{action}</div>}
       <ul className="flex flex-col gap-px" aria-labelledby={collapsed ? undefined : id} aria-label={collapsed ? label : undefined}>
         {children}
       </ul>
@@ -179,26 +213,6 @@ function NavLink({ to, params, label, icon: Icon, count, collapsed, shortcut }: 
         </Tooltip>
       ) : (
         link
-      )}
-    </li>
-  )
-}
-
-function NavButton({ label, icon: Icon, onClick, collapsed, muted }: { label: string; icon: LucideIcon; onClick: () => void; collapsed: boolean; muted?: boolean }) {
-  const button = (
-    <button type="button" onClick={onClick} aria-label={collapsed ? label : undefined} className={cn(itemClass(collapsed), 'w-full', muted && 'text-muted')}>
-      <Icon className="size-4 shrink-0" strokeWidth={1.75} aria-hidden="true" />
-      {!collapsed && <span className="min-w-0 flex-1 truncate text-left">{label}</span>}
-    </button>
-  )
-  return (
-    <li>
-      {collapsed ? (
-        <Tooltip content={label} side="right">
-          {button}
-        </Tooltip>
-      ) : (
-        button
       )}
     </li>
   )

@@ -91,6 +91,15 @@ func waitOutcomes(t *testing.T, c *apptest.Client, q string, n int) pulseLog {
 	return l
 }
 
+// republishUntil publishes before every check until the query matches an outcome, so the test does not
+// depend on when the bus stops treating the event id as a duplicate.
+func republishUntil(t *testing.T, c *apptest.Client, q string, publish func()) pulseLog {
+	t.Helper()
+	var l pulseLog
+	eventually(t, q, func() bool { publish(); l = pulseEvents(t, c, q); return len(l.Items) >= 1 })
+	return l
+}
+
 var githubRule = map[string]any{
 	"name": "Review requests", "subject": "evt.github.pr.>", "action": "create_item",
 	"when": `type == "github.pr.review_requested.v1" && payload.requested_reviewer == "me"`,
@@ -353,9 +362,11 @@ func TestPulseRedeliveryDoesNotDuplicate(t *testing.T) {
 	const id = "01JEVT00000000000000000REDL"
 	srv.Publish("evt.github.pr.review_requested", id, "github.pr.review_requested.v1", "pulse-github", prPayload("Once"))
 	waitOutcomes(t, e.Admin, "outcome=matched", 1)
-	time.Sleep(300 * time.Millisecond) // past the bus's duplicate window: the same event id is delivered again
-	srv.Publish("evt.github.pr.review_requested", id, "github.pr.review_requested.v1", "pulse-github", prPayload("Once"))
-	l := waitOutcomes(t, e.Admin, "outcome=duplicate", 1)
+	// The bus drops a publish inside its duplicate window and its expiry is not exact under load, so
+	// republish until the same event id is accepted and delivered again.
+	l := republishUntil(t, e.Admin, "outcome=duplicate", func() {
+		srv.Publish("evt.github.pr.review_requested", id, "github.pr.review_requested.v1", "pulse-github", prPayload("Once"))
+	})
 	if l.Items[0].EventID != id {
 		t.Fatalf("duplicate %+v", l.Items)
 	}
@@ -403,9 +414,9 @@ func TestPulseUpdateRuleByCorrelationLabel(t *testing.T) {
 		t.Fatalf("updated item %+v", it)
 	}
 	// Redelivery of the update is a duplicate and leaves the item alone.
-	time.Sleep(300 * time.Millisecond)
-	srv.Publish("evt.shop.package.delivered", "01JEVT00000000000000000D01", "shop.package.delivered.v1", "shop", map[string]any{"tracking": "1Z9"})
-	waitOutcomes(t, e.Admin, "rule_id="+delivered.ID+"&outcome=duplicate", 1)
+	republishUntil(t, e.Admin, "rule_id="+delivered.ID+"&outcome=duplicate", func() {
+		srv.Publish("evt.shop.package.delivered", "01JEVT00000000000000000D01", "shop.package.delivered.v1", "shop", map[string]any{"tracking": "1Z9"})
+	})
 	rev := it.Revision
 	e.Admin.MustDo(http.MethodGet, "/items/"+itemID, nil, 200, &it)
 	if it.Revision != rev {

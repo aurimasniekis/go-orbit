@@ -5,7 +5,6 @@ import { Store, useSelector } from '@tanstack/react-store'
 import type { Permission, SessionInfo } from '@/lib/session'
 import { can } from '@/lib/session'
 import type { LayoutMode } from '@/lib/platform'
-import { resolveIcon } from '@/lib/icons'
 import { resolveStyledIcon } from '@/lib/styled-icon'
 import type { NavViews } from '@/features/views/useViews'
 import { openNewFolder } from '@/features/views/folder-dialogs'
@@ -217,7 +216,7 @@ registerPaletteEntries('core.views', ({ views, tree }) => [
       id: `view.${v.slug}`,
       group: 'Views',
       label: v.name,
-      icon: resolveIcon(v.icon),
+      icon: resolveStyledIcon(v.icon, v.icon_style),
       shortcut: v.shortcut,
       keywords: ['view', 'smart'],
       perform: (ctx) => ctx.navigate(v.path),
