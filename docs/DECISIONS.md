@@ -342,6 +342,19 @@ the page and the service worker under a lock. A stale edit is dropped with a not
 **Why.** Visibility is checked by the ordinary read path, so the stream cannot leak content.
 **Rejected.** Pushing full objects over the stream.
 
+### Icon style is one object next to the icon
+**Decision.** How an icon is drawn (colour token or `#rrggbb`, quarter-turn rotation, horizontal and vertical flip)
+is one `icon_style` object beside the `icon` name on views, view folders, label keys and people, stored as one JSON
+column. Omitted on update, it is kept; sent, it replaces the whole style
+([core-api.md](contracts/core-api.md#icon-style)).
+**Why.** The icon name stays a plain, validated name that every existing client (the UI, MCP assistants, the
+Terraform provider) keeps reading unchanged. One object is one optional Terraform nested attribute and one MCP
+argument, avoids four new top-level fields per entity (and an `icon_color` next to a person's avatar `color`), and a
+later field (an opacity, say) needs no migration. Keeping an omitted style lets older clients' full `PUT`s through
+without wiping it. Size and inline alignment are left out: they belong to the place that draws the icon.
+**Rejected.** Encoding the style in the icon string (`tabler:plane?rotate=90`), which breaks name validation and
+every client that reads the name; separate `icon_color`/`icon_rotate`/`icon_flip` fields and columns.
+
 ## Parked
 
 Not decided against; left out of this version: sub-items, recurring items, S3-compatible attachment storage, a light

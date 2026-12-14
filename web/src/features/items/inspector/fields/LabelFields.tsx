@@ -7,7 +7,7 @@ import { FieldNameMenu, useCanEditFields } from '@/features/labels/EditFieldMenu
 import { valueFromName, withValue } from '@/features/labels/model'
 import { useLabelKeyWriter } from '@/features/labels/mutations'
 import type { Item, LabelKey } from '@/lib/api/types'
-import { resolveIcon } from '@/lib/icons'
+import { resolveStyledIcon } from '@/lib/styled-icon'
 import { cn } from '@/lib/utils'
 import { Combobox } from '../../components/Combobox'
 import { fromLocalInput, toLocalInput } from '../../dates'
@@ -77,7 +77,7 @@ function LabelRow({ labelKey, def, value, autoFocus, onCommit, onRemove }: { lab
   else editor = <TextValueEditor id={id} labelKey={labelKey} label={name} value={value} autoFocus={autoFocus} onCommit={onCommit} />
 
   return (
-    <DetailRow icon={def?.icon ? resolveIcon(def.icon) : Tag} label={menu ? <FieldNameMenu labelKey={labelKey} name={name} /> : name} htmlFor={menu ? undefined : id} className="group/label">
+    <DetailRow icon={def?.icon ? resolveStyledIcon(def.icon, def.icon_style) : Tag} label={menu ? <FieldNameMenu labelKey={labelKey} name={name} /> : name} htmlFor={menu ? undefined : id} className="group/label">
       {editor}
       <button
         type="button"

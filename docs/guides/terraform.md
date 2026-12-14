@@ -16,7 +16,7 @@ pointer; the provider's own [docs](../../../terraform-provider-orbit/docs/index.
 
 The `icon` of a label key, view or person is a lucide name (`flame`) or an Iconify name `set:name` such as
 `tabler:plane` ([views.md](views.md#icons)); the provider checks the syntax when you plan and the server
-validates it again.
+validates it again. The server also stores an `icon_style` (colour, rotation, flips; [core-api.md](../contracts/core-api.md#icon-style)) for each of them; the provider does not manage it yet, and because an update without it keeps the current style, applying a configuration never resets a style set in the web UI.
 
 Data sources: `orbit_label_key`, `orbit_label_keys`, `orbit_view`, `orbit_views`, `orbit_person`, `orbit_people`,
 `orbit_items` and `orbit_integrations_status`.

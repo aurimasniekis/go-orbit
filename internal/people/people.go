@@ -65,17 +65,18 @@ var (
 
 // Person is a human (a user) or a webhook persona.
 type Person struct {
-	ID          string         `json:"id"`
-	Handle      string         `json:"handle" doc:"Mention handle, without @."`
-	DisplayName string         `json:"display_name"`
-	Kind        string         `json:"kind" enum:"human,webhook"`
-	UserID      string         `json:"user_id,omitempty" doc:"The user a human person stands for."`
-	Color       string         `json:"color" enum:"neutral,primary,time,location,urgent,mcp" doc:"Avatar colour token."`
-	Icon        string         `json:"icon" doc:"Avatar icon: a lucide name or an Iconify name set:name; empty for initials."`
-	Webhook     *PersonWebhook `json:"webhook" doc:"Webhook settings; null for humans."`
-	CreatedAt   time.Time      `json:"created_at"`
-	UpdatedAt   time.Time      `json:"updated_at"`
-	Revision    int64          `json:"revision"`
+	ID          string          `json:"id"`
+	Handle      string          `json:"handle" doc:"Mention handle, without @."`
+	DisplayName string          `json:"display_name"`
+	Kind        string          `json:"kind" enum:"human,webhook"`
+	UserID      string          `json:"user_id,omitempty" doc:"The user a human person stands for."`
+	Color       string          `json:"color" enum:"neutral,primary,time,location,urgent,mcp" doc:"Avatar colour token."`
+	Icon        string          `json:"icon" doc:"Avatar icon: a lucide name or an Iconify name set:name; empty for initials."`
+	IconStyle   icons.IconStyle `json:"icon_style" doc:"How the avatar icon is drawn: colour, rotation and flips (the avatar itself keeps color)."`
+	Webhook     *PersonWebhook  `json:"webhook" doc:"Webhook settings; null for humans."`
+	CreatedAt   time.Time       `json:"created_at"`
+	UpdatedAt   time.Time       `json:"updated_at"`
+	Revision    int64           `json:"revision"`
 }
 
 // PersonWebhook holds a persona's delivery settings (never its secrets).
@@ -107,6 +108,7 @@ type PersonInput struct {
 	DisplayName string            `json:"display_name,omitempty" maxLength:"120"`
 	Color       string            `json:"color,omitempty" enum:"neutral,primary,time,location,urgent,mcp," doc:"Default mcp."`
 	Icon        string            `json:"icon,omitempty" maxLength:"128" doc:"Avatar icon: a lucide name (bot) or any Iconify name set:name (tabler:robot); empty for initials."`
+	IconStyle   *icons.IconStyle  `json:"icon_style,omitempty" doc:"How the avatar icon is drawn: colour, rotation and flips. The colour tints the icon only; color stays the avatar colour. Omitted: the default."`
 	URL         string            `json:"url" minLength:"1" maxLength:"2048" doc:"Public http(s) URL that receives the POST. Private, loopback and cloud metadata addresses are refused."`
 	Enabled     *bool             `json:"enabled,omitempty" doc:"Default true."`
 	When        string            `json:"when,omitempty" maxLength:"2000" doc:"Optional filter expression; the persona fires only for items that match it."`
@@ -120,6 +122,7 @@ type PersonPatch struct {
 	DisplayName *string           `json:"display_name,omitempty" maxLength:"120"`
 	Color       *string           `json:"color,omitempty" enum:"neutral,primary,time,location,urgent,mcp"`
 	Icon        *string           `json:"icon,omitempty" maxLength:"128"`
+	IconStyle   *icons.IconStyle  `json:"icon_style,omitempty" doc:"How the avatar icon is drawn: colour, rotation and flips. The colour tints the icon only; color stays the avatar colour. Omitted: unchanged; {} resets it. Sent fields replace the whole style."`
 	URL         *string           `json:"url,omitempty" minLength:"1" maxLength:"2048" doc:"Webhook personas only."`
 	Enabled     *bool             `json:"enabled,omitempty" doc:"Webhook personas only. Enabling clears disabled_reason."`
 	When        *string           `json:"when,omitempty" maxLength:"2000" doc:"Webhook personas only; empty removes the filter."`
@@ -128,10 +131,11 @@ type PersonPatch struct {
 
 // OwnPersonPatch changes the caller's own human person.
 type OwnPersonPatch struct {
-	Handle      *string `json:"handle,omitempty" minLength:"1" maxLength:"48"`
-	DisplayName *string `json:"display_name,omitempty" maxLength:"120"`
-	Color       *string `json:"color,omitempty" enum:"neutral,primary,time,location,urgent,mcp"`
-	Icon        *string `json:"icon,omitempty" maxLength:"128"`
+	Handle      *string          `json:"handle,omitempty" minLength:"1" maxLength:"48"`
+	DisplayName *string          `json:"display_name,omitempty" maxLength:"120"`
+	Color       *string          `json:"color,omitempty" enum:"neutral,primary,time,location,urgent,mcp"`
+	Icon        *string          `json:"icon,omitempty" maxLength:"128"`
+	IconStyle   *icons.IconStyle `json:"icon_style,omitempty" doc:"How the avatar icon is drawn: colour, rotation and flips. The colour tints the icon only; color stays the avatar colour. Omitted: unchanged; {} resets it. Sent fields replace the whole style."`
 }
 
 // Service manages people.
@@ -156,19 +160,20 @@ type row struct {
 	prevUntil                      sql.NullInt64
 }
 
-const cols = `id, handle, display_name, kind, coalesce(user_id, ''), color, icon, webhook_url, webhook_enabled, webhook_when, header_names,
+const cols = `id, handle, display_name, kind, coalesce(user_id, ''), color, icon, icon_style, webhook_url, webhook_enabled, webhook_when, header_names,
 	headers_enc, secret_enc, prev_secret_enc, prev_secret_until, disabled_reason, created_at, updated_at, revision`
 
 func scan(sc store.Scanner) (*row, error) {
 	var r row
-	var webURL, when, names, reason string
+	var webURL, when, names, reason, style string
 	var enabled bool
 	var created, updated int64
-	if err := sc.Scan(&r.ID, &r.Handle, &r.DisplayName, &r.Kind, &r.UserID, &r.Color, &r.Icon, &webURL, &enabled, &when, &names,
+	if err := sc.Scan(&r.ID, &r.Handle, &r.DisplayName, &r.Kind, &r.UserID, &r.Color, &r.Icon, &style, &webURL, &enabled, &when, &names,
 		&r.headersEnc, &r.secretEnc, &r.prevEnc, &r.prevUntil, &reason, &created, &updated, &r.Revision); err != nil {
 		return nil, err
 	}
 	r.CreatedAt, r.UpdatedAt = domain.FromMS(created), domain.FromMS(updated)
+	r.IconStyle = icons.DecodeStyle(style)
 	if r.Kind == KindWebhook {
 		w := &PersonWebhook{URL: webURL, Enabled: enabled, When: when, HeaderNames: []string{}, DisabledReason: reason}
 		_ = json.Unmarshal([]byte(names), &w.HeaderNames)
@@ -396,6 +401,7 @@ func (s *Service) Create(ctx context.Context, in PersonInput) (*PersonWithSecret
 	var v domain.Validator
 	validHandle(&v, in.Handle)
 	validLook(&v, in.DisplayName, in.Color, in.Icon)
+	domain.CheckIconStyle(&v, in.IconStyle)
 	if err := v.Err(); err != nil {
 		return nil, err
 	}
@@ -418,9 +424,9 @@ func (s *Service) Create(ctx context.Context, in PersonInput) (*PersonWithSecret
 		if len(headers) > 0 {
 			hdrEnc = s.Box.Seal([]byte(jsonText(headers)), aad(id, "headers"))
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO people(id, handle, display_name, kind, color, icon, webhook_url, webhook_enabled, webhook_when,
-			header_names, headers_enc, secret_enc, created_at, updated_at) VALUES (?, ?, ?, 'webhook', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			id, in.Handle, in.DisplayName, in.Color, in.Icon, in.URL, enabled, strings.TrimSpace(in.When), jsonText(names), hdrEnc,
+		if _, err := tx.ExecContext(ctx, `INSERT INTO people(id, handle, display_name, kind, color, icon, icon_style, webhook_url, webhook_enabled, webhook_when,
+			header_names, headers_enc, secret_enc, created_at, updated_at) VALUES (?, ?, ?, 'webhook', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			id, in.Handle, in.DisplayName, in.Color, in.Icon, domain.IconStyleOr(in.IconStyle, icons.IconStyle{}).Encode(), in.URL, enabled, strings.TrimSpace(in.When), jsonText(names), hdrEnc,
 			s.Box.Seal([]byte(secret), aad(id, "secret")), domain.MS(now), domain.MS(now)); err != nil {
 			return uniqueErr(err)
 		}
@@ -475,7 +481,7 @@ func (s *Service) UpdateOwn(ctx context.Context, rev int64, in OwnPersonPatch) (
 		if err := domain.CheckRevision(rev, cur.Revision); err != nil {
 			return err
 		}
-		return s.update(ctx, tx, now, cur, PersonPatch{Handle: in.Handle, DisplayName: in.DisplayName, Color: in.Color, Icon: in.Icon})
+		return s.update(ctx, tx, now, cur, PersonPatch{Handle: in.Handle, DisplayName: in.DisplayName, Color: in.Color, Icon: in.Icon, IconStyle: in.IconStyle})
 	})
 	if err != nil {
 		return nil, err
@@ -505,9 +511,14 @@ func (s *Service) update(ctx context.Context, tx *sql.Tx, now time.Time, cur *ro
 		next.Icon = *in.Icon
 		changed = append(changed, "icon")
 	}
+	if in.IconStyle != nil {
+		next.IconStyle = *in.IconStyle
+		changed = append(changed, "icon_style")
+	}
 	var v domain.Validator
 	validHandle(&v, next.Handle)
 	validLook(&v, next.DisplayName, next.Color, next.Icon)
+	domain.CheckIconStyle(&v, in.IconStyle)
 	if err := v.Err(); err != nil {
 		return err
 	}
@@ -552,9 +563,9 @@ func (s *Service) update(ctx context.Context, tx *sql.Tx, now time.Time, cur *ro
 	if names == nil {
 		names = []string{}
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE people SET handle = ?, display_name = ?, color = ?, icon = ?, webhook_url = ?, webhook_enabled = ?,
+	if _, err := tx.ExecContext(ctx, `UPDATE people SET handle = ?, display_name = ?, color = ?, icon = ?, icon_style = ?, webhook_url = ?, webhook_enabled = ?,
 		webhook_when = ?, header_names = ?, headers_enc = ?, disabled_reason = ?, updated_at = ?, revision = revision + 1 WHERE id = ?`,
-		next.Handle, next.DisplayName, next.Color, next.Icon, w.URL, w.Enabled, w.When, jsonText(names), hdrEnc, w.DisabledReason,
+		next.Handle, next.DisplayName, next.Color, next.Icon, next.IconStyle.Encode(), w.URL, w.Enabled, w.When, jsonText(names), hdrEnc, w.DisabledReason,
 		domain.MS(now), cur.ID); err != nil {
 		return uniqueErr(err)
 	}

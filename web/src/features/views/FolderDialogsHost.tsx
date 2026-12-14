@@ -10,7 +10,7 @@ import { announce } from '@/lib/announce'
 import { errorMessage } from '@/lib/api/client'
 import { qk } from '@/lib/api/queries'
 import type { Folder } from '@/lib/api/types'
-import { resolveIcon } from '@/lib/icons'
+import { resolveStyledIcon } from '@/lib/styled-icon'
 import { cn } from '@/lib/utils'
 import { IconPicker } from './editor/sections'
 import { getFolder } from './folder-api'
@@ -165,7 +165,7 @@ function MoveToDialog({ nodeId, onOpenChange }: { nodeId: string; onOpenChange: 
           {targets.map((t) => {
             const id = t.folder?.id ?? null
             const on = choice === id
-            const Icon = resolveIcon(t.folder ? t.folder.folder.icon || 'folder' : 'layers')
+            const Icon = t.folder ? resolveStyledIcon(t.folder.folder.icon || 'folder', t.folder.folder.icon_style) : resolveStyledIcon('layers', null)
             return (
               <button
                 key={id ?? 'top'}

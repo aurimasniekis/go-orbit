@@ -64,6 +64,7 @@ export function makeLabelKey(over: Partial<LabelKey> = {}): LabelKey {
     name: 'Urgency',
     type: 'enum',
     icon: 'flame',
+    icon_style: {},
     values: [
       { value: 'high', name: 'High', color: 'urgent' },
       { value: 'medium', name: 'Medium', color: 'time' },

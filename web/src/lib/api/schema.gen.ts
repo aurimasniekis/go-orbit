@@ -755,7 +755,7 @@ export interface paths {
         get: operations["get-label-key"];
         /**
          * Replace a label key
-         * @description Replaces the name, type, icon, values and position. The key itself cannot change. Send the revision as If-Match, quoted or not (r3 or "r3"), or * to overwrite.
+         * @description Replaces the name, type, icon, values and position; an omitted icon_style keeps the current one. The key itself cannot change. Send the revision as If-Match, quoted or not (r3 or "r3"), or * to overwrite.
          */
         put: operations["update-label-key"];
         post?: never;
@@ -1104,7 +1104,7 @@ export interface paths {
         head?: never;
         /**
          * Change your own person
-         * @description Changes your handle, display name, colour or icon. Send the revision as If-Match, quoted or not (r3 or "r3"), or * to overwrite.
+         * @description Changes your handle, display name, colour, icon or icon_style. Send the revision as If-Match, quoted or not (r3 or "r3"), or * to overwrite.
          */
         patch: operations["update-my-person"];
         trace?: never;
@@ -1728,7 +1728,7 @@ export interface paths {
         get: operations["get-view-folder"];
         /**
          * Replace a view folder
-         * @description Replaces name, icon, description and shared_with. An omitted parent_id or position keeps the folder where it is; parent_id "" moves it to the top level and another folder id moves it last into that folder (422 folder_cycle into itself or below, folder_too_deep past 4 levels). Moving a folder into a shared folder shares it, and everything inside it, with that folder's people; moving it out stops that. Only the owner changes a folder (409 otherwise); on a shared folder with share_root you may change only parent_id (one of your own folders) and position, for you only. Send the revision as If-Match, quoted or not, or * to overwrite.
+         * @description Replaces name, icon, description and shared_with; an omitted icon_style keeps the current one. An omitted parent_id or position keeps the folder where it is; parent_id "" moves it to the top level and another folder id moves it last into that folder (422 folder_cycle into itself or below, folder_too_deep past 4 levels). Moving a folder into a shared folder shares it, and everything inside it, with that folder's people; moving it out stops that. Only the owner changes a folder (409 otherwise); on a shared folder with share_root you may change only parent_id (one of your own folders) and position, for you only. Send the revision as If-Match, quoted or not, or * to overwrite.
          */
         put: operations["update-view-folder"];
         post?: never;
@@ -1820,7 +1820,7 @@ export interface paths {
         get: operations["get-view"];
         /**
          * Replace a view
-         * @description Replaces every editable field. Built-in views keep their slug; on them your layout, group_by, sort, visible_fields and options are saved for you only (personalized), while name, icon, description, filter and position change for everyone. Only the owner changes a custom view; on a view shared with you only folder_id (one of your own folders) and position may differ, and they change for you only. An omitted folder_id keeps the view in its folder; "" moves it to the top level. Send the revision as If-Match, quoted or not (r3 or "r3"), or * to overwrite.
+         * @description Replaces every editable field; an omitted icon_style keeps the current one. Built-in views keep their slug; on them your layout, group_by, sort, visible_fields and options are saved for you only (personalized), while name, icon, icon_style, description, filter and position change for everyone. Only the owner changes a custom view; on a view shared with you only folder_id (one of your own folders) and position may differ, and they change for you only. An omitted folder_id keeps the view in its folder; "" moves it to the top level. Send the revision as If-Match, quoted or not (r3 or "r3"), or * to overwrite.
          */
         put: operations["update-view"];
         post?: never;
@@ -2433,6 +2433,8 @@ export interface components {
             description: string;
             /** @description Icon: a lucide name (flame) or any Iconify name set:name (tabler:plane, simple-icons:github); empty for the default. */
             icon: string;
+            /** @description How the icon is drawn: colour, rotation and flips. */
+            icon_style: components["schemas"]["IconStyle"];
             id: string;
             name: string;
             owner_id: string;
@@ -2475,6 +2477,8 @@ export interface components {
             description?: string;
             /** @description Icon: a lucide name (flame) or any Iconify name set:name (tabler:plane, simple-icons:github); empty for the default. */
             icon?: string;
+            /** @description How the icon is drawn: colour, rotation and flips. Omitted: unchanged on update, the default on create; {} resets it. Sent fields replace the whole style. */
+            icon_style?: components["schemas"]["IconStyle"];
             name: string;
             /** @description Parent folder id; "" for the top level. On update, omitted keeps the folder where it is. */
             parent_id?: string;
@@ -2488,11 +2492,26 @@ export interface components {
         };
         FolderRef: {
             icon: string;
+            icon_style: components["schemas"]["IconStyle"];
             id: string;
             name: string;
         };
         GrantsOutBody: {
             items: components["schemas"]["OAuthGrant"][];
+        };
+        IconStyle: {
+            /** @description Icon colour: a colour token (neutral, primary, time, location, urgent, mcp) or a custom #rrggbb; empty for the colour of the surrounding text. */
+            color?: string;
+            /** @description Mirror the icon horizontally. */
+            h_flip?: boolean;
+            /**
+             * Format: int64
+             * @description Clockwise rotation in degrees: 0, 90, 180 or 270.
+             * @enum {integer}
+             */
+            rotate?: 0 | 90 | 180 | 270;
+            /** @description Mirror the icon vertically. */
+            v_flip?: boolean;
         };
         IntegrationsStatus: {
             /** @description Calendar providers usable on this server and your calendar accounts. */
@@ -2686,6 +2705,8 @@ export interface components {
             /** Format: date-time */
             created_at: string;
             icon: string;
+            /** @description How the icon is drawn: colour, rotation and flips. */
+            icon_style: components["schemas"]["IconStyle"];
             id: string;
             /**
              * Format: int64
@@ -2709,6 +2730,8 @@ export interface components {
         LabelKeyInput: {
             /** @description Icon: a lucide name (flame) or any Iconify name set:name (tabler:plane, simple-icons:github); empty for the default. */
             icon?: string;
+            /** @description How the icon is drawn: colour, rotation and flips. Omitted: unchanged on update, the default on create; {} resets it. Sent fields replace the whole style. */
+            icon_style?: components["schemas"]["IconStyle"];
             /** @description Required on create; cannot change afterwards. */
             key?: string;
             /** @description Display name; defaults to the title-cased key. */
@@ -3029,6 +3052,8 @@ export interface components {
             display_name?: string;
             handle?: string;
             icon?: string;
+            /** @description How the avatar icon is drawn: colour, rotation and flips. The colour tints the icon only; color stays the avatar colour. Omitted: unchanged; {} resets it. Sent fields replace the whole style. */
+            icon_style?: components["schemas"]["IconStyle"];
         };
         PageAuditEntry: {
             items: components["schemas"]["AuditEntry"][];
@@ -3151,6 +3176,8 @@ export interface components {
             handle: string;
             /** @description Avatar icon: a lucide name or an Iconify name set:name; empty for initials. */
             icon: string;
+            /** @description How the avatar icon is drawn: colour, rotation and flips (the avatar itself keeps color). */
+            icon_style: components["schemas"]["IconStyle"];
             id: string;
             /** @enum {string} */
             kind: "human" | "webhook";
@@ -3180,6 +3207,8 @@ export interface components {
             };
             /** @description Avatar icon: a lucide name (bot) or any Iconify name set:name (tabler:robot); empty for initials. */
             icon?: string;
+            /** @description How the avatar icon is drawn: colour, rotation and flips. The colour tints the icon only; color stays the avatar colour. Omitted: the default. */
+            icon_style?: components["schemas"]["IconStyle"];
             /** @description Public http(s) URL that receives the POST. Private, loopback and cloud metadata addresses are refused. */
             url: string;
             /** @description Optional filter expression; the persona fires only for items that match it. */
@@ -3197,6 +3226,8 @@ export interface components {
                 [key: string]: string;
             };
             icon?: string;
+            /** @description How the avatar icon is drawn: colour, rotation and flips. The colour tints the icon only; color stays the avatar colour. Omitted: unchanged; {} resets it. Sent fields replace the whole style. */
+            icon_style?: components["schemas"]["IconStyle"];
             /** @description Webhook personas only. */
             url?: string;
             /** @description Webhook personas only; empty removes the filter. */
@@ -3234,6 +3265,8 @@ export interface components {
             handle: string;
             /** @description Avatar icon: a lucide name or an Iconify name set:name; empty for initials. */
             icon: string;
+            /** @description How the avatar icon is drawn: colour, rotation and flips (the avatar itself keeps color). */
+            icon_style: components["schemas"]["IconStyle"];
             id: string;
             /** @enum {string} */
             kind: "human" | "webhook";
@@ -3822,6 +3855,8 @@ export interface components {
             /** @description "", status, source, due, or labels.<key>. */
             group_by: string;
             icon: string;
+            /** @description How the icon is drawn: colour, rotation and flips. */
+            icon_style: components["schemas"]["IconStyle"];
             id: string;
             /**
              * Format: int64
@@ -3861,6 +3896,8 @@ export interface components {
             group_by?: string;
             /** @description Icon: a lucide name (flame) or any Iconify name set:name (tabler:plane, simple-icons:github); empty for the default. */
             icon?: string;
+            /** @description How the icon is drawn: colour, rotation and flips. Omitted: unchanged on update, the default on create; {} resets it. Sent fields replace the whole style. */
+            icon_style?: components["schemas"]["IconStyle"];
             /**
              * @description Defaults to list.
              * @enum {string}

@@ -69,8 +69,8 @@ func (h *Views) Register(a *api.API) {
 		Body views.ViewInput
 	}
 	api.Register(a, api.Op{ID: "update-view", Method: http.MethodPut, Path: "/views/{id}", Summary: "Replace a view",
-		Description: "Replaces every editable field. Built-in views keep their slug; on them your layout, group_by, sort, visible_fields and " +
-			"options are saved for you only (personalized), while name, icon, description, filter and position change for everyone. Only the " +
+		Description: "Replaces every editable field; an omitted icon_style keeps the current one. Built-in views keep their slug; on them your layout, group_by, sort, visible_fields and " +
+			"options are saved for you only (personalized), while name, icon, icon_style, description, filter and position change for everyone. Only the " +
 			"owner changes a custom view; on a view shared with you only folder_id (one of your own folders) and position may differ, and they " +
 			"change for you only. An omitted folder_id keeps the view in its folder; \"\" moves it to the top level. Send the revision as " +
 			"If-Match, quoted or not (r3 or \"r3\"), or * to overwrite.",

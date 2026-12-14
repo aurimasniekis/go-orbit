@@ -16,7 +16,7 @@ import { flattenPages, itemListQuery, useLabelKeys } from '@/features/items/quer
 import type { ListParams } from '@/features/items/api'
 import { viewsQuery } from '@/lib/api/queries'
 import type { Item, View, ViewLayout } from '@/lib/api/types'
-import { resolveIcon } from '@/lib/icons'
+import { resolveStyledIcon } from '@/lib/styled-icon'
 import { useShortcut } from '@/lib/shortcuts'
 import { cn } from '@/lib/utils'
 import { openEditView, updateDraft, usePreviewDraft, useViewEditor } from './editor/editor-store'
@@ -147,7 +147,7 @@ function ViewBody({ slug, view: savedView, viewParam }: { slug: string; view: Vi
   const [selectedId, setSelectedId] = React.useState<string | undefined>(inspector.itemId)
 
   const name = view?.name || smart?.name || slug
-  const icon = resolveIcon(view?.icon || smart?.icon)
+  const icon = resolveStyledIcon(view?.icon || smart?.icon, view?.icon_style)
   const description = view?.description || smart?.description
   const groupBy = view?.group_by ?? smartGroupBy[slug] ?? ''
   const sort = view?.sort ?? ''

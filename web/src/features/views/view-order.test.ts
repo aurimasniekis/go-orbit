@@ -15,6 +15,7 @@ const v = (id: string, name: string, position: number, owner = 'usr_me'): View =
     owner_id: owner,
     system: false,
     icon: 'layers',
+    icon_style: {},
     description: '',
     filter: '',
     layout: 'list',
