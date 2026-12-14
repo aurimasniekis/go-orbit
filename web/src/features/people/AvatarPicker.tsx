@@ -1,7 +1,12 @@
 import * as React from 'react'
-import { Check } from 'lucide-react'
+import { useQuery } from '@tanstack/react-query'
+import { Check, Search } from 'lucide-react'
+import { AppIcon } from '@/components/AppIcon'
+import { iconLabel } from '@/components/icon-picker/IconGrid'
 import { IconPickerDialog } from '@/components/icon-picker/IconPickerDialog'
-import { resolveIcon } from '@/lib/icons'
+import { Input } from '@/components/ui/input'
+import { matchCurated, mergeResults, pushRecent, readRecent, searchIcons, useDebounced } from '@/lib/iconify'
+import { iconNames } from '@/lib/icons'
 import { cn } from '@/lib/utils'
 import type { PersonColor } from './api'
 import { AVATAR_ICONS, COLORS, PersonAvatar } from './PersonAvatar'
@@ -25,6 +30,30 @@ export function AvatarPicker({
   disabled?: boolean
 }) {
   const [more, setMore] = React.useState(false)
+  const [q, setQ] = React.useState('')
+  const [recent, setRecent] = React.useState(readRecent)
+  const dq = useDebounced(q.trim().toLowerCase(), 250)
+  const searching = q.trim().length >= 2
+  const remote = useQuery({
+    queryKey: ['iconify', 'search', dq, ''],
+    queryFn: ({ signal }) => searchIcons(dq, undefined, signal),
+    enabled: dq.length >= 2,
+    staleTime: 60_000,
+    retry: 1,
+  })
+  const pick = (n: string) => {
+    pushRecent(n)
+    setRecent(readRecent())
+    onIcon(n)
+  }
+  // Empty search: Recent first, then the built-in avatar icons (and the current
+  // icon when it is neither). Typing searches every set, built-in matches first.
+  const base: string[] = AVATAR_ICONS.filter(Boolean)
+  const results = searching
+    ? mergeResults(matchCurated(iconNames, q), dq === q.trim().toLowerCase() ? remote.data : undefined).slice(0, 56)
+    : q.trim()
+      ? matchCurated(iconNames, q)
+      : [...new Set([...recent.slice(0, 12), '', ...base, ...(icon && !base.includes(icon) && !recent.includes(icon) ? [icon] : [])])]
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-3">
@@ -46,25 +75,28 @@ export function AvatarPicker({
           ))}
         </div>
       </div>
+      <div className="relative">
+        <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted" strokeWidth={1.75} aria-hidden="true" />
+        <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search all icons" aria-label="Search icons" disabled={disabled} className="pl-8" />
+      </div>
       <div role="radiogroup" aria-label="Icon" className="flex flex-wrap gap-1">
-        {[...AVATAR_ICONS, ...(icon && !(AVATAR_ICONS as readonly string[]).includes(icon) ? [icon] : [])].map((n) => {
-          const Icon = n ? resolveIcon(n) : undefined
+        {results.map((n) => {
           return (
             <button
               key={n || 'initials'}
               type="button"
               role="radio"
               aria-checked={icon === n}
-              aria-label={n ? n.replace(/-/g, ' ') : 'Initials'}
+              aria-label={n ? iconLabel(n) : 'Initials'}
               disabled={disabled}
-              onClick={() => onIcon(n)}
+              onClick={() => pick(n)}
               className={cn(
                 'flex size-9 items-center justify-center rounded-md border border-default bg-canvas text-secondary transition-colors duration-150 ease-orbit hover:border-strong hover:text-primary disabled:opacity-50 pointer-coarse:size-11',
                 'aria-checked:border-accent aria-checked:bg-accent-soft aria-checked:text-accent-fg',
                 ring,
               )}
             >
-              {Icon ? <Icon className="size-4" strokeWidth={1.75} aria-hidden="true" /> : <span className="text-[11px] font-semibold">Aa</span>}
+              {n ? <AppIcon name={n} className="size-4" /> : <span className="text-[11px] font-semibold">Aa</span>}
             </button>
           )
         })}
@@ -77,7 +109,7 @@ export function AvatarPicker({
       >
         More icons…
       </button>
-      <IconPickerDialog open={more} onOpenChange={setMore} value={icon} onSelect={onIcon} />
+      <IconPickerDialog open={more} onOpenChange={setMore} value={icon} onSelect={pick} />
     </div>
   )
 }
