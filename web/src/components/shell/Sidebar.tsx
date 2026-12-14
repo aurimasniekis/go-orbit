@@ -135,7 +135,7 @@ function NewMenu({ collapsed }: { collapsed: boolean }) {
         aria-label="Add view or folder"
         className={cn(
           'flex items-center justify-center rounded-md text-muted transition-colors hover:bg-surface-hover hover:text-primary',
-          collapsed ? 'size-10' : 'size-6 pointer-coarse:size-9',
+          collapsed ? 'size-10 pointer-coarse:size-11' : 'size-6 pointer-coarse:size-11',
         )}
       >
         <Plus className="size-4" strokeWidth={1.75} aria-hidden="true" />
