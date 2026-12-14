@@ -59,33 +59,33 @@ test('folders: nest, move with Move to…, open the folder page and its All item
     await area.getByRole('link', { name: 'Trips' }).click()
   }
 
-  // The folder page: contents.
+  // The folder page opens on All items: the views of the folder and the ones below, each item once.
   await expect(page).toHaveURL(new RegExp(`/folders/${s.trips}`))
   await expect(page.getByRole('heading', { level: 1, name: 'Trips' })).toBeVisible()
   const main = page.getByRole('main')
-  await expect(main.getByRole('link', { name: /Japan/ })).toBeVisible()
-  await expect(main.getByRole('link', { name: /Hotels/ })).toBeVisible()
-  await expectNoPageScroll(page)
-  await shot(page, 'folders-page')
-
-  // All items combines the views of the folder and the ones below, each item once.
-  await main.getByRole('tab', { name: 'All items' }).click()
-  await expect(page).toHaveURL(/tab=all/)
+  await expect(main.getByRole('tab', { name: 'All items' })).toHaveAttribute('aria-selected', 'true')
+  await expect(page).not.toHaveURL(/tab=/)
   await expect(main.getByText('Book flight to Tokyo')).toBeVisible()
   await expect(main.getByText('Reserve hotel in Kyoto')).toBeVisible()
   await expect(main.getByText('Flight and hotel combo')).toHaveCount(1)
   await expectNoPageScroll(page)
   await shot(page, 'folders-all-items')
+  await page.mouse.move(700, 450) // the pointer left the sidebar row it clicked, so its hover-only grips are not in the audit
   await expectAccessible(page)
   await main.getByRole('button', { name: /^Sort:/ }).click()
   await page.getByRole('menuitemradio', { name: 'Title A to Z' }).click()
   await expect(main.getByRole('button', { name: 'Sort: Title A to Z' })).toBeVisible()
   await expect(main.locator('[data-item-list] [data-index]').first()).toContainText('Book flight to Tokyo')
 
-  // Reloading keeps the tab; Contents again.
+  // The Views tab lists the subfolders and views; reloading keeps it.
+  await main.getByRole('tab', { name: 'Views' }).click()
+  await expect(page).toHaveURL(/tab=views/)
+  await expect(main.getByRole('link', { name: /Japan/ })).toBeVisible()
+  await expect(main.getByRole('link', { name: /Hotels/ })).toBeVisible()
+  await expectNoPageScroll(page)
+  await shot(page, 'folders-page')
   await page.reload()
-  await expect(page.getByRole('main').getByRole('tab', { name: 'All items' })).toHaveAttribute('aria-selected', 'true')
-  await page.getByRole('main').getByRole('tab', { name: 'Contents' }).click()
+  await expect(page.getByRole('main').getByRole('tab', { name: 'Views' })).toHaveAttribute('aria-selected', 'true')
 
   // A new folder, then Move to… puts Hotels in it.
   await main.getByRole('button', { name: 'Actions for Trips' }).click()
@@ -111,6 +111,8 @@ test('folders: nest, move with Move to…, open the folder page and its All item
   await expect(main.getByRole('link', { name: /Hotels/ })).toHaveCount(0)
   await main.getByRole('link', { name: /Ideas/ }).click()
   await expect(page.getByRole('heading', { level: 1, name: 'Ideas' })).toBeVisible()
+  await expect(page.getByRole('main').getByText('Reserve hotel in Kyoto')).toBeVisible() // All items first
+  await page.getByRole('main').getByRole('tab', { name: 'Views' }).click()
   await expect(page.getByRole('main').getByRole('link', { name: /Hotels/ })).toBeVisible()
   await expect(page.getByRole('main').getByText('Nothing in this folder yet.')).toHaveCount(0)
 

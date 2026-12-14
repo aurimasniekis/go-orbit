@@ -82,12 +82,15 @@ visible) has the same actions as on a computer, and Move to… is a sheet with l
 
 ### The folder page
 
-`/folders/<id>` has two tabs:
+`/folders/<id>` opens on **All items** and has a second tab, **Views**:
 
-- **Contents** shows the subfolders and views of the folder as cards.
-- **All items** lists every item that matches **any** view in the folder or in a folder below it, each item once.
+- **All items** (the first thing you see) lists every item that matches **any** view in the folder or in a folder below it,
+  each item once. An empty folder shows an empty state instead, with **New view here**.
+- **Views** shows the subfolders and views of the folder as cards. It is at `/folders/<id>?tab=views`.
 
 ![The Trips folder, All items tab: three items that match the Flights and Hotels views, newest first](../../site/public/screenshots/folders-all-items.png "All items")
+
+![The Trips folder, Views tab: the Japan folder and the Hotels view as cards](../../site/public/screenshots/folders-views-tab.png "The Views tab of a folder")
 
 How All items works:
 
