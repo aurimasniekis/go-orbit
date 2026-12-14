@@ -242,8 +242,9 @@ test('an invalid expression shows the error at its position', async ({ page }) =
   await expect(d.getByText('Valid filter')).toBeVisible()
   await expect(d.locator('.cm-x-problem')).toHaveCount(0)
   await expect(d.getByRole('tab', { name: 'Builder' })).toBeEnabled()
+  // The fixed filter equals the saved one, so the draft is clean and Discard closes without asking.
   await d.getByRole('button', { name: 'Discard' }).click()
-  await page.getByRole('alertdialog', { name: 'Discard unsaved changes?' }).getByRole('button', { name: 'Discard' }).click()
+  await expect(page.getByRole('alertdialog', { name: 'Discard unsaved changes?' })).toHaveCount(0)
   await expect(drawer(page)).toHaveCount(0)
 })
 
@@ -280,9 +281,8 @@ test('saving a filter changes the count', async ({ page }) => {
 
 test('navigating away asks before dropping a dirty draft and saves nothing', async ({ page }) => {
   const a = await api(page)
-  const slug = await createFromTemplate(page, 'groceries')
   const other = await createFromTemplate(page, 'trip')
-  await page.goto(`/views/${slug}`)
+  const slug = await createFromTemplate(page, 'groceries')
   const before = ((await (await a.req.get(`${a.base}/api/v1/views/${slug}`)).json()) as { filter: string }).filter
   const edited = '"groceries" in tags && labels.aisle == "dairy"'
   const confirm = page.getByRole('alertdialog', { name: 'Discard unsaved changes?' })
