@@ -4,6 +4,15 @@ All notable changes to Orbit are recorded here. The format follows [Keep a Chang
 and versions follow [Semantic Versioning](https://semver.org/). Release notes for tagged versions are also
 generated from Conventional Commits by the release workflow.
 
+## Unreleased
+
+### Features
+
+- Icons: views, folders, label keys and avatars can use any Iconify icon (`tabler:plane`, `simple-icons:github`),
+  chosen in a new icon browser with sets, categories, search and recent icons. Built-in icon names keep working
+  unchanged. Icons beyond the built-in set are loaded by the browser from the public Iconify API; the content security
+  policy allows `api.iconify.design` and `api2.iconify.design` for connections only.
+
 ## 0.2.2 - 2026-12-11
 
 ### Security

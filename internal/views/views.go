@@ -26,6 +26,7 @@ import (
 	"github.com/aurimasniekis/go-orbit/internal/changes"
 	"github.com/aurimasniekis/go-orbit/internal/domain"
 	"github.com/aurimasniekis/go-orbit/internal/events"
+	"github.com/aurimasniekis/go-orbit/internal/icons"
 	"github.com/aurimasniekis/go-orbit/internal/platform/ids"
 	"github.com/aurimasniekis/go-orbit/internal/query"
 	"github.com/aurimasniekis/go-orbit/internal/store"
@@ -80,7 +81,7 @@ type View struct {
 type ViewInput struct {
 	Slug          string         `json:"slug,omitempty" maxLength:"64" doc:"URL name; derived from the name when omitted. Cannot change on system views."`
 	Name          string         `json:"name" minLength:"1" maxLength:"80"`
-	Icon          string         `json:"icon,omitempty" maxLength:"64" doc:"Lucide icon name."`
+	Icon          string         `json:"icon,omitempty" maxLength:"128" doc:"Icon: a lucide name (flame) or any Iconify name set:name (tabler:plane, simple-icons:github); empty for the default."`
 	Description   string         `json:"description,omitempty" maxLength:"500"`
 	Filter        string         `json:"filter,omitempty" maxLength:"2000" doc:"Filter expression; validated on write."`
 	Layout        string         `json:"layout,omitempty" enum:"list,board,table,gallery,timeline,aisle,grid," doc:"Defaults to list."`
@@ -259,7 +260,6 @@ func (s *Service) Get(ctx context.Context, idOrSlug string) (*View, error) {
 
 var (
 	slugRE  = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,63}$`)
-	iconRE  = regexp.MustCompile(`^[a-z0-9-]{0,64}$`)
 	fieldRE = regexp.MustCompile(`^[a-z_]{1,32}(\.[a-z][a-z0-9_]{0,31})?$`)
 )
 
@@ -324,8 +324,8 @@ func (s *Service) validate(ctx context.Context, q store.Execer, in *ViewInput, s
 	if !system && slices.Contains(SystemSlugs, in.Slug) {
 		v.Add("slug", "%q is reserved for a built-in view", in.Slug)
 	}
-	if !iconRE.MatchString(in.Icon) {
-		v.Add("icon", "must be a lucide icon name (lowercase letters, digits and -)")
+	if !icons.ValidName(in.Icon) {
+		v.Add("icon", icons.Message)
 	}
 	if len([]rune(in.Description)) > 500 {
 		v.Add("description", "must be at most 500 characters")

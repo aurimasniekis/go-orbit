@@ -3,6 +3,7 @@ import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, us
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, GripVertical, Plus, Search, X } from 'lucide-react'
+import { IconPickerDialog } from '@/components/icon-picker/IconPickerDialog'
 import { Button, IconButton } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -53,9 +54,12 @@ export function Row({ label, children, htmlFor }: { label: string; children: Rea
 export function IconPicker({ value, onChange }: { value: string; onChange: (name: string) => void }) {
   const [open, setOpen] = React.useState(false)
   const [q, setQ] = React.useState('')
+  const [more, setMore] = React.useState(false)
   const Icon = resolveIcon(value)
   const shown = iconNames.filter((n) => n.includes(q.trim().toLowerCase()))
   return (
+    <>
+    <IconPickerDialog open={more} onOpenChange={setMore} value={value} onSelect={onChange} />
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <button
@@ -95,8 +99,20 @@ export function IconPicker({ value, onChange }: { value: string; onChange: (name
           })}
           {shown.length === 0 && <p className="col-span-7 px-2 py-4 text-center text-[13px] text-muted">No icon matches.</p>}
         </div>
+        <Button
+          variant="ghost"
+          block
+          className="mt-2"
+          onClick={() => {
+            setOpen(false)
+            setMore(true)
+          }}
+        >
+          More icons…
+        </Button>
       </PopoverContent>
     </Popover>
+    </>
   )
 }
 

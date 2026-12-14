@@ -12,7 +12,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -20,6 +19,7 @@ import (
 	"github.com/aurimasniekis/go-orbit/internal/changes"
 	"github.com/aurimasniekis/go-orbit/internal/domain"
 	"github.com/aurimasniekis/go-orbit/internal/events"
+	"github.com/aurimasniekis/go-orbit/internal/icons"
 	"github.com/aurimasniekis/go-orbit/internal/platform/ids"
 	"github.com/aurimasniekis/go-orbit/internal/query"
 	"github.com/aurimasniekis/go-orbit/internal/store"
@@ -80,7 +80,7 @@ type LabelKeyInput struct {
 	Key      string       `json:"key,omitempty" maxLength:"32" doc:"Required on create; cannot change afterwards."`
 	Name     string       `json:"name,omitempty" maxLength:"80" doc:"Display name; defaults to the title-cased key."`
 	Type     string       `json:"type,omitempty" enum:"text,enum,number,date,duration," doc:"Defaults to text."`
-	Icon     string       `json:"icon,omitempty" maxLength:"64" doc:"Lucide icon name, e.g. flame."`
+	Icon     string       `json:"icon,omitempty" maxLength:"128" doc:"Icon: a lucide name (flame) or any Iconify name set:name (tabler:plane, simple-icons:github); empty for the default."`
 	Values   []LabelValue `json:"values,omitempty" maxItems:"100" doc:"Known values in group and sort order."`
 	Position *int         `json:"position,omitempty" minimum:"0" doc:"Order among label keys; defaults to last."`
 }
@@ -188,8 +188,6 @@ func TitleCase(key string) string {
 	return strings.Join(parts, " ")
 }
 
-var iconRE = regexp.MustCompile(`^[a-z0-9-]{0,64}$`)
-
 func (s *Service) validate(in *LabelKeyInput) error {
 	var v domain.Validator
 	if !query.LabelKeyRE.MatchString(in.Key) {
@@ -208,8 +206,8 @@ func (s *Service) validate(in *LabelKeyInput) error {
 	if !slices.Contains(Types, in.Type) {
 		v.Add("type", "must be one of %s", strings.Join(Types, ", "))
 	}
-	if !iconRE.MatchString(in.Icon) {
-		v.Add("icon", "must be a lucide icon name (lowercase letters, digits and -)")
+	if !icons.ValidName(in.Icon) {
+		v.Add("icon", icons.Message)
 	}
 	if len(in.Values) > 100 {
 		v.Add("values", "at most 100 values")

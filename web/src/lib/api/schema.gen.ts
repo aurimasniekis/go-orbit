@@ -2431,7 +2431,7 @@ export interface components {
              */
             depth: number;
             description: string;
-            /** @description Lucide icon name; empty shows a folder. */
+            /** @description Icon: a lucide name (flame) or any Iconify name set:name (tabler:plane, simple-icons:github); empty for the default. */
             icon: string;
             id: string;
             name: string;
@@ -2473,7 +2473,7 @@ export interface components {
         };
         FolderInput: {
             description?: string;
-            /** @description Lucide icon name. */
+            /** @description Icon: a lucide name (flame) or any Iconify name set:name (tabler:plane, simple-icons:github); empty for the default. */
             icon?: string;
             name: string;
             /** @description Parent folder id; "" for the top level. On update, omitted keeps the folder where it is. */
@@ -2707,7 +2707,7 @@ export interface components {
             values: components["schemas"]["LabelValue"][];
         };
         LabelKeyInput: {
-            /** @description Lucide icon name, e.g. flame. */
+            /** @description Icon: a lucide name (flame) or any Iconify name set:name (tabler:plane, simple-icons:github); empty for the default. */
             icon?: string;
             /** @description Required on create; cannot change afterwards. */
             key?: string;
@@ -3149,7 +3149,7 @@ export interface components {
             display_name: string;
             /** @description Mention handle, without @. */
             handle: string;
-            /** @description Avatar icon name (lucide), empty for initials. */
+            /** @description Avatar icon: a lucide name or an Iconify name set:name; empty for initials. */
             icon: string;
             id: string;
             /** @enum {string} */
@@ -3178,7 +3178,7 @@ export interface components {
             headers?: {
                 [key: string]: string;
             };
-            /** @description Avatar icon name (lucide), e.g. bot. */
+            /** @description Avatar icon: a lucide name (bot) or any Iconify name set:name (tabler:robot); empty for initials. */
             icon?: string;
             /** @description Public http(s) URL that receives the POST. Private, loopback and cloud metadata addresses are refused. */
             url: string;
@@ -3232,7 +3232,7 @@ export interface components {
             display_name: string;
             /** @description Mention handle, without @. */
             handle: string;
-            /** @description Avatar icon name (lucide), empty for initials. */
+            /** @description Avatar icon: a lucide name or an Iconify name set:name; empty for initials. */
             icon: string;
             id: string;
             /** @enum {string} */
@@ -3859,7 +3859,7 @@ export interface components {
             /** @description Your folder for the view (vfd_…), "" for the top level; omitted keeps the view where it is. A new or moved view goes last in the folder unless a position is given. Moving your view into a shared folder (or a folder inside one) shares it with that folder's people; moving it out stops that. On a view shared with you it files the view for you only, in your own folders; a view inside a folder shared with you stays where its owner put it. Built-in views cannot be put in folders. */
             folder_id?: string;
             group_by?: string;
-            /** @description Lucide icon name. */
+            /** @description Icon: a lucide name (flame) or any Iconify name set:name (tabler:plane, simple-icons:github); empty for the default. */
             icon?: string;
             /**
              * @description Defaults to list.

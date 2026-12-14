@@ -1,0 +1,94 @@
+import { expect, expectAccessible, expectNoPageScroll, isPhone, signIn, test } from './fixtures'
+import { api, post } from './seed'
+
+/**
+ * Iconify icons: the browser fetches them from the public Iconify API, which
+ * is stubbed here (no network). Pick tabler:plane for a view through the full
+ * picker dialog, reload, and it renders; the picker is accessible and fits a
+ * phone.
+ */
+test.describe.configure({ mode: 'serial' })
+
+const plane = { prefix: 'tabler', icons: { plane: { body: '<path fill="none" stroke="currentColor" stroke-width="2" d="M16 10h4a2 2 0 0 1 0 4h-4l-4 7h-3l2-7h-4l-2 2h-3l2-4l-2-4h3l2 2h4l-2-7h3z"/>' }, 'plane-departure': { body: '<path fill="none" stroke="currentColor" d="M3 12h18"/>' } }, width: 24, height: 24 }
+
+const ICONIFY = /^https:\/\/api2?\.iconify\.design\//
+
+test.beforeEach(async ({ page }) => {
+  await page.route(ICONIFY, async (route) => {
+    const u = new URL(route.request().url())
+    const json = (body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) })
+    if (u.pathname === '/collections') {
+      return json({
+        tabler: { name: 'Tabler Icons', total: 2, author: { name: 'Pawel Kuna' }, license: { title: 'MIT', spdx: 'MIT' }, samples: ['plane'], category: 'General' },
+        'simple-icons': { name: 'Simple Icons', total: 1, author: { name: 'SimpleIcons Collaborators' }, license: { title: 'CC0', spdx: 'CC0-1.0' }, samples: ['github'], category: 'Logos' },
+      })
+    }
+    if (u.pathname === '/collection') return json({ prefix: u.searchParams.get('prefix'), total: 2, categories: { Transport: ['plane', 'plane-departure'] } })
+    if (u.pathname === '/search') return json({ icons: ['tabler:plane', 'tabler:plane-departure'], total: 2 })
+    if (u.pathname === '/tabler.json') return json(plane)
+    return json({ prefix: u.pathname.slice(1).replace('.json', ''), icons: {}, not_found: (u.searchParams.get('icons') ?? '').split(',') })
+  })
+})
+
+test('pick tabler:plane for a view from the icon dialog, reload, it renders', async ({ page }) => {
+  await signIn(page)
+  const a = await api(page)
+  const v = await post<{ id: string; slug: string }>(a, '/views', { name: 'Trips', icon: 'flame' })
+
+  await page.goto(`/views/${v.slug}`)
+  if (isPhone(page)) {
+    await page.getByRole('button', { name: 'View options' }).click()
+    await page.getByRole('menuitem', { name: 'Edit view' }).click()
+  } else {
+    await page.getByRole('button', { name: 'Edit view' }).click()
+  }
+  const editor = page.locator('[data-view-editor], [role="dialog"]').filter({ has: page.getByRole('heading', { name: 'Edit view' }) })
+  await editor.getByRole('button', { name: /^Icon: flame/ }).click()
+  await page.getByRole('button', { name: 'More icons…' }).click()
+
+  const dlg = page.getByRole('dialog', { name: 'Choose an icon' })
+  await expect(dlg).toBeVisible()
+  if (isPhone(page)) await dlg.getByRole('button', { name: /Change set/ }).click()
+  await dlg.getByRole('option', { name: /Tabler Icons/ }).click()
+  await expect(dlg.getByText('Pawel Kuna')).toBeVisible()
+  await dlg.getByRole('button', { name: 'Transport' }).click()
+  await expectAccessible(page)
+  if (isPhone(page)) await expectNoPageScroll(page)
+
+  // Search inside the set, then keyboard-pick the second result.
+  await dlg.getByLabel('Search icons').fill('plane')
+  const grid = dlg.getByRole('listbox', { name: /icons$/ })
+  await expect(grid.getByRole('option', { name: 'plane departure (tabler)' })).toBeVisible()
+  await grid.focus()
+  await page.keyboard.press('ArrowRight')
+  await page.keyboard.press('Enter')
+  await expect(dlg.getByTestId('icon-picked')).toHaveText('tabler:plane-departure')
+  await grid.getByRole('option', { name: 'plane (tabler)' }).click()
+  await expect(dlg.getByTestId('icon-picked')).toHaveText('tabler:plane')
+  await dlg.getByRole('button', { name: 'Select' }).click()
+  await expect(dlg).toBeHidden()
+  await editor.getByRole('button', { name: 'Save', exact: true }).click()
+
+  await expect.poll(async () => ((await (await a.req.get(`${a.base}/api/v1/views/${v.id}`)).json()) as { icon: string }).icon).toBe('tabler:plane')
+  // The offline query cache is persisted lazily; let it settle so the reload starts from the saved view.
+  await page.waitForTimeout(1500)
+  await page.reload()
+  await expect(page.locator('svg.iconify--tabler').first()).toBeAttached()
+  // The stubbed tabler:plane body is drawn in the page header and the views list.
+  await expect(page.locator('svg.iconify--tabler path[d^="M16 10h4"]').first()).toBeAttached()
+})
+
+test('a server rejects an invalid icon and an unreachable Iconify keeps built-in icons', async ({ page }) => {
+  await signIn(page)
+  const a = await api(page)
+  const r = await a.req.post(`${a.base}/api/v1/views`, { headers: { 'X-CSRF-Token': a.csrf, Origin: a.base, 'Content-Type': 'application/json' }, data: { name: 'Bad', icon: 'Tabler:Plane' } })
+  expect(r.status()).toBe(422)
+
+  // An unreachable Iconify API: the icon falls back, the page keeps working.
+  await page.unroute(ICONIFY)
+  await page.route(ICONIFY, (route) => route.fulfill({ status: 404, body: '' }))
+  await post(a, '/views', { name: 'Offline', icon: 'tabler:plane' })
+  await page.goto('/views')
+  await expect(page.locator('[data-icon-error="tabler:plane"]').first()).toBeAttached()
+  await expect(page.getByRole('link', { name: /Offline/ }).first()).toBeVisible()
+})

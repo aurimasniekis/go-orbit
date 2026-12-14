@@ -53,8 +53,17 @@ On touch devices inputs and the composer are 16 px (iOS zooms below that).
 
 ## Icons
 
-`lucide-react`, `size={16}`, `strokeWidth={1.75}`. 18 px in the mobile tab bar. View and label-key icons are
-lucide names stored as strings and resolved through one allow-listed map.
+`lucide-react`, `size={16}`, `strokeWidth={1.75}`. 18 px in the mobile tab bar. Interface icons are always lucide.
+
+User-chosen icons (views, folders, label keys, avatars) are one stored string, rendered by `AppIcon`: a bare name in the
+curated map (about 110 lucide icons, also written `lucide:name`) renders through lucide-react with no network call; any
+other Iconify name `set:name` (`tabler:plane`, `simple-icons:github`) is loaded by the browser from the public Iconify
+API with `@iconify/react`. While it loads `AppIcon` shows an empty svg of the same size, and on an error the dashed-circle
+fallback. Iconify sets draw with their own stroke weight (the 1.75 rule applies to lucide only) and always use
+`currentColor`, so they follow the same semantic text tokens. The inline picker shows the curated set and "More icons…"
+opens the full dialog: sets list (filter by name or category), a virtualized grid per set with category chips, search
+across all sets or inside one, a large preview with the `prefix:name`, and recent icons on the device. It is a
+full-screen sheet on phones. If the Iconify API cannot be reached the dialog says so and the curated set keeps working.
 
 ## Logo
 

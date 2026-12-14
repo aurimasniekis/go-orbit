@@ -23,7 +23,7 @@ Create one from **New view** in the sidebar. A view has:
 
 | Field | Meaning |
 |---|---|
-| `name`, `slug`, `icon`, `description` | How it appears. The slug is its address: `/views/<slug>`. |
+| `name`, `slug`, `icon`, `description` | How it appears. The slug is its address: `/views/<slug>`. The icon is a lucide name or an Iconify `set:name` ([Icons](#icons)). |
 | `filter` | A filter expression ([filters.md](filters.md)). Validated when you save. |
 | `layout` | `list`, `board`, `table`, `gallery`, `timeline`, `aisle` or `grid`. |
 | `group_by` | Empty, `status`, `source`, `due` (today / this week / later) or `labels.<key>`. |
@@ -185,7 +185,7 @@ it. A **label key** definition turns a key into a proper field:
 | `type` | `text`, `enum`, `number`, `date` or `duration`. Decides the editor in the table and inspector, and how values sort. |
 | `values` (enum) | An ordered list of `{ value, name, color }`. The order is the group order and the sort order, so High comes before Medium whatever the alphabet says. |
 | `color` | A token name: `neutral`, `primary`, `time`, `location`, `urgent` or `mcp`. |
-| `icon` | A lucide icon name. |
+| `icon` | A lucide icon name (`flame`) or any Iconify name `set:name` (`tabler:plane`). See [Icons](#icons). |
 
 - A key is created automatically, as `text`, the first time an item uses it.
 - Label keys are shared by all users.
@@ -243,3 +243,24 @@ change the filter instead.
   their owner's order: `order_views` skips them without an error, while `arrange_views` refuses them with 422
   `folder_not_yours`.
 - Folders have their own tools; see [Folders](#folders).
+
+## Icons
+
+Views, folders, labels & fields and people's avatars share one icon picker. It opens with Orbit's built-in icons
+(about 110, drawn by Orbit itself). **More icons…** opens the full browser: every icon set from [Iconify](https://iconify.design)
+(Tabler, Material Design, Simple Icons for brands, emoji sets and more), listed with its licence and author.
+Pick a set, narrow it with its categories, or search across all sets or inside the selected one; the arrow keys move
+through the grid, Enter chooses, and Select confirms. Recently used icons are kept on the device.
+
+![The icon browser on a computer: the Tabler Icons set searched for "plane", with the chosen icon previewed and named tabler:plane](../../site/public/screenshots/icon-picker.png "The icon browser: sets on the left, a grid, a preview")
+
+![The same browser on a phone: a set menu, the search box, the grid and the preview](../../site/public/screenshots/icon-picker-phone.png "On a phone the browser fills the screen")
+
+An icon is stored as text: a bare name such as `flame` is a built-in icon, and `set:name` such as `tabler:plane` or
+`simple-icons:github` is an Iconify icon. Existing icons keep working unchanged. Orbit does not check that an Iconify
+name exists; an unknown one shows a dashed circle.
+
+Icons outside the built-in set are loaded by your browser from the public Iconify API (`api.iconify.design`), not by
+the Orbit server, so those icons need that connection and the host learns which icons you view. If it cannot be
+reached, the picker still offers the built-in icons and shows a short message, and Iconify icons already in use show
+a dashed circle until it is back. The icon licence is the set's own; check it for public use.

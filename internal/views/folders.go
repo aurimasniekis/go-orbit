@@ -14,6 +14,7 @@ import (
 	"github.com/aurimasniekis/go-orbit/internal/changes"
 	"github.com/aurimasniekis/go-orbit/internal/domain"
 	"github.com/aurimasniekis/go-orbit/internal/events"
+	"github.com/aurimasniekis/go-orbit/internal/icons"
 	"github.com/aurimasniekis/go-orbit/internal/platform/ids"
 	"github.com/aurimasniekis/go-orbit/internal/store"
 )
@@ -51,7 +52,7 @@ type Folder struct {
 	OwnerID     string      `json:"owner_id"`
 	ParentID    *string     `json:"parent_id" doc:"The folder this one is in, in your tree; null at the top level. For a shared folder you placed (share_root), your folder it is in."`
 	Name        string      `json:"name"`
-	Icon        string      `json:"icon" doc:"Lucide icon name; empty shows a folder."`
+	Icon        string      `json:"icon" doc:"Icon: a lucide name (flame) or any Iconify name set:name (tabler:plane, simple-icons:github); empty for the default."`
 	Description string      `json:"description"`
 	Position    int         `json:"position" doc:"Order among the folders with the same parent."`
 	SharedWith  []string    `json:"shared_with" doc:"User ids this folder is shared with, with everything inside it. Shown to the owner only: empty on folders shared with you."`
@@ -75,7 +76,7 @@ type FolderRef struct {
 // FolderInput creates or replaces a folder.
 type FolderInput struct {
 	Name        string   `json:"name" minLength:"1" maxLength:"80"`
-	Icon        string   `json:"icon,omitempty" maxLength:"64" doc:"Lucide icon name."`
+	Icon        string   `json:"icon,omitempty" maxLength:"128" doc:"Icon: a lucide name (flame) or any Iconify name set:name (tabler:plane, simple-icons:github); empty for the default."`
 	Description string   `json:"description,omitempty" maxLength:"500"`
 	ParentID    *string  `json:"parent_id,omitempty" doc:"Parent folder id; \"\" for the top level. On update, omitted keeps the folder where it is."`
 	Position    *int     `json:"position,omitempty" minimum:"0" doc:"Order among the parent's folders; omitted puts a new or moved folder last and keeps the place otherwise."`
@@ -260,8 +261,8 @@ func (s *Service) validateFolder(ctx context.Context, q store.Execer, owner stri
 	if in.Name == "" || len([]rune(in.Name)) > 80 {
 		v.Add("name", "must be 1-80 characters")
 	}
-	if !iconRE.MatchString(in.Icon) {
-		v.Add("icon", "must be a lucide icon name (lowercase letters, digits and -)")
+	if !icons.ValidName(in.Icon) {
+		v.Add("icon", icons.Message)
 	}
 	if len([]rune(in.Description)) > 500 {
 		v.Add("description", "must be at most 500 characters")

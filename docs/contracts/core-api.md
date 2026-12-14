@@ -133,6 +133,15 @@ trashed item only to the item's owner, read-only.
 A daily job (`attachments.sweep`) also removes blob files that no attachment row references (left by a crash
 between writing the bytes and the row) once they are older than 24 hours, including interrupted `.tmp-*` writes.
 
+## Icons
+
+Views, view folders, label keys and people carry an `icon` string: empty (the default icon), a bare lucide name
+(`flame`) or an Iconify name `set:name` (`tabler:plane`, `simple-icons:github`). The accepted shape is
+`^(?:[a-z0-9]+(?:-[a-z0-9]+)*:)?[a-z0-9]+(?:-[a-z0-9]+)*$`, at most 128 characters (a value an earlier version
+stored, up to 64 characters of `[a-z0-9-]`, stays valid); anything else is 422. The server does not check that the
+icon exists: the browser draws built-in names itself and loads other names from the public Iconify API, showing a
+dashed circle for one it cannot find.
+
 ## Label key
 
 ```json
