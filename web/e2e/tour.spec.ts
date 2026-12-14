@@ -35,7 +35,9 @@ async function openNewView(page: Page) {
     await page.goto('/views')
     await page.getByRole('button', { name: 'New view' }).click()
   } else {
-    await page.getByRole('navigation', { name: 'Primary' }).getByRole('button', { name: 'New view' }).click()
+    const nav = page.getByRole('navigation', { name: 'Primary' })
+    await nav.getByRole('button', { name: 'Add view or folder' }).click()
+    await page.getByRole('menuitem', { name: 'New view' }).click()
   }
   await expect(page.getByRole('heading', { name: 'New view' })).toBeVisible()
 }
