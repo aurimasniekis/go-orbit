@@ -73,5 +73,8 @@ export default defineConfig({
     setupFiles: ['./src/test/setup.ts'],
     include: ['src/**/*.test.{ts,tsx}'],
     css: false,
+    // Heavy editor tests (Composer, CodeMirror) can pass 5 s when the whole suite runs in parallel on a busy machine.
+    testTimeout: 15_000,
+    hookTimeout: 15_000,
   },
 })

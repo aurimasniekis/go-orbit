@@ -79,6 +79,16 @@ export function AvatarPicker({
         <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted" strokeWidth={1.75} aria-hidden="true" />
         <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search all icons" aria-label="Search icons" disabled={disabled} className="pl-8" />
       </div>
+      {results.length === 0 && (
+        <p role="status" className="text-[13px] text-muted">
+          {searching && (dq !== q.trim().toLowerCase() || remote.isFetching) ? 'Searching…' : 'No icon matches.'}
+        </p>
+      )}
+      {searching && remote.isError && (
+        <p role="status" className="text-[12px] text-muted">
+          Can't reach the Iconify icon service; showing built-in icons only.
+        </p>
+      )}
       <div role="radiogroup" aria-label="Icon" className="flex flex-wrap gap-1">
         {results.map((n) => {
           return (

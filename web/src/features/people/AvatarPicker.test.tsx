@@ -37,4 +37,12 @@ describe('AvatarPicker', () => {
     expect(onIcon).toHaveBeenCalledWith('mdi:airplane')
     expect(readRecent()[0]).toBe('mdi:airplane')
   })
+
+  it('says so when nothing matches, or when Iconify cannot be reached', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('offline') }))
+    setup()
+    await userEvent.type(screen.getByLabelText('Search icons'), 'zzqq')
+    expect(await screen.findByText(/Can't reach the Iconify icon service/, undefined, { timeout: 4000 })).toBeInTheDocument()
+    expect(screen.getByText('No icon matches.')).toBeInTheDocument()
+  })
 })
