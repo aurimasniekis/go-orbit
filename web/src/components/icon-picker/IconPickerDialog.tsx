@@ -12,6 +12,7 @@ import { IconGrid } from './IconGrid'
 
 const ORBIT = '@orbit'
 const ALL = '@all'
+const SUGGESTED_MAX = 84
 
 const rowClass = 'flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-[13px] transition-colors hover:bg-surface-hover aria-pressed:bg-accent-soft aria-pressed:text-accent-fg pointer-coarse:min-h-11'
 
@@ -59,7 +60,7 @@ function Body({ value, onCancel, onSelect }: { value: string; onCancel: () => vo
   const shown = React.useMemo<string[]>(() => {
     if (setId === ORBIT) return matchCurated(iconNames, dq)
     if (dq.length >= 2) return setId === ALL ? mergeResults(matchCurated(iconNames, dq), search.data) : (search.data ?? [])
-    if (setId === ALL) return dq ? matchCurated(iconNames, dq) : recent
+    if (setId === ALL) return dq ? matchCurated(iconNames, dq) : recent.length > 0 ? recent : iconNames.slice(0, SUGGESTED_MAX)
     const c = content.data
     if (!c) return []
     return category ? (c.categories[category] ?? []) : c.all
@@ -83,6 +84,7 @@ function Body({ value, onCancel, onSelect }: { value: string; onCancel: () => vo
   const remoteFailed = (remoteSet && content.isError) || (dq.length >= 2 && setId !== ORBIT && search.isError)
   const pickedLabel = picked || 'No icon'
   const showingRecent = setId === ALL && !dq && recent.length > 0
+  const showingSuggested = setId === ALL && !dq && recent.length === 0
   const setName = setId === ORBIT ? 'Orbit' : setId === ALL ? 'Recent & all icons' : (current?.name ?? setId)
 
   return (
@@ -164,12 +166,13 @@ function Body({ value, onCancel, onSelect }: { value: string; onCancel: () => vo
         )}
 
         {showingRecent && <div className="text-micro text-muted">Recent</div>}
+        {showingSuggested && <div className="text-micro text-muted">Suggestions</div>}
         <div className="min-h-0 flex-1">
           {shown.length > 0 ? (
-            <IconGrid items={shown} value={picked} onPick={setPicked} label={showingRecent ? 'Recent icons' : `${setName} icons`} className="h-full max-md:h-64" />
+            <IconGrid items={shown} value={picked} onPick={setPicked} label={showingRecent ? 'Recent icons' : showingSuggested ? 'Suggested icons' : setId === ALL ? 'Icon results' : `${setName} icons`} className="h-full max-md:h-64" />
           ) : (
             <p role="status" className="px-2 py-6 text-center text-[13px] text-muted">
-              {loading ? 'Loading icons…' : setId === ALL && dq.length < 2 ? (dq ? 'No icon matches yet. Keep typing to search every set.' : 'No recent icons yet. Search to find one in any set.') : remoteFailed || offline ? '' : 'No icon matches.'}
+              {loading ? 'Loading icons…' : setId === ALL && dq.length < 2 ? 'No icon matches yet. Keep typing to search every set.' : remoteFailed || offline ? '' : 'No icon matches.'}
             </p>
           )}
         </div>

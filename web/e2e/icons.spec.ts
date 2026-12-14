@@ -27,7 +27,10 @@ const lineMd = { prefix: 'line-md', icons: { home: { body: '<path fill="none" st
 
 const ICONIFY = /^https:\/\/api2?\.iconify\.design\//
 
+let searches: string[] = []
+
 test.beforeEach(async ({ page }) => {
+  searches = []
   await page.route(ICONIFY, async (route) => {
     const u = new URL(route.request().url())
     const json = (body: unknown) => route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify(body) })
@@ -38,7 +41,10 @@ test.beforeEach(async ({ page }) => {
       })
     }
     if (u.pathname === '/collection') return json({ prefix: u.searchParams.get('prefix'), total: 2, categories: { Transport: ['plane', 'plane-departure'] } })
-    if (u.pathname === '/search') return json({ icons: ['tabler:plane', 'tabler:plane-departure'], total: 2 })
+    if (u.pathname === '/search') {
+      searches.push(u.searchParams.toString())
+      return json({ icons: ['tabler:plane', 'tabler:plane-departure'], total: 2 })
+    }
     if (u.pathname === '/tabler.json') return json(plane)
     if (u.pathname === '/line-md.json') return json(lineMd)
     return json({ prefix: u.pathname.slice(1).replace('.json', ''), icons: {}, not_found: (u.searchParams.get('icons') ?? '').split(',') })
@@ -64,9 +70,14 @@ test('the pickers open on recent icons and search every set', async ({ page }) =
   await expect(list.getByRole('group', { name: 'Suggestions' })).toBeVisible()
   await expect(list.getByRole('group', { name: 'Recent' })).toHaveCount(0)
 
-  // Typing searches every Iconify set, not only Orbit's.
-  await page.getByLabel('Search icons').fill('plane')
+  // Typing searches every Iconify set, not only Orbit's: one debounced request
+  // for the typed query, with no set prefix.
+  await page.getByLabel('Search icons').pressSequentially('plane')
   await expect(list.getByRole('option', { name: 'plane departure (tabler)' })).toBeVisible()
+  expect(searches).toHaveLength(1)
+  const popoverSearch = new URLSearchParams(searches[0])
+  expect(popoverSearch.get('query')).toBe('plane')
+  expect(popoverSearch.has('prefix')).toBe(false)
   await expectAccessible(page)
   await shot(page, `icon-popover-${isPhone(page) ? 'phone' : 'desktop'}.png`)
   await list.getByRole('option', { name: 'plane (tabler)', exact: true }).click()
@@ -86,8 +97,13 @@ test('the pickers open on recent icons and search every set', async ({ page }) =
   await shot(page, `icon-dialog-${isPhone(page) ? 'phone' : 'desktop'}.png`)
 
   // Searching all sets from the dialog's default view.
-  await dlg.getByLabel('Search icons').fill('plane')
-  await expect(dlg.getByRole('listbox', { name: /icons$/ }).getByRole('option', { name: 'plane departure (tabler)' })).toBeVisible()
+  searches = []
+  await dlg.getByLabel('Search icons').pressSequentially('plane')
+  await expect(dlg.getByRole('listbox', { name: 'Icon results' }).getByRole('option', { name: 'plane departure (tabler)' })).toBeVisible()
+  expect(searches).toHaveLength(1)
+  const dialogSearch = new URLSearchParams(searches[0])
+  expect(dialogSearch.get('query')).toBe('plane')
+  expect(dialogSearch.has('prefix')).toBe(false)
 })
 
 test('pick tabler:plane for a view from the icon dialog, reload, it renders', async ({ page }) => {
