@@ -38,5 +38,5 @@ export function arrange(a: Arrangement): Promise<Arranged> {
 
 /** toFolderInput is the editable part of a folder, as PUT /view-folders/{id} takes it (position and parent stay). */
 export function toFolderInput(f: Folder): FolderInput {
-  return { name: f.name, icon: f.icon, description: f.description, shared_with: [...f.shared_with] }
+  return { name: f.name, icon: f.icon, icon_style: f.icon_style, description: f.description, shared_with: [...f.shared_with] }
 }

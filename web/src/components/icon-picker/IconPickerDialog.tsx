@@ -6,9 +6,11 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { fetchSetIcons, fetchSets, matchCurated, mergeResults, pushRecent, readRecent, searchIcons, useDebounced, type IconSet } from '@/lib/iconify'
+import { compactIconStyle, iconStyleKey, type IconStyle } from '@/lib/icon-style'
 import { iconNames } from '@/lib/icons'
 import { cn } from '@/lib/utils'
 import { IconGrid } from './IconGrid'
+import { IconStyleControls } from './IconStyleControls'
 
 const ORBIT = '@orbit'
 const ALL = '@all'
@@ -22,17 +24,44 @@ const rowClass = 'flex w-full items-center justify-between gap-2 rounded-md px-2
  * recent icons. It fetches from the public Iconify API; if that is unreachable
  * the curated set stays usable.
  */
-export function IconPickerDialog({ open, onOpenChange, value, onSelect }: { open: boolean; onOpenChange: (o: boolean) => void; value: string; onSelect: (name: string) => void }) {
+export function IconPickerDialog({
+  open,
+  onOpenChange,
+  value,
+  iconStyle,
+  onSelect,
+}: {
+  open: boolean
+  onOpenChange: (o: boolean) => void
+  value: string
+  /** The icon's current style. Given (even as {}), the dialog shows the style controls and onSelect gets the chosen style. */
+  iconStyle?: IconStyle | null
+  onSelect: (name: string, style?: IconStyle) => void
+}) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent title="Choose an icon" size="xl" className="md:top-[6vh] md:max-h-[88vh] max-md:h-[92dvh]">
-        {open && <Body value={value} onCancel={() => onOpenChange(false)} onSelect={(n) => { pushRecent(n); onSelect(n); onOpenChange(false) }} />}
+        {open && (
+          <Body
+            value={value}
+            iconStyle={iconStyle}
+            onCancel={() => onOpenChange(false)}
+            onSelect={(n, s) => {
+              pushRecent(n)
+              onSelect(n, s)
+              onOpenChange(false)
+            }}
+          />
+        )}
       </DialogContent>
     </Dialog>
   )
 }
 
-function Body({ value, onCancel, onSelect }: { value: string; onCancel: () => void; onSelect: (n: string) => void }) {
+function Body({ value, iconStyle, onCancel, onSelect }: { value: string; iconStyle?: IconStyle | null; onCancel: () => void; onSelect: (n: string, s?: IconStyle) => void }) {
+  const styleable = iconStyle !== undefined
+  const [pickedStyle, setPickedStyle] = React.useState<IconStyle>(() => compactIconStyle(iconStyle))
+  const styleChanged = styleable && iconStyleKey(pickedStyle) !== iconStyleKey(iconStyle)
   const [setId, setSetId] = React.useState<string>(ALL)
   const [setFilter, setSetFilter] = React.useState('')
   const [category, setCategory] = React.useState('')
@@ -177,16 +206,17 @@ function Body({ value, onCancel, onSelect }: { value: string; onCancel: () => vo
           )}
         </div>
 
+        {styleable && <IconStyleControls value={pickedStyle} onChange={setPickedStyle} className="border-t border-subtle pt-3" />}
         <div className="flex items-center gap-3 border-t border-subtle pt-3">
           <span className="flex size-14 shrink-0 items-center justify-center rounded-md border border-default bg-canvas text-accent-fg" aria-hidden="true">
-            <AppIcon name={picked} className="size-8" />
+            <AppIcon name={picked} className="size-8" iconStyle={pickedStyle} />
           </span>
           <div className="min-w-0 flex-1" aria-live="polite">
             <div className="text-[12px] text-muted">Selected</div>
             <div className="truncate font-mono text-[13px]" data-testid="icon-picked">{pickedLabel}</div>
           </div>
           <Button variant="ghost" onClick={onCancel}>Cancel</Button>
-          <Button variant="primary" disabled={!picked || picked === value} onClick={() => onSelect(picked)}>Select</Button>
+          <Button variant="primary" disabled={!picked || (picked === value && !styleChanged)} onClick={() => onSelect(picked, styleable ? pickedStyle : undefined)}>Select</Button>
         </div>
       </div>
     </div>

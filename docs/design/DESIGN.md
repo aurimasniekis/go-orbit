@@ -71,7 +71,8 @@ An entity's `icon_style` (colour, quarter-turn rotation, flips) is applied where
 (`web/src/lib/icon-style.ts` holds the tokens, rotations and validation). Colour tokens map to the accent `-fg`
 variables (`neutral` to `--text-secondary`); a custom `#rrggbb` is used as is and overrides the row's own text colour,
 hover and active states included. Lucide icons are transformed with CSS, Iconify icons with Iconify's
-`rotate`/`hFlip`/`vFlip`.
+`rotate`/`hFlip`/`vFlip`. The pickers edit it with `IconStyleControls` (palette swatches, a custom colour with a
+non-blocking warning below 3:1 contrast against `--bg-surface`, rotate, flips, reset).
 
 ## Logo
 

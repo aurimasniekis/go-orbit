@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { iconColor, iconCSS, iconStyleKey, iconTransform, isDefaultIconStyle, isIconColor, normalizeIconStyle } from './icon-style'
+import { compactIconStyle, contrastRatio, DEFAULT_CUSTOM_COLOR, hexOf, iconColor, iconCSS, iconStyleKey, iconTransform, isDefaultIconStyle, isIconColor, normalizeIconStyle } from './icon-style'
 
 describe('icon style', () => {
   it('maps colour tokens to theme variables and passes #rrggbb through', () => {
@@ -36,5 +36,26 @@ describe('icon style', () => {
     expect(iconTransform({ rotate: 270, h_flip: true, v_flip: true })).toBe('rotate(270deg) scale(-1, -1)')
     expect(iconCSS({ color: 'time', rotate: 180 })).toEqual({ color: 'var(--accent-time-fg)', transform: 'rotate(180deg)' })
     expect(iconCSS({})).toEqual({})
+  })
+})
+
+describe('icon style helpers for the picker', () => {
+  it('compacts a style to its non-default fields', () => {
+    expect(compactIconStyle({ color: 'urgent', rotate: 0, h_flip: false, v_flip: true })).toEqual({ color: 'urgent', v_flip: true })
+    expect(compactIconStyle({ color: 'nope', rotate: 45 as never })).toEqual({})
+    expect(compactIconStyle(null)).toEqual({})
+  })
+
+  it('measures WCAG contrast of #rrggbb colours', () => {
+    expect(contrastRatio('#000000', '#ffffff')).toBeCloseTo(21, 5)
+    expect(contrastRatio('#ffffff', '#ffffff')).toBeCloseTo(1, 5)
+    expect(contrastRatio('#161920', '#161920')).toBeCloseTo(1, 5)
+    expect(contrastRatio('#222a35', '#161920')!).toBeLessThan(3)
+    expect(contrastRatio('red', '#ffffff')).toBeNull()
+  })
+
+  it('writes hex colours', () => {
+    expect(hexOf(0xabc)).toBe('#000abc')
+    expect(DEFAULT_CUSTOM_COLOR).toBe('#6366f1')
   })
 })

@@ -1,3 +1,4 @@
+import { compactIconStyle, iconStyleKey, type IconStyle } from '@/lib/icon-style'
 import type { Person, PersonColor, PersonInput, PersonPatch } from './api'
 import { normalizeHandle } from './handle'
 import { buildHeaders, headersPatch, type HeaderRow, type HeadersMode } from './headers'
@@ -9,6 +10,7 @@ export interface BotFormState {
   when: string
   color: PersonColor
   icon: string
+  iconStyle: IconStyle
   enabled: boolean
   headersMode: HeadersMode
   headerRows: HeaderRow[]
@@ -22,6 +24,7 @@ export function initialForm(p?: Person): BotFormState {
     when: p?.webhook?.when ?? '',
     color: p?.color ?? 'mcp',
     icon: p ? p.icon : 'bot',
+    iconStyle: p?.icon_style ?? {},
     enabled: p?.webhook?.enabled ?? true,
     headersMode: 'keep',
     headerRows: [],
@@ -50,6 +53,7 @@ export function createInput(f: BotFormState): PersonInput {
     ...(f.displayName.trim() ? { display_name: f.displayName.trim() } : {}),
     color: f.color,
     icon: f.icon,
+    ...(iconStyleKey(f.iconStyle) !== iconStyleKey({}) ? { icon_style: compactIconStyle(f.iconStyle) } : {}),
     url: f.url.trim(),
     enabled: f.enabled,
     ...(f.when.trim() ? { when: f.when.trim() } : {}),
@@ -64,6 +68,7 @@ export function patchFor(p: Person, f: BotFormState): PersonPatch {
   if (f.displayName.trim() !== p.display_name) out.display_name = f.displayName.trim()
   if (f.color !== p.color) out.color = f.color
   if (f.icon !== p.icon) out.icon = f.icon
+  if (iconStyleKey(f.iconStyle) !== iconStyleKey(p.icon_style)) out.icon_style = compactIconStyle(f.iconStyle)
   if (f.url.trim() !== (p.webhook?.url ?? '')) out.url = f.url.trim()
   if (f.enabled !== (p.webhook?.enabled ?? true)) out.enabled = f.enabled
   if (f.when.trim() !== (p.webhook?.when ?? '')) out.when = f.when.trim()

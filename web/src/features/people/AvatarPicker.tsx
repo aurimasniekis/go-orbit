@@ -3,9 +3,11 @@ import { useQuery } from '@tanstack/react-query'
 import { Check, Search } from 'lucide-react'
 import { AppIcon } from '@/components/AppIcon'
 import { iconLabel } from '@/components/icon-picker/IconGrid'
+import { IconStyleControls } from '@/components/icon-picker/IconStyleControls'
 import { IconPickerDialog } from '@/components/icon-picker/IconPickerDialog'
 import { Input } from '@/components/ui/input'
 import { matchCurated, mergeResults, pushRecent, readRecent, searchIcons, useDebounced } from '@/lib/iconify'
+import type { IconStyle } from '@/lib/icon-style'
 import { iconNames } from '@/lib/icons'
 import { cn } from '@/lib/utils'
 import type { PersonColor } from './api'
@@ -18,15 +20,20 @@ export function AvatarPicker({
   name,
   color,
   icon,
+  iconStyle,
   onColor,
   onIcon,
+  onIconStyle,
   disabled,
 }: {
   name: string
   color: PersonColor
   icon: string
+  /** The icon's style (colour, rotation, flips); with onIconStyle the picker shows the style controls. */
+  iconStyle?: IconStyle | null
   onColor: (c: PersonColor) => void
   onIcon: (i: string) => void
+  onIconStyle?: (s: IconStyle) => void
   disabled?: boolean
 }) {
   const [more, setMore] = React.useState(false)
@@ -45,6 +52,8 @@ export function AvatarPicker({
     pushRecent(n)
     setRecent(readRecent())
     onIcon(n)
+    // Initials have no icon to style; clear the style as "Remove icon" does for label keys.
+    if (!n) onIconStyle?.({})
   }
   // Empty search: Recent first, then the built-in avatar icons (and the current
   // icon when it is neither). Typing searches every set, built-in matches first.
@@ -57,7 +66,7 @@ export function AvatarPicker({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-3">
-        <PersonAvatar name={name} color={color} icon={icon} size="xl" />
+        <PersonAvatar name={name} color={color} icon={icon} iconStyle={iconStyle} size="xl" />
         <div role="radiogroup" aria-label="Colour" className="flex flex-wrap gap-0.5">
           {COLORS.map((c) => (
             <button
@@ -119,7 +128,17 @@ export function AvatarPicker({
       >
         More icons…
       </button>
-      <IconPickerDialog open={more} onOpenChange={setMore} value={icon} onSelect={pick} />
+      {onIconStyle && <IconStyleControls value={iconStyle} onChange={onIconStyle} disabled={disabled || !icon} />}
+      <IconPickerDialog
+        open={more}
+        onOpenChange={setMore}
+        value={icon}
+        iconStyle={onIconStyle ? (iconStyle ?? {}) : undefined}
+        onSelect={(n, s) => {
+          pick(n)
+          if (s) onIconStyle?.(s)
+        }}
+      />
     </div>
   )
 }

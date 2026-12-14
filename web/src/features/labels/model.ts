@@ -1,3 +1,4 @@
+import { compactIconStyle, type IconStyle } from '@/lib/icon-style'
 import type { LabelColor, LabelKey, LabelKeyType } from '@/lib/api/types'
 import { LABEL_KEY_RE, LABEL_VALUE_MAX } from '@/features/items/labels'
 import type { LabelKeyInput } from './api'
@@ -8,6 +9,7 @@ export interface KeyDraft {
   name: string
   type: LabelKeyType
   icon: string
+  icon_style: IconStyle
   values: ValueDraft[]
 }
 
@@ -45,7 +47,7 @@ let uidSeq = 0
 export const newUid = () => `v${++uidSeq}`
 
 export function emptyDraft(): KeyDraft {
-  return { key: '', name: '', type: 'text', icon: '', values: [] }
+  return { key: '', name: '', type: 'text', icon: '', icon_style: {}, values: [] }
 }
 
 export function draftFrom(k: LabelKey): KeyDraft {
@@ -54,6 +56,7 @@ export function draftFrom(k: LabelKey): KeyDraft {
     name: k.name,
     type: k.type,
     icon: k.icon,
+    icon_style: { ...k.icon_style },
     values: k.values.map((v) => ({ uid: newUid(), value: v.value, name: v.name || v.value, color: (v.color || 'neutral') as LabelColor })),
   }
 }
@@ -125,6 +128,7 @@ export function toInput(d: KeyDraft, position?: number): LabelKeyInput {
     name: d.name.trim(),
     type: d.type,
     icon: d.icon,
+    icon_style: compactIconStyle(d.icon_style),
     values: d.values.map((v) => ({ value: v.value.trim(), name: v.name.trim() || v.value.trim(), color: v.color })),
     ...(position !== undefined ? { position } : {}),
   }

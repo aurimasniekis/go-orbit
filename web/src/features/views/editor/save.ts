@@ -1,4 +1,5 @@
 import { ApiError } from '@/lib/api/client'
+import { compactIconStyle } from '@/lib/icon-style'
 import type { LabelKey, View, ViewInput } from '@/lib/api/types'
 import { createLabelKey, toInput, uniqueSlug } from '../view-api'
 import type { ViewDraft } from './editor-store'
@@ -9,6 +10,7 @@ export function draftInput(draft: ViewDraft, base: View | null, all: View[]): Vi
   const fields = {
     name: draft.name.trim(),
     icon: draft.icon,
+    icon_style: compactIconStyle(draft.icon_style),
     description: draft.description.trim(),
     filter: draft.filter.trim(),
     layout: draft.layout,

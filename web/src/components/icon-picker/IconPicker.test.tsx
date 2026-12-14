@@ -3,6 +3,7 @@ import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { matchCurated, mergeResults, pushRecent, readRecent } from '@/lib/iconify'
+import type { IconStyle } from '@/lib/icon-style'
 import { IconPicker } from './IconPicker'
 
 vi.mock('@/components/AppIcon', () => ({ AppIcon: ({ name }: { name: string }) => <svg data-testid="icon" data-name={name} /> }))
@@ -66,5 +67,52 @@ describe('IconPicker popover', () => {
     await userEvent.type(await screen.findByLabelText('Search icons'), 'plane')
     await waitFor(() => expect(screen.getByText(/Can't reach the Iconify/)).toBeInTheDocument(), { timeout: 4000 })
     expect(screen.getByRole('option', { name: 'plane' })).toBeInTheDocument()
+  })
+})
+
+describe('IconPicker style', () => {
+  function styled(onChange = vi.fn(), onStyleChange = vi.fn()) {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const initial: IconStyle = { color: 'urgent' }
+    render(
+      <QueryClientProvider client={qc}>
+        <IconPicker value="flame" onChange={onChange} iconStyle={initial} onStyleChange={onStyleChange} />
+      </QueryClientProvider>,
+    )
+    return { onChange, onStyleChange }
+  }
+
+  it('shows no style controls without onStyleChange', async () => {
+    setup()
+    await userEvent.click(screen.getByRole('button', { name: /Change icon/ }))
+    await screen.findByRole('listbox', { name: 'Icons' })
+    expect(screen.queryByRole('group', { name: 'Icon style' })).toBeNull()
+  })
+
+  it('saves a style change and keeps the popover open', async () => {
+    const { onStyleChange, onChange } = styled()
+    await userEvent.click(screen.getByRole('button', { name: /Change icon/ }))
+    expect(screen.getByRole('radio', { name: 'Rose' })).toBeChecked()
+    await userEvent.click(screen.getByRole('radio', { name: '270°' }))
+    expect(onStyleChange).toHaveBeenCalledWith({ color: 'urgent', rotate: 270 })
+    expect(onChange).not.toHaveBeenCalled()
+    expect(screen.getByRole('listbox', { name: 'Icons' })).toBeInTheDocument()
+  })
+
+  it('previews and saves the style from the full dialog together with the icon', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })))
+    Element.prototype.scrollTo = vi.fn()
+    const { onStyleChange, onChange } = styled()
+    await userEvent.click(screen.getByRole('button', { name: /Change icon/ }))
+    await userEvent.click(screen.getByRole('button', { name: 'More icons…' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Choose an icon' })
+    const select = screen.getByRole('button', { name: 'Select' })
+    expect(select).toBeDisabled()
+    await userEvent.click(screen.getByRole('button', { name: 'Flip vertically', hidden: false }))
+    expect(dialog).toBeInTheDocument()
+    expect(select).toBeEnabled()
+    await userEvent.click(select)
+    expect(onChange).toHaveBeenCalledWith('flame')
+    expect(onStyleChange).toHaveBeenCalledWith({ color: 'urgent', v_flip: true })
   })
 })

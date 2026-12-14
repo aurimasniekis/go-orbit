@@ -131,6 +131,12 @@ describe('draftInput', () => {
     const input = draftInput({ ...BLANK_DRAFT, name: ' Groceries ', filter: ' status != "done" ' }, null, all)
     expect(input).toMatchObject({ name: 'Groceries', slug: 'groceries-2', position: 4, filter: 'status != "done"', shared_with: [] })
   })
+  it('sends the icon style compacted, and none for a default style', () => {
+    const styled = draftInput({ ...BLANK_DRAFT, name: 'Trips', icon_style: { color: 'urgent', rotate: 90, h_flip: false } }, null, [])
+    expect(styled.icon_style).toEqual({ color: 'urgent', rotate: 90 })
+    const plain = draftInput({ ...BLANK_DRAFT, name: 'Trips', icon_style: { rotate: 0 } }, null, [])
+    expect(plain.icon_style).toEqual({})
+  })
   it('keeps the edited view’s slug, position and sharing', () => {
     const base = { ...v('a', 'Trip', 5), shared_with: ['usr_x'] }
     const input = draftInput({ ...BLANK_DRAFT, name: 'Trip to Rome', layout: 'timeline' }, base, [base])

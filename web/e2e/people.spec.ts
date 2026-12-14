@@ -69,7 +69,7 @@ test('bots: create one, see the secret once, preview, mention it, follow the del
   await sheet.getByRole('button', { name: 'Add header' }).click()
   await sheet.getByLabel('Header 1 name').fill('X-Api-Key')
   await sheet.getByLabel('Header 1 value').fill('hunter2-never-shown')
-  await sheet.getByRole('radio', { name: 'Green' }).click()
+  await sheet.getByRole('radiogroup', { name: 'Colour', exact: true }).getByRole('radio', { name: 'Green' }).click()
   await sheet.getByRole('radio', { name: 'bot', exact: true }).click()
 
   await sheet.getByRole('button', { name: 'Create bot' }).click()

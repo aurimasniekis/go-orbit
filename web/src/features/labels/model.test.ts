@@ -50,6 +50,7 @@ describe('label key model', () => {
       name: 'Urgency',
       type: 'text',
       icon: 'flame',
+      icon_style: {},
       values: [
         { value: 'high', name: 'High', color: 'urgent' },
         { value: 'low', name: 'Low', color: 'neutral' },

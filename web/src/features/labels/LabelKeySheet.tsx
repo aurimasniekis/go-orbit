@@ -12,7 +12,8 @@ import { Sheet, SheetContent } from '@/components/ui/sheet'
 import { IconPicker } from '@/features/views/editor/sections'
 import { ApiError } from '@/lib/api/client'
 import type { LabelKey, LabelKeyType } from '@/lib/api/types'
-import { resolveIcon } from '@/lib/icons'
+import type { IconStyle } from '@/lib/icon-style'
+import { resolveStyledIcon } from '@/lib/styled-icon'
 import { can, useSession } from '@/lib/session'
 import { labelKeysWithValuesQuery } from './api'
 import { closeLabelKeyEditor, useLabelEditor } from './editor-store'
@@ -47,7 +48,7 @@ export function LabelKeyEditorHost() {
       <SheetContent
         title={title}
         description={st.key ? <span className="font-mono">{st.key}</span> : 'A custom field items can carry, like urgency, store or budget.'}
-        leading={<FieldIcon icon={base?.icon} />}
+        leading={<FieldIcon icon={base?.icon} iconStyle={base?.icon_style} />}
         width={480}
         footer={showForm && can(s, 'items.write') ? <div ref={setFooterEl} className="contents" /> : undefined}
       >
@@ -66,8 +67,8 @@ export function LabelKeyEditorHost() {
   )
 }
 
-function FieldIcon({ icon }: { icon?: string }) {
-  const I = icon ? resolveIcon(icon) : Tag
+function FieldIcon({ icon, iconStyle }: { icon?: string; iconStyle?: IconStyle | null }) {
+  const I = icon ? resolveStyledIcon(icon, iconStyle) : Tag
   return (
     <span className="flex size-8 items-center justify-center rounded-md bg-accent-soft text-accent-fg">
       <I className="size-4" strokeWidth={1.75} aria-hidden="true" />
@@ -131,9 +132,9 @@ function LabelKeyForm({ base, all, footer }: { base?: LabelKey; all: LabelKey[];
         <div className="flex flex-col gap-1.5">
           <span className="text-[13px] font-medium text-secondary">Icon</span>
           <div className="flex items-center gap-1">
-            {canWrite ? <IconPicker value={d.icon} onChange={(icon) => set({ icon })} /> : <FieldIcon icon={d.icon} />}
+            {canWrite ? <IconPicker value={d.icon} onChange={(icon) => set({ icon })} iconStyle={d.icon_style} onStyleChange={(icon_style) => set({ icon_style })} /> : <FieldIcon icon={d.icon} iconStyle={d.icon_style} />}
             {canWrite && d.icon && (
-              <button type="button" onClick={() => set({ icon: '' })} aria-label="Remove icon" className="flex size-8 items-center justify-center rounded-sm text-muted hover:bg-surface-hover hover:text-primary pointer-coarse:size-11">
+              <button type="button" onClick={() => set({ icon: '', icon_style: {} })} aria-label="Remove icon" className="flex size-8 items-center justify-center rounded-sm text-muted hover:bg-surface-hover hover:text-primary pointer-coarse:size-11">
                 <X className="size-4" strokeWidth={1.75} aria-hidden="true" />
               </button>
             )}

@@ -11,6 +11,7 @@ import { Skeleton } from '@/components/ui/feedback'
 import { announce } from '@/lib/announce'
 import { ApiError, errorMessage } from '@/lib/api/client'
 import { formatDateTime } from '@/lib/format'
+import { compactIconStyle, iconStyleKey, type IconStyle } from '@/lib/icon-style'
 import { can, useSession } from '@/lib/session'
 import { deliveryKeys } from '@/features/webhooks/api'
 import { AvatarPicker } from './AvatarPicker'
@@ -174,15 +175,16 @@ function OwnPersonEditor({ person, onClose }: { person: Person; onClose: () => v
   const [name, setName] = React.useState(person.display_name)
   const [color, setColor] = React.useState(person.color)
   const [icon, setIcon] = React.useState(person.icon)
+  const [iconStyle, setIconStyle] = React.useState<IconStyle>(person.icon_style ?? {})
   const [err, setErr] = React.useState<string>()
   const [busy, setBusy] = React.useState(false)
-  const dirty = name.trim() !== person.display_name || color !== person.color || icon !== person.icon
+  const dirty = name.trim() !== person.display_name || color !== person.color || icon !== person.icon || iconStyleKey(iconStyle) !== iconStyleKey(person.icon_style)
   const save = async () => {
     if (!name.trim()) return setErr('Enter a name')
     setBusy(true)
     setErr(undefined)
     try {
-      await updateMyPerson(person, { display_name: name.trim(), color, icon })
+      await updateMyPerson(person, { display_name: name.trim(), color, icon, icon_style: compactIconStyle(iconStyle) })
       await qc.invalidateQueries({ queryKey: peopleKeys.all })
       announce('Profile saved.', 'success')
       onClose()
@@ -209,7 +211,7 @@ function OwnPersonEditor({ person, onClose }: { person: Person; onClose: () => v
       </Field>
       <div className="flex flex-col gap-1.5">
         <Label>Avatar</Label>
-        <AvatarPicker name={name} color={color} icon={icon} onColor={setColor} onIcon={setIcon} />
+        <AvatarPicker name={name} color={color} icon={icon} iconStyle={iconStyle} onColor={setColor} onIcon={setIcon} onIconStyle={setIconStyle} />
       </div>
       <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
         <Button size="lg" onClick={onClose}>

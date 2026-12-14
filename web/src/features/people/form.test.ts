@@ -56,3 +56,14 @@ describe('urlProblem', () => {
     ['https://user:pw@hooks.example.com', true],
   ])('%j problem=%s', (u, bad) => expect(urlProblem(u) !== undefined).toBe(bad))
 })
+
+describe('icon style in the bot form', () => {
+  it('sends icon_style on create only when set, and on patch only when changed', () => {
+    const styled = { ...initialForm(), handle: 'jarvis', url: 'https://hooks.example.com/x', iconStyle: { color: 'urgent', rotate: 90 as const, v_flip: false } }
+    expect(createInput(styled).icon_style).toEqual({ color: 'urgent', rotate: 90 })
+    expect(createInput({ ...styled, iconStyle: {} })).not.toHaveProperty('icon_style')
+    const person = { handle: 'jarvis', display_name: '', color: 'mcp', icon: 'bot', icon_style: { color: 'urgent', rotate: 90 }, webhook: { url: 'https://hooks.example.com/x', enabled: true, when: '' } } as never
+    expect(patchFor(person, styled)).not.toHaveProperty('icon_style')
+    expect(patchFor(person, { ...styled, iconStyle: {} }).icon_style).toEqual({})
+  })
+})

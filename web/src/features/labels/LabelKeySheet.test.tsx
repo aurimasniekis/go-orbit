@@ -101,6 +101,19 @@ describe('LabelKeyEditorHost', () => {
     expect((put.body!.values as { value: string }[]).map((v) => v.value)).toEqual(['high', 'low', 'someday', 'medium'])
   })
 
+  it('saves the icon style chosen in the icon popover', async () => {
+    const { user } = setup()
+    act(() => openLabelKeyEditor('urgency'))
+    const dialog = await screen.findByRole('dialog', { name: 'Urgency' })
+    await user.click(within(dialog).getByRole('button', { name: /Change icon/ }))
+    await user.click(await screen.findByRole('radio', { name: 'Rose' }))
+    await user.click(screen.getByRole('radio', { name: '90°' }))
+    await user.keyboard('{Escape}')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+    await waitFor(() => expect(calls.find((c) => c.method === 'PUT')).toBeDefined())
+    expect(calls.find((c) => c.method === 'PUT')!.body).toMatchObject({ icon: 'flame', icon_style: { color: 'urgent', rotate: 90 } })
+  })
+
   it('asks before removing a choice that items use', async () => {
     const { user } = setup()
     act(() => openLabelKeyEditor('urgency'))
