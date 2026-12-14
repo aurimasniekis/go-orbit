@@ -1,4 +1,5 @@
 import type { LucideIcon } from 'lucide-react'
+import { remoteIconComponent } from './remote-icon'
 import {
   Activity,
   AlarmClock,
@@ -245,9 +246,20 @@ export function isIconName(name: string): name is IconName {
   return Object.prototype.hasOwnProperty.call(registry, name)
 }
 
-/** resolveIcon maps a stored lucide name to its component, or the fallback. */
+/**
+ * resolveIcon maps a stored icon value to a component. A bare name in the
+ * curated registry (or `lucide:name` for one of them) renders through
+ * lucide-react with no network call; any other `set:name` is an Iconify icon
+ * the browser fetches from the public Iconify API; anything else is the fallback.
+ */
 export function resolveIcon(name: string | null | undefined): LucideIcon {
   if (!name) return fallbackIcon
   const key = name.trim().toLowerCase()
+  const colon = key.indexOf(':')
+  if (colon > 0) {
+    const bare = key.slice(colon + 1)
+    if (key.slice(0, colon) === 'lucide' && isIconName(bare)) return registry[bare]
+    return /^[a-z0-9-]+:[a-z0-9-]+$/.test(key) ? remoteIconComponent(key) : fallbackIcon
+  }
   return isIconName(key) ? registry[key] : fallbackIcon
 }

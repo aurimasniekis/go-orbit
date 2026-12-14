@@ -171,6 +171,9 @@ is also readable here. The full index is [docs/README.md](docs/README.md).
   is read-only: no editor roles, and you cannot hide it. A folder's All items is a plain list without grouping or a
   count, and combines at most 50 views.
 - Dark theme only.
+- Icons beyond the built-in set are loaded by the browser from the public Iconify API (the content security policy
+  allows those hosts for connections only). Without that connection they show a placeholder; the built-in icons
+  always work.
 - Link previews show the title and site only. Preview images and favicons are not shown, because the content
   security policy allows images from Orbit itself only.
 - Layout preferences are saved per user for the built-in views; for a custom view shared with you they stay on the

@@ -61,8 +61,15 @@ func Recoverer(log *slog.Logger) func(http.Handler) http.Handler {
 	}
 }
 
+// iconifyHosts are the public Iconify API hosts the browser reaches through
+// @iconify/react (its default host and the one fallback it ships) to load icons that
+// are not in the built-in set, and to search them in the icon picker. They are
+// allowed in connect-src only: the server never proxies or caches them, and
+// nothing else (scripts, styles, images, frames) is opened to them.
+const iconifyHosts = "https://api.iconify.design https://api2.iconify.design"
+
 const csp = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
-	"font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
+	"font-src 'self'; connect-src 'self' " + iconifyHosts + "; frame-ancestors 'none'; base-uri 'none'; form-action 'self'; object-src 'none'"
 
 // SecurityHeaders sets defensive response headers for UI and API routes.
 func SecurityHeaders(next http.Handler) http.Handler {

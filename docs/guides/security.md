@@ -320,8 +320,12 @@ Not recorded: reads. Never written: passwords, codes, token values, signing secr
 ## Browser hardening
 
 Every response carries a Content-Security-Policy that allows scripts, fonts and connections from Orbit's own origin
-only, plus `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `X-Frame-Options: DENY`,
-`Cross-Origin-Opener-Policy: same-origin` and a `Permissions-Policy` that denies camera, microphone and
+only, with one exception: `connect-src` also lists the public Iconify API hosts (`api.iconify.design` and
+`api2.iconify.design`), which the browser queries for icons outside the built-in set ([views.md](views.md#icons)).
+Orbit's server does not proxy or cache them, and scripts, styles, images and frames stay closed to them.
+Icons outside the built-in set load from the public Iconify API; the policy allows only those two hosts, and only in
+`connect-src`. Every response also carries `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`,
+`X-Frame-Options: DENY`, `Cross-Origin-Opener-Policy: same-origin` and a `Permissions-Policy` that denies camera, microphone and
 geolocation. Attachments are served with `Content-Security-Policy: sandbox` and `nosniff`, and are offered for
 download unless they are raster images, audio, video, PDF or plain text. Markdown notes are sanitised before they
 are rendered.

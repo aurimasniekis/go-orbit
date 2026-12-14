@@ -27,6 +27,7 @@ import (
 	"github.com/aurimasniekis/go-orbit/internal/auth"
 	"github.com/aurimasniekis/go-orbit/internal/changes"
 	"github.com/aurimasniekis/go-orbit/internal/domain"
+	"github.com/aurimasniekis/go-orbit/internal/icons"
 	"github.com/aurimasniekis/go-orbit/internal/platform/ids"
 	"github.com/aurimasniekis/go-orbit/internal/platform/netpolicy"
 	"github.com/aurimasniekis/go-orbit/internal/platform/secretbox"
@@ -56,7 +57,6 @@ const (
 var (
 	// HandleRE is the handle grammar (the mention grammar of parse.md).
 	HandleRE   = regexp.MustCompile(`^[a-z0-9_](?:[a-z0-9_.-]{0,46}[a-z0-9_])?$`)
-	iconRE     = regexp.MustCompile(`^[a-z0-9-]{0,64}$`)
 	headerRE   = regexp.MustCompile(`^[A-Za-z0-9-]{1,64}$`)
 	reserved   = []string{"me"}
 	badHeaders = []string{"content-type", "content-length", "content-encoding", "host", "user-agent", "connection", "transfer-encoding",
@@ -71,7 +71,7 @@ type Person struct {
 	Kind        string         `json:"kind" enum:"human,webhook"`
 	UserID      string         `json:"user_id,omitempty" doc:"The user a human person stands for."`
 	Color       string         `json:"color" enum:"neutral,primary,time,location,urgent,mcp" doc:"Avatar colour token."`
-	Icon        string         `json:"icon" doc:"Avatar icon name (lucide), empty for initials."`
+	Icon        string         `json:"icon" doc:"Avatar icon: a lucide name or an Iconify name set:name; empty for initials."`
 	Webhook     *PersonWebhook `json:"webhook" doc:"Webhook settings; null for humans."`
 	CreatedAt   time.Time      `json:"created_at"`
 	UpdatedAt   time.Time      `json:"updated_at"`
@@ -106,7 +106,7 @@ type PersonInput struct {
 	Handle      string            `json:"handle" minLength:"1" maxLength:"48" doc:"Handle without @: lowercase letters, digits, _, . and -."`
 	DisplayName string            `json:"display_name,omitempty" maxLength:"120"`
 	Color       string            `json:"color,omitempty" enum:"neutral,primary,time,location,urgent,mcp," doc:"Default mcp."`
-	Icon        string            `json:"icon,omitempty" maxLength:"64" doc:"Avatar icon name (lucide), e.g. bot."`
+	Icon        string            `json:"icon,omitempty" maxLength:"128" doc:"Avatar icon: a lucide name (bot) or any Iconify name set:name (tabler:robot); empty for initials."`
 	URL         string            `json:"url" minLength:"1" maxLength:"2048" doc:"Public http(s) URL that receives the POST. Private, loopback and cloud metadata addresses are refused."`
 	Enabled     *bool             `json:"enabled,omitempty" doc:"Default true."`
 	When        string            `json:"when,omitempty" maxLength:"2000" doc:"Optional filter expression; the persona fires only for items that match it."`
@@ -119,7 +119,7 @@ type PersonPatch struct {
 	Handle      *string           `json:"handle,omitempty" minLength:"1" maxLength:"48"`
 	DisplayName *string           `json:"display_name,omitempty" maxLength:"120"`
 	Color       *string           `json:"color,omitempty" enum:"neutral,primary,time,location,urgent,mcp"`
-	Icon        *string           `json:"icon,omitempty" maxLength:"64"`
+	Icon        *string           `json:"icon,omitempty" maxLength:"128"`
 	URL         *string           `json:"url,omitempty" minLength:"1" maxLength:"2048" doc:"Webhook personas only."`
 	Enabled     *bool             `json:"enabled,omitempty" doc:"Webhook personas only. Enabling clears disabled_reason."`
 	When        *string           `json:"when,omitempty" maxLength:"2000" doc:"Webhook personas only; empty removes the filter."`
@@ -131,7 +131,7 @@ type OwnPersonPatch struct {
 	Handle      *string `json:"handle,omitempty" minLength:"1" maxLength:"48"`
 	DisplayName *string `json:"display_name,omitempty" maxLength:"120"`
 	Color       *string `json:"color,omitempty" enum:"neutral,primary,time,location,urgent,mcp"`
-	Icon        *string `json:"icon,omitempty" maxLength:"64"`
+	Icon        *string `json:"icon,omitempty" maxLength:"128"`
 }
 
 // Service manages people.
@@ -294,8 +294,8 @@ func validLook(v *domain.Validator, display, color, icon string) {
 	if !domain.ValidColor(color) {
 		v.Add("color", "must be one of %s", strings.Join(domain.Colors, ", "))
 	}
-	if !iconRE.MatchString(icon) {
-		v.Add("icon", "must be an icon name: lowercase letters, digits and -")
+	if !icons.ValidName(icon) {
+		v.Add("icon", icons.Message)
 	}
 }
 

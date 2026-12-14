@@ -1,4 +1,6 @@
+import * as React from 'react'
 import { Check } from 'lucide-react'
+import { IconPickerDialog } from '@/components/icon-picker/IconPickerDialog'
 import { resolveIcon } from '@/lib/icons'
 import { cn } from '@/lib/utils'
 import type { PersonColor } from './api'
@@ -22,6 +24,7 @@ export function AvatarPicker({
   onIcon: (i: string) => void
   disabled?: boolean
 }) {
+  const [more, setMore] = React.useState(false)
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-3">
@@ -44,7 +47,7 @@ export function AvatarPicker({
         </div>
       </div>
       <div role="radiogroup" aria-label="Icon" className="flex flex-wrap gap-1">
-        {AVATAR_ICONS.map((n) => {
+        {[...AVATAR_ICONS, ...(icon && !(AVATAR_ICONS as readonly string[]).includes(icon) ? [icon] : [])].map((n) => {
           const Icon = n ? resolveIcon(n) : undefined
           return (
             <button
@@ -66,6 +69,15 @@ export function AvatarPicker({
           )
         })}
       </div>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => setMore(true)}
+        className={cn('flex h-9 w-fit items-center rounded-md border border-dashed border-default px-2.5 text-[13px] text-secondary hover:border-strong hover:text-primary disabled:opacity-50 pointer-coarse:h-11', ring)}
+      >
+        More icons…
+      </button>
+      <IconPickerDialog open={more} onOpenChange={setMore} value={icon} onSelect={onIcon} />
     </div>
   )
 }
