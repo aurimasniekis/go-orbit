@@ -132,7 +132,10 @@ test('pick tabler:plane for a view from the icon dialog, reload, it renders', as
   if (isPhone(page)) await expectNoPageScroll(page)
 
   // Search inside the set, then keyboard-pick the second result.
+  // Wait for the debounced search to answer before the keyboard pick, or the grid may still show the category.
+  const answered = page.waitForResponse((r) => ICONIFY.test(r.url()) && new URL(r.url()).pathname === '/search')
   await dlg.getByLabel('Search icons').fill('plane')
+  await answered
   const grid = dlg.getByRole('listbox', { name: /icons$/ })
   await expect(grid.getByRole('option', { name: 'plane departure (tabler)' })).toBeVisible()
   await grid.focus()
