@@ -4,6 +4,15 @@ All notable changes to Orbit are recorded here. The format follows [Keep a Chang
 and versions follow [Semantic Versioning](https://semver.org/). Release notes for tagged versions are also
 generated from Conventional Commits by the release workflow.
 
+## Unreleased
+
+### Fixes
+
+- Sidebar: **New view** and **New folder** moved from rows under the views into a **+** menu beside the **Views**
+  title.
+- Views: the Edit view panel closes when you navigate to another view or page. Unsaved edits are dropped, as with
+  **Discard**.
+
 ## 0.3.1 - 2026-12-14
 
 ### Features

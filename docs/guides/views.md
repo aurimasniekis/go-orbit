@@ -19,7 +19,7 @@ by everyone. `reset_view_preferences` (`DELETE /api/v1/views/{id}/preferences`) 
 
 ## Your own views
 
-Create one from **New view** in the sidebar. A view has:
+Create one from the **+** beside **Views** in the sidebar (**New view**). A view has:
 
 | Field | Meaning |
 |---|---|
@@ -61,7 +61,7 @@ person can have 200. Built-in views (Inbox, Today, Upcoming, Anytime) stay at th
 
 ### On a computer
 
-- **New folder** in the sidebar (or the command palette) makes one. Give it a name, an icon and a description.
+- **New folder** in the **+** menu beside **Views** in the sidebar (or the command palette) makes one. Give it a name, an icon and a description.
 - The chevron opens and closes a folder, and the sidebar remembers which are open on this device. A folder that
   holds the page you are on opens by itself. Clicking the name opens the folder page.
 - The **⋯** on every folder and view has Open, Edit, Share, New view here, New folder here, **Move to…** and

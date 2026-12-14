@@ -44,6 +44,15 @@ export default function ViewEditor() {
   const step = useViewEditor((s) => s.step)
   const modeOf = useViewEditor((s) => s.mode)
   const mode = useInspectorMode()
+  const pathname = useRouterState({ select: (r) => r.location.pathname })
+  // Navigating anywhere closes the editor. Edits live in a draft that Discard
+  // already drops without asking, so navigation does the same.
+  const lastPath = React.useRef(pathname)
+  React.useEffect(() => {
+    if (lastPath.current === pathname) return
+    lastPath.current = pathname
+    if (viewEditor.state.open) closeViewEditor()
+  }, [pathname])
   if (!open) return null
 
   const title = step === 'templates' || modeOf === 'create' ? 'New view' : 'Edit view'
