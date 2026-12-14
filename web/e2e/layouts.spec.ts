@@ -279,21 +279,8 @@ test('saving a filter changes the count', async ({ page }) => {
   expect(((await r.json()) as { filter: string }).filter).toBe('"groceries" in tags && labels.aisle == "dairy"')
 })
 
-test('navigating away asks before dropping a dirty draft and saves nothing', async ({ page }) => {
-  const a = await api(page)
-  const other = await createFromTemplate(page, 'trip')
-  const slug = await createFromTemplate(page, 'groceries')
-  const before = ((await (await a.req.get(`${a.base}/api/v1/views/${slug}`)).json()) as { filter: string }).filter
-  const edited = '"groceries" in tags && labels.aisle == "dairy"'
-  const confirm = page.getByRole('alertdialog', { name: 'Discard unsaved changes?' })
-  const savedFilter = async (s: string) => ((await (await a.req.get(`${a.base}/api/v1/views/${s}`)).json()) as { filter: string }).filter
-
-  // A clean draft closes without asking.
-  await openEditView(page)
-  await drawer(page).getByRole('button', { name: 'Discard' }).click()
-  await expect(confirm).toHaveCount(0)
-  await expect(drawer(page)).toHaveCount(0)
-
+/** dirtyDraft opens the editor on the current view and types a filter that differs from the saved one. */
+async function dirtyDraft(page: Page, edited: string) {
   await openEditView(page)
   const d = drawer(page)
   await d.getByRole('tab', { name: 'Expression' }).click()
@@ -301,6 +288,33 @@ test('navigating away asks before dropping a dirty draft and saves nothing', asy
   await page.keyboard.press('ControlOrMeta+a')
   await page.keyboard.type(edited)
   await expect(d.getByText('Valid filter')).toBeVisible()
+  return d
+}
+
+const discardDialog = (page: Page) => page.getByRole('alertdialog', { name: 'Discard unsaved changes?' })
+
+async function savedFilter(page: Page, slug: string): Promise<string> {
+  const a = await api(page)
+  return ((await (await a.req.get(`${a.base}/api/v1/views/${slug}`)).json()) as { filter: string }).filter
+}
+
+const EDITED = '"groceries" in tags && labels.aisle == "dairy"'
+
+test('navigating away asks before dropping a dirty draft and saves nothing', async ({ page }) => {
+  const other = await createFromTemplate(page, 'trip')
+  const slug = await createFromTemplate(page, 'groceries')
+  const before = await savedFilter(page, slug)
+  const otherBefore = await savedFilter(page, other)
+  expect(before).not.toBe(EDITED)
+  const confirm = discardDialog(page)
+
+  // A clean draft closes without asking.
+  await openEditView(page)
+  await drawer(page).getByRole('button', { name: 'Discard' }).click()
+  await expect(confirm).toHaveCount(0)
+  await expect(drawer(page)).toHaveCount(0)
+
+  const d = await dirtyDraft(page, EDITED)
 
   // Discard asks; Keep editing leaves the draft as it was.
   await d.getByRole('button', { name: 'Discard' }).click()
@@ -310,26 +324,80 @@ test('navigating away asks before dropping a dirty draft and saves nothing', asy
   await expect(d).toBeVisible()
 
   // Navigating to another custom view asks too; Keep editing stays on this view.
-  const nav = page.getByRole('navigation', { name: 'Primary' })
-  const leave = async () => {
-    if (isPhone(page)) await page.goBack()
-    else await nav.getByRole('link', { name: /Trip/ }).first().click()
+  if (!isPhone(page)) {
+    await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: /Trip/ }).first().click()
+    await expect(confirm).toBeVisible()
+    await confirm.getByRole('button', { name: 'Keep editing' }).click()
+    await expect(page).toHaveURL(new RegExp(`/views/${slug}$`))
+    await expect(d).toBeVisible()
   }
-  await leave()
-  await expect(confirm).toBeVisible()
-  await confirm.getByRole('button', { name: 'Keep editing' }).click()
-  await expect(page).toHaveURL(new RegExp(`/views/${slug}$`))
-  await expect(d).toBeVisible()
 
-  // Discard on the dialog goes there and drops the draft.
-  await leave()
+  // Back asks; Discard goes there and drops the draft.
+  await page.goBack()
+  await expect(confirm).toBeVisible()
+  await expect(page).toHaveURL(new RegExp(`/views/${slug}$`))
   await confirm.getByRole('button', { name: 'Discard' }).click()
   await expect(page).not.toHaveURL(new RegExp(`/views/${slug}$`))
   await expect(drawer(page)).toHaveCount(0)
 
-  // Forward returns to the first view with no editor and nothing saved.
+  // Forward is a real entry now: it returns to the first view with no editor and nothing saved.
   await page.goForward()
+  await expect(page).toHaveURL(new RegExp(`/views/${slug}$`))
   await expect(drawer(page)).toHaveCount(0)
-  expect(await savedFilter(slug)).toBe(before)
-  expect(await savedFilter(other)).not.toBe(edited)
+  expect(await savedFilter(page, slug)).toBe(before)
+  expect(await savedFilter(page, other)).toBe(otherBefore)
+})
+
+test('a second Back while the dialog is open keeps the draft and the one dialog', async ({ page }) => {
+  await createFromTemplate(page, 'trip')
+  const slug = await createFromTemplate(page, 'groceries')
+  const here = new RegExp(`/views/${slug}$`)
+  const confirm = discardDialog(page)
+  const d = await dirtyDraft(page, EDITED)
+
+  await page.goBack()
+  await expect(confirm).toBeVisible()
+  await page.goBack()
+  // Neither Back moved the page: it restores the entry and leaves the dialog alone.
+  await expect(confirm).toHaveCount(1)
+  await expect(page).toHaveURL(here)
+  await page.waitForTimeout(300)
+  await expect(page).toHaveURL(here)
+  await expect(confirm).toHaveCount(1)
+
+  await confirm.getByRole('button', { name: 'Keep editing' }).click()
+  await expect(confirm).toHaveCount(0)
+  await expect(page).toHaveURL(here)
+  await expect(d).toBeVisible()
+  // The draft is intact: closing still asks.
+  await d.getByRole('button', { name: 'Discard' }).click()
+  await expect(confirm).toBeVisible()
+  await confirm.getByRole('button', { name: 'Keep editing' }).click()
+  expect(await savedFilter(page, slug)).not.toBe(EDITED)
+})
+
+test('Close and Escape ask before dropping a dirty draft', async ({ page }) => {
+  const slug = await createFromTemplate(page, 'groceries')
+  const confirm = discardDialog(page)
+  const d = await dirtyDraft(page, EDITED)
+
+  await d.getByRole('button', { name: 'Close' }).click()
+  await expect(confirm).toBeVisible()
+  // Focus starts on the safe choice, so Enter keeps the draft.
+  await expect(confirm.getByRole('button', { name: 'Keep editing' })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(confirm).toHaveCount(0)
+  await expect(d).toBeVisible()
+
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  await page.keyboard.press('Escape')
+  await expect(confirm).toBeVisible()
+  await confirm.getByRole('button', { name: 'Keep editing' }).click()
+  await expect(d).toBeVisible()
+
+  await page.keyboard.press('Escape')
+  await expect(confirm).toBeVisible()
+  await confirm.getByRole('button', { name: 'Discard' }).click()
+  await expect(drawer(page)).toHaveCount(0)
+  expect(await savedFilter(page, slug)).not.toBe(EDITED)
 })

@@ -14,9 +14,10 @@ interface ConfirmDialogProps {
   onConfirm: () => unknown | Promise<unknown>
 }
 
-/** ConfirmDialog asks before a destructive or irreversible action. */
+/** ConfirmDialog asks before a destructive or irreversible action. Focus starts on the cancel button, so Enter never confirms. */
 export function ConfirmDialog({ open, onOpenChange, title, description, confirmLabel, cancelLabel = 'Cancel', tone = 'default', onConfirm }: ConfirmDialogProps) {
   const [busy, setBusy] = React.useState(false)
+  const cancelRef = React.useRef<HTMLButtonElement>(null)
   const run = async () => {
     setBusy(true)
     try {
@@ -30,12 +31,18 @@ export function ConfirmDialog({ open, onOpenChange, title, description, confirmL
   }
   return (
     <Dialog open={open} onOpenChange={(o) => !busy && onOpenChange(o)}>
-      <DialogContent title={title} description={description} size="sm" role="alertdialog">
+      <DialogContent title={title} description={description} size="sm"
+        role="alertdialog"
+        onOpenAutoFocus={(e) => {
+          e.preventDefault()
+          cancelRef.current?.focus()
+        }}
+      >
         <DialogFooter className="mt-2">
-          <Button onClick={() => onOpenChange(false)} disabled={busy}>
+          <Button ref={cancelRef} onClick={() => onOpenChange(false)} disabled={busy}>
             {cancelLabel}
           </Button>
-          <Button variant={tone === 'danger' ? 'danger' : 'primary'} onClick={run} disabled={busy} autoFocus>
+          <Button variant={tone === 'danger' ? 'danger' : 'primary'} onClick={run} disabled={busy}>
             {busy ? 'Working…' : confirmLabel}
           </Button>
         </DialogFooter>

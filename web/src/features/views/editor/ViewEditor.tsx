@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useBlocker, useNavigate, useRouterState } from '@tanstack/react-router'
+import { useBlocker, useNavigate, useRouter, useRouterState } from '@tanstack/react-router'
 import { AlertTriangle, ArrowLeft, Check, Code2, Copy, ListFilter, LoaderCircle, RotateCcw, Trash2, X } from 'lucide-react'
 import { Button, IconButton } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -47,13 +47,25 @@ export default function ViewEditor() {
   const pathname = useRouterState({ select: (r) => r.location.pathname })
   const confirmClose = useViewEditor((s) => s.confirmClose)
   // Navigating anywhere closes the editor; a dirty draft asks first.
+  const router = useRouter()
   const confirmed = React.useRef(false)
-  const blocker = useBlocker({
-    shouldBlockFn: ({ current, next }) => isEditorDirty() && current.pathname !== next.pathname,
-    enableBeforeUnload: () => isEditorDirty(),
-    withResolver: true,
-  })
-  const askDiscard = confirmClose || blocker.status === 'blocked'
+  // A blocked navigation is undone at once (the entry is restored) and remembered here, so a second
+  // Back while the dialog is open restores again and the one dialog stays; Discard replays it.
+  const [blocked, setBlocked] = React.useState<BlockedNav | null>(null)
+  const blockedRef = React.useRef<BlockedNav | null>(null)
+  const shouldBlockFn = React.useCallback(
+    ({ action, current, next }: { action: string; current: { pathname: string }; next: { pathname: string; search: unknown } }) => {
+      if (!isEditorDirty() || current.pathname === next.pathname) return false
+      if (!blockedRef.current) {
+        blockedRef.current = { action, pathname: next.pathname, search: next.search }
+        setBlocked(blockedRef.current)
+      }
+      return true
+    },
+    [],
+  )
+  useBlocker({ shouldBlockFn, enableBeforeUnload: () => isEditorDirty() })
+  const askDiscard = confirmClose || blocked !== null
   const lastPath = React.useRef(pathname)
   React.useEffect(() => {
     if (lastPath.current === pathname) return
@@ -70,7 +82,10 @@ export default function ViewEditor() {
         const kept = !confirmed.current
         confirmed.current = false
         cancelCloseViewEditor()
-        if (kept && blocker.status === 'blocked') blocker.reset()
+        if (kept) {
+          blockedRef.current = null
+          setBlocked(null)
+        }
       }}
       title="Discard unsaved changes?"
       description="Your edits to this view have not been saved."
@@ -79,9 +94,11 @@ export default function ViewEditor() {
       tone="danger"
       onConfirm={() => {
         confirmed.current = true
-        const b = blocker.status === 'blocked' ? blocker : null
+        const b = blockedRef.current
+        blockedRef.current = null
+        setBlocked(null)
         closeViewEditor()
-        b?.proceed()
+        if (b) replay(router, b)
       }}
     />
   )
@@ -115,6 +132,19 @@ export default function ViewEditor() {
     {discardDialog}
     </>
   )
+}
+
+interface BlockedNav {
+  action: string
+  pathname: string
+  search: unknown
+}
+
+/** replay performs a navigation the dirty-draft guard held back, once the draft is dropped. */
+function replay(router: ReturnType<typeof useRouter>, b: BlockedNav) {
+  if (b.action === 'BACK') router.history.back({ ignoreBlocker: true })
+  else if (b.action === 'FORWARD') router.history.forward({ ignoreBlocker: true })
+  else void router.navigate({ to: b.pathname, search: b.search as never, replace: b.action === 'REPLACE', ignoreBlocker: true } as never)
 }
 
 function PushPanel({ title, children }: { title: string; children: React.ReactNode }) {
