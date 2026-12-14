@@ -4,12 +4,17 @@ All notable changes to Orbit are recorded here. The format follows [Keep a Chang
 and versions follow [Semantic Versioning](https://semver.org/). Release notes for tagged versions are also
 generated from Conventional Commits by the release workflow.
 
-## 0.3.0 - 2026-12-14
+## 0.3.1 - 2026-12-14
 
 ### Features
 
 - Folders: a folder page opens on **All items**, every item matching any view in the folder or below, each once. The
   list of subfolders and views moved to a second tab, **Views** (`?tab=views`, formerly **Contents**).
+
+## 0.3.0 - 2026-12-14
+
+### Features
+
 - Icons: views, folders, label keys and avatars can use any Iconify icon (`tabler:plane`, `simple-icons:github`),
   chosen in a new icon browser with sets, categories, search and recent icons. Built-in icon names keep working
   unchanged. Icons beyond the built-in set are loaded by the browser from the public Iconify API; the content security
