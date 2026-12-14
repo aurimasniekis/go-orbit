@@ -6,6 +6,12 @@ generated from Conventional Commits by the release workflow.
 
 ## Unreleased
 
+### Features
+
+- Icons: both icon pickers open on your recent icons (any set) instead of Orbit's built-in set, and typing searches
+  every Iconify icon, built-in matches first. The full browser starts on Recent with "Search all icons"; Orbit stays
+  as one set in the sidebar. Offline, the pickers fall back to recent and built-in icons.
+
 ### Fixes
 
 - Sidebar: **New view** and **New folder** moved from rows under the views into a **+** menu beside the **Views**

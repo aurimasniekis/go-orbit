@@ -2,17 +2,14 @@ import * as React from 'react'
 import { DndContext, KeyboardSensor, PointerSensor, closestCenter, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
 import { SortableContext, arrayMove, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
-import { ArrowDownWideNarrow, ArrowUpNarrowWide, GripVertical, Plus, Search, X } from 'lucide-react'
-import { IconPickerDialog } from '@/components/icon-picker/IconPickerDialog'
+import { ArrowDownWideNarrow, ArrowUpNarrowWide, GripVertical, Plus, X } from 'lucide-react'
 import { Button, IconButton } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Segmented } from '@/components/ui/segmented'
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { keyName, labelValue, normaliseTag } from '@/features/items/labels'
 import type { LabelKey, ViewLayout } from '@/lib/api/types'
-import { iconNames, resolveIcon } from '@/lib/icons'
 import { cn } from '@/lib/utils'
 import { fieldName, TABLE_FIELDS } from '../layouts/table/columns'
 import { readOptions, type OptionsPatch, type QuickFilter } from '../options'
@@ -49,72 +46,7 @@ export function Row({ label, children, htmlFor }: { label: string; children: Rea
   )
 }
 
-// ---- Icon picker ----------------------------------------------------------------
-
-export function IconPicker({ value, onChange }: { value: string; onChange: (name: string) => void }) {
-  const [open, setOpen] = React.useState(false)
-  const [q, setQ] = React.useState('')
-  const [more, setMore] = React.useState(false)
-  const Icon = resolveIcon(value)
-  const shown = iconNames.filter((n) => n.includes(q.trim().toLowerCase()))
-  return (
-    <>
-    <IconPickerDialog open={more} onOpenChange={setMore} value={value} onSelect={onChange} />
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          type="button"
-          aria-label={`Icon: ${value || 'none'}. Change icon`}
-          className="flex size-11 shrink-0 items-center justify-center rounded-md border border-default bg-canvas text-accent-fg transition-colors hover:border-strong hover:bg-surface-hover"
-        >
-          <Icon className="size-5" strokeWidth={1.75} aria-hidden="true" />
-        </button>
-      </PopoverTrigger>
-      <PopoverContent className="w-80 p-2">
-        <div className="relative">
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted" strokeWidth={1.75} aria-hidden="true" />
-          <Input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search icons" aria-label="Search icons" className="pl-8" autoFocus />
-        </div>
-        <div role="listbox" aria-label="Icons" className="mt-2 grid max-h-64 grid-cols-7 gap-0.5 overflow-y-auto">
-          {shown.map((n) => {
-            const I = resolveIcon(n)
-            const on = n === value
-            return (
-              <button
-                key={n}
-                type="button"
-                role="option"
-                aria-selected={on}
-                aria-label={n.replace(/-/g, ' ')}
-                title={n.replace(/-/g, ' ')}
-                onClick={() => {
-                  onChange(n)
-                  setOpen(false)
-                }}
-                className={cn('flex aspect-square items-center justify-center rounded-md text-secondary transition-colors hover:bg-elevated-hover hover:text-primary', on && 'bg-accent-soft text-accent-fg')}
-              >
-                <I className="size-4" strokeWidth={1.75} aria-hidden="true" />
-              </button>
-            )
-          })}
-          {shown.length === 0 && <p className="col-span-7 px-2 py-4 text-center text-[13px] text-muted">No icon matches.</p>}
-        </div>
-        <Button
-          variant="ghost"
-          block
-          className="mt-2"
-          onClick={() => {
-            setOpen(false)
-            setMore(true)
-          }}
-        >
-          More icons…
-        </Button>
-      </PopoverContent>
-    </Popover>
-    </>
-  )
-}
+export { IconPicker } from '@/components/icon-picker/IconPicker'
 
 // ---- Group by -------------------------------------------------------------------
 
