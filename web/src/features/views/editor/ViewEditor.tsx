@@ -1,6 +1,6 @@
 import * as React from 'react'
 import { keepPreviousData, useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useNavigate, useRouterState } from '@tanstack/react-router'
+import { useBlocker, useNavigate, useRouter, useRouterState } from '@tanstack/react-router'
 import { AlertTriangle, ArrowLeft, Check, Code2, Copy, ListFilter, LoaderCircle, RotateCcw, Trash2, X } from 'lucide-react'
 import { Button, IconButton } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -21,7 +21,7 @@ import { mergeOptions, readOptions } from '../options'
 import { deleteView, getView, putView, createView, validateFilter } from '../view-api'
 import { useViewWriter } from '../view-mutations'
 import { prefKey, setViewPref, useResetViewPreferences } from '../view-prefs'
-import { backToTemplates, closeViewEditor, setValidFilter, startFromDraft, updateDraft, useViewEditor, viewEditor, type EditorState } from './editor-store'
+import { backToTemplates, cancelCloseViewEditor, closeViewEditor, isEditorDirty, requestCloseViewEditor, setValidFilter, startFromDraft, updateDraft, useViewEditor, viewEditor, type EditorState } from './editor-store'
 import { ExpressionEditor, type ExprError } from './ExpressionEditor'
 import { FilterBuilder } from './FilterBuilder'
 import { LayoutPicker } from './LayoutPicker'
@@ -45,8 +45,27 @@ export default function ViewEditor() {
   const modeOf = useViewEditor((s) => s.mode)
   const mode = useInspectorMode()
   const pathname = useRouterState({ select: (r) => r.location.pathname })
-  // Navigating anywhere closes the editor. Edits live in a draft that Discard
-  // already drops without asking, so navigation does the same.
+  const confirmClose = useViewEditor((s) => s.confirmClose)
+  // Navigating anywhere closes the editor; a dirty draft asks first.
+  const router = useRouter()
+  const confirmed = React.useRef(false)
+  // A blocked navigation is undone at once (the entry is restored) and remembered here, so a second
+  // Back while the dialog is open restores again and the one dialog stays; Discard replays it.
+  const [blocked, setBlocked] = React.useState<BlockedNav | null>(null)
+  const blockedRef = React.useRef<BlockedNav | null>(null)
+  const shouldBlockFn = React.useCallback(
+    ({ action, current, next }: { action: string; current: { pathname: string }; next: { pathname: string; search: unknown } }) => {
+      if (!isEditorDirty() || current.pathname === next.pathname) return false
+      if (!blockedRef.current) {
+        blockedRef.current = { action, pathname: next.pathname, search: next.search }
+        setBlocked(blockedRef.current)
+      }
+      return true
+    },
+    [],
+  )
+  useBlocker({ shouldBlockFn, enableBeforeUnload: () => isEditorDirty() })
+  const askDiscard = confirmClose || blocked !== null
   const lastPath = React.useRef(pathname)
   React.useEffect(() => {
     if (lastPath.current === pathname) return
@@ -55,13 +74,50 @@ export default function ViewEditor() {
   }, [pathname])
   if (!open) return null
 
+  const discardDialog = (
+    <ConfirmDialog
+      open={askDiscard}
+      onOpenChange={(o) => {
+        if (o) return
+        const kept = !confirmed.current
+        confirmed.current = false
+        cancelCloseViewEditor()
+        if (kept) {
+          blockedRef.current = null
+          setBlocked(null)
+        }
+      }}
+      title="Discard unsaved changes?"
+      description="Your edits to this view have not been saved."
+      confirmLabel="Discard"
+      cancelLabel="Keep editing"
+      tone="danger"
+      onConfirm={() => {
+        confirmed.current = true
+        const b = blockedRef.current
+        blockedRef.current = null
+        setBlocked(null)
+        closeViewEditor()
+        if (b) replay(router, b)
+      }}
+    />
+  )
+
   const title = step === 'templates' || modeOf === 'create' ? 'New view' : 'Edit view'
   // In a dialog the sheet's own (visually hidden) title names it; the visible title is not a second heading.
   const body = <EditorBody key={seq} heading={mode === 'push'} />
 
-  if (mode === 'push') return <PushPanel title={title}>{body}</PushPanel>
+  if (mode === 'push') {
+    return (
+      <>
+        <PushPanel title={title}>{body}</PushPanel>
+        {discardDialog}
+      </>
+    )
+  }
   return (
-    <Sheet open onOpenChange={(o) => !o && closeViewEditor()}>
+    <>
+    <Sheet open onOpenChange={(o) => !o && requestCloseViewEditor()}>
       <SheetContent
         title={title}
         bare
@@ -73,12 +129,27 @@ export default function ViewEditor() {
         {body}
       </SheetContent>
     </Sheet>
+    {discardDialog}
+    </>
   )
+}
+
+interface BlockedNav {
+  action: string
+  pathname: string
+  search: unknown
+}
+
+/** replay performs a navigation the dirty-draft guard held back, once the draft is dropped. */
+function replay(router: ReturnType<typeof useRouter>, b: BlockedNav) {
+  if (b.action === 'BACK') router.history.back({ ignoreBlocker: true })
+  else if (b.action === 'FORWARD') router.history.forward({ ignoreBlocker: true })
+  else void router.navigate({ to: b.pathname, search: b.search as never, replace: b.action === 'REPLACE', ignoreBlocker: true } as never)
 }
 
 function PushPanel({ title, children }: { title: string; children: React.ReactNode }) {
   const ref = React.useRef<HTMLElement>(null)
-  useShortcut('escape', closeViewEditor, {
+  useShortcut('escape', requestCloseViewEditor, {
     description: 'Close the view editor',
     scope: 'List',
     when: (e) => {
@@ -278,7 +349,7 @@ function EditorBody({ heading }: { heading: boolean }) {
           <span className="font-mono tabular">{count}</span> {count === '1' ? 'item' : 'items'}
         </span>
       )}
-      <IconButton label="Close" icon={<X />} size="icon-sm" tooltip={false} onClick={closeViewEditor} className="pointer-coarse:size-11" />
+      <IconButton label="Close" icon={<X />} size="icon-sm" tooltip={false} onClick={requestCloseViewEditor} className="pointer-coarse:size-11" />
     </div>
   )
 
@@ -439,7 +510,7 @@ function EditorBody({ heading }: { heading: boolean }) {
           </p>
         )}
         <div className="flex items-center gap-2">
-          <Button variant="ghost" onClick={closeViewEditor} className="pointer-coarse:h-11">
+          <Button variant="ghost" onClick={requestCloseViewEditor} className="pointer-coarse:h-11">
             Discard
           </Button>
           <div className="flex-1" />
