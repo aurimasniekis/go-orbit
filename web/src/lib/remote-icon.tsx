@@ -1,7 +1,7 @@
 import * as React from 'react'
 import type { LucideIcon } from 'lucide-react'
 
-// The Iconify renderer (and the sanitizer) is a separate chunk, fetched the first time an Iconify icon is shown.
+// The Iconify renderer (@iconify/react) is a separate chunk, fetched the first time an Iconify icon is shown.
 const Render = React.lazy(() => import('./remote-icon-render'))
 
 /** RemoteIcon renders an Iconify icon ("set:name"): a same-size placeholder until its code and data are loaded. */

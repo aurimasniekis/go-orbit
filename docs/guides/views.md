@@ -263,4 +263,4 @@ name exists; an unknown one shows a dashed circle.
 Icons outside the built-in set are loaded by your browser from the public Iconify API (`api.iconify.design`), not by
 the Orbit server, so those icons need that connection and the host learns which icons you view. If it cannot be
 reached, the picker still offers the built-in icons and shows a short message, and Iconify icons already in use show
-a dashed circle until it is back. The icon licence is the set's own; check it for public use.
+a dashed circle until you reload the page. The icon licence is the set's own; check it for public use.

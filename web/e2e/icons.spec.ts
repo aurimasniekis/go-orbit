@@ -11,6 +11,9 @@ test.describe.configure({ mode: 'serial' })
 
 const plane = { prefix: 'tabler', icons: { plane: { body: '<path fill="none" stroke="currentColor" stroke-width="2" d="M16 10h4a2 2 0 0 1 0 4h-4l-4 7h-3l2-7h-4l-2 2h-3l2-4l-2-4h3l2 2h4l-2-7h3z"/>' }, 'plane-departure': { body: '<path fill="none" stroke="currentColor" d="M3 12h18"/>' } }, width: 24, height: 24 }
 
+// A line-md style icon: the stroke starts hidden and an animation reveals it.
+const lineMd = { prefix: 'line-md', icons: { home: { body: '<path fill="none" stroke="currentColor" stroke-width="2" stroke-dasharray="64" stroke-dashoffset="64" d="M4 21V10l8-6l8 6v11z"><animate fill="freeze" attributeName="stroke-dashoffset" dur="0.3s" values="64;0"/></path>' } }, width: 24, height: 24 }
+
 const ICONIFY = /^https:\/\/api2?\.iconify\.design\//
 
 test.beforeEach(async ({ page }) => {
@@ -26,6 +29,7 @@ test.beforeEach(async ({ page }) => {
     if (u.pathname === '/collection') return json({ prefix: u.searchParams.get('prefix'), total: 2, categories: { Transport: ['plane', 'plane-departure'] } })
     if (u.pathname === '/search') return json({ icons: ['tabler:plane', 'tabler:plane-departure'], total: 2 })
     if (u.pathname === '/tabler.json') return json(plane)
+    if (u.pathname === '/line-md.json') return json(lineMd)
     return json({ prefix: u.pathname.slice(1).replace('.json', ''), icons: {}, not_found: (u.searchParams.get('icons') ?? '').split(',') })
   })
 })
@@ -91,4 +95,15 @@ test('a server rejects an invalid icon and an unreachable Iconify keeps built-in
   await page.goto('/views')
   await expect(page.locator('[data-icon-error="tabler:plane"]').first()).toBeAttached()
   await expect(page.getByRole('link', { name: /Offline/ }).first()).toBeVisible()
+})
+
+test('an animated icon (line-md) plays', async ({ page }) => {
+  await signIn(page)
+  const a = await api(page)
+  await post(a, '/views', { name: 'Home', icon: 'line-md:home' })
+  await page.goto('/views')
+  const path = page.locator('svg[data-icon="line-md:home"] path').first()
+  await expect(path.locator('animate')).toHaveCount(1)
+  // The dash offset ends at 0: the animation ran and the house is drawn.
+  await expect.poll(() => path.evaluate((p) => getComputedStyle(p).strokeDashoffset)).toBe('0px')
 })
