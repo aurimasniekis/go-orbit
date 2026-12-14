@@ -58,8 +58,11 @@ On touch devices inputs and the composer are 16 px (iOS zooms below that).
 User-chosen icons (views, folders, label keys, avatars) are one stored string, rendered by `AppIcon`: a bare name in the
 curated map (about 110 lucide icons, also written `lucide:name`) renders through lucide-react with no network call; any
 other Iconify name `set:name` (`tabler:plane`, `simple-icons:github`) is loaded by the browser from the public Iconify
-API with `@iconify/react`. While it loads `AppIcon` shows an empty svg of the same size, and on an error the dashed-circle
-fallback. Iconify sets draw with their own stroke weight (the 1.75 rule applies to lucide only) and always use
+API with `@iconify/react`, in a separate chunk that is fetched with the first such icon. The icon's svg is sanitized
+(allowlist: shapes, gradients, masks, clips, `use` of a local `#id`; no style, script, foreignObject, link, image,
+event handler or external reference) before it is drawn. While it loads `AppIcon` shows an empty svg of the same size,
+and on an error the dashed-circle fallback, tried again on the next mount, when the browser is back online or when the
+tab becomes visible. Iconify sets draw with their own stroke weight (the 1.75 rule applies to lucide only) and always use
 `currentColor`, so they follow the same semantic text tokens. The inline picker shows the curated set and "More icons…"
 opens the full dialog: sets list (filter by name or category), a virtualized grid per set with category chips, search
 across all sets or inside one, a large preview with the `prefix:name`, and recent icons on the device. It is a

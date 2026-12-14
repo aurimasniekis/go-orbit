@@ -263,10 +263,3 @@ export function resolveIcon(name: string | null | undefined): LucideIcon {
   }
   return isIconName(key) ? registry[key] : fallbackIcon
 }
-
-/** isRemoteIcon reports whether a stored value is rendered from the Iconify API. */
-export function isRemoteIcon(name: string | null | undefined): boolean {
-  if (!name) return false
-  const key = name.trim().toLowerCase()
-  return key.includes(':') && resolveIcon(key) !== fallbackIcon && !(key.startsWith('lucide:') && isIconName(key.slice(7)))
-}

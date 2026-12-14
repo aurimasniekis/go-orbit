@@ -15,8 +15,8 @@ pointer; the provider's own [docs](../../../terraform-provider-orbit/docs/index.
 | `orbit_pulse_rule` | A Pulse rule: subject, `when`, action and field expressions. |
 
 The `icon` of a label key, view or person is a lucide name (`flame`) or an Iconify name `set:name` such as
-`tabler:plane` ([views.md](views.md#icons)); the provider passes it through unchecked and the server validates its
-shape.
+`tabler:plane` ([views.md](views.md#icons)); the provider checks the syntax when you plan and the server
+validates it again.
 
 Data sources: `orbit_label_key`, `orbit_label_keys`, `orbit_view`, `orbit_views`, `orbit_person`, `orbit_people`,
 `orbit_items` and `orbit_integrations_status`.

@@ -40,17 +40,17 @@ func TestIconNames(t *testing.T) {
 		}
 	}
 	for _, icon := range bad {
-		if r := c.Do(http.MethodPost, "/views", map[string]any{"name": "Bad", "icon": icon}); r.Status != 422 && r.Status != 400 {
-			t.Fatalf("view icon %q: status %d", icon, r.Status)
+		if r := c.Do(http.MethodPost, "/views", map[string]any{"name": "Bad", "icon": icon}); r.Status != 422 || r.Code != "validation_failed" {
+			t.Fatalf("view icon %q: status %d code %q", icon, r.Status, r.Code)
 		}
-		if r := c.Do(http.MethodPost, "/view-folders", map[string]any{"name": "Bad", "icon": icon}); r.Status != 422 && r.Status != 400 {
-			t.Fatalf("folder icon %q: status %d", icon, r.Status)
+		if r := c.Do(http.MethodPost, "/view-folders", map[string]any{"name": "Bad", "icon": icon}); r.Status != 422 || r.Code != "validation_failed" {
+			t.Fatalf("folder icon %q: status %d code %q", icon, r.Status, r.Code)
 		}
-		if r := c.Do(http.MethodPost, "/label-keys", map[string]any{"key": "bad", "type": "text", "icon": icon}); r.Status != 422 && r.Status != 400 {
-			t.Fatalf("label key icon %q: status %d", icon, r.Status)
+		if r := c.Do(http.MethodPost, "/label-keys", map[string]any{"key": "bad", "type": "text", "icon": icon}); r.Status != 422 || r.Code != "validation_failed" {
+			t.Fatalf("label key icon %q: status %d code %q", icon, r.Status, r.Code)
 		}
-		if r := c.Do(http.MethodPost, "/people", map[string]any{"handle": "badbot", "url": "https://hooks.example.com/orbit", "icon": icon}); r.Status != 422 && r.Status != 400 {
-			t.Fatalf("person icon %q: status %d", icon, r.Status)
+		if r := c.Do(http.MethodPost, "/people", map[string]any{"handle": "badbot", "url": "https://hooks.example.com/orbit", "icon": icon}); r.Status != 422 || r.Code != "validation_failed" {
+			t.Fatalf("person icon %q: status %d code %q", icon, r.Status, r.Code)
 		}
 	}
 

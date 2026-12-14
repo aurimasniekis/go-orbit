@@ -22,7 +22,7 @@ function useDebounced<T>(v: T, ms: number): T {
   return d
 }
 
-const rowClass = 'flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-[13px] transition-colors hover:bg-surface-hover aria-selected:bg-accent-soft aria-selected:text-accent-fg pointer-coarse:min-h-11'
+const rowClass = 'flex w-full items-center justify-between gap-2 rounded-md px-2.5 py-2 text-left text-[13px] transition-colors hover:bg-surface-hover aria-pressed:bg-accent-soft aria-pressed:text-accent-fg pointer-coarse:min-h-11'
 
 /**
  * IconPickerDialog is the full icon browser: the curated Orbit set, every
@@ -106,22 +106,22 @@ function Body({ value, onCancel, onSelect }: { value: string; onCancel: () => vo
             ))}
           </div>
         )}
-        <ul role="listbox" aria-label="Sets" className="min-h-0 flex-1 overflow-y-auto">
-          <li role="presentation">
-            <button type="button" role="option" aria-selected={setId === ORBIT} onClick={() => choose(ORBIT)} className={rowClass}>
+        <ul aria-label="Sets" className="min-h-0 flex-1 overflow-y-auto">
+          <li>
+            <button type="button" aria-pressed={setId === ORBIT} onClick={() => choose(ORBIT)} className={rowClass}>
               <span className="font-medium">Orbit</span>
               <span className="text-[12px] text-muted">{iconNames.length}</span>
             </button>
           </li>
-          <li role="presentation">
-            <button type="button" role="option" aria-selected={setId === ALL} onClick={() => choose(ALL)} className={rowClass}>
+          <li>
+            <button type="button" aria-pressed={setId === ALL} onClick={() => choose(ALL)} className={rowClass}>
               <span className="font-medium">All icons (search)</span>
             </button>
           </li>
           {sets.isPending && <li className="px-2.5 py-3 text-[13px] text-muted">Loading sets…</li>}
           {listedSets.map((s) => (
-            <li key={s.prefix} role="presentation">
-              <button type="button" role="option" aria-selected={setId === s.prefix} onClick={() => choose(s.prefix)} className={rowClass}>
+            <li key={s.prefix}>
+              <button type="button" aria-pressed={setId === s.prefix} onClick={() => choose(s.prefix)} className={rowClass}>
                 <span className="min-w-0 truncate">{s.name}</span>
                 <span className="shrink-0 text-[12px] text-muted">{s.total}</span>
               </button>

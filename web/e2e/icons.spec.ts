@@ -49,7 +49,7 @@ test('pick tabler:plane for a view from the icon dialog, reload, it renders', as
   const dlg = page.getByRole('dialog', { name: 'Choose an icon' })
   await expect(dlg).toBeVisible()
   if (isPhone(page)) await dlg.getByRole('button', { name: /Change set/ }).click()
-  await dlg.getByRole('option', { name: /Tabler Icons/ }).click()
+  await dlg.getByRole('button', { name: /Tabler Icons/ }).click()
   await expect(dlg.getByText('Pawel Kuna')).toBeVisible()
   await dlg.getByRole('button', { name: 'Transport' }).click()
   await expectAccessible(page)
@@ -73,9 +73,9 @@ test('pick tabler:plane for a view from the icon dialog, reload, it renders', as
   // The offline query cache is persisted lazily; let it settle so the reload starts from the saved view.
   await page.waitForTimeout(1500)
   await page.reload()
-  await expect(page.locator('svg.iconify--tabler').first()).toBeAttached()
+  await expect(page.locator('svg[data-icon^="tabler:"]').first()).toBeAttached()
   // The stubbed tabler:plane body is drawn in the page header and the views list.
-  await expect(page.locator('svg.iconify--tabler path[d^="M16 10h4"]').first()).toBeAttached()
+  await expect(page.locator('svg[data-icon^="tabler:"] path[d^="M16 10h4"]').first()).toBeAttached()
 })
 
 test('a server rejects an invalid icon and an unreachable Iconify keeps built-in icons', async ({ page }) => {

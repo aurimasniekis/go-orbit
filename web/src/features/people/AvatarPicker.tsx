@@ -68,15 +68,15 @@ export function AvatarPicker({
             </button>
           )
         })}
-        <button
-          type="button"
-          disabled={disabled}
-          onClick={() => setMore(true)}
-          className={cn('flex h-9 items-center rounded-md border border-dashed border-default px-2.5 text-[13px] text-secondary hover:border-strong hover:text-primary disabled:opacity-50 pointer-coarse:h-11', ring)}
-        >
-          More icons…
-        </button>
       </div>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => setMore(true)}
+        className={cn('flex h-9 w-fit items-center rounded-md border border-dashed border-default px-2.5 text-[13px] text-secondary hover:border-strong hover:text-primary disabled:opacity-50 pointer-coarse:h-11', ring)}
+      >
+        More icons…
+      </button>
       <IconPickerDialog open={more} onOpenChange={setMore} value={icon} onSelect={onIcon} />
     </div>
   )
