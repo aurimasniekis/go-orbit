@@ -36,7 +36,7 @@ test('folders: share with another user (read-only for them), then unshare', asyn
       await b.goto('/views')
       await expect(b.getByRole('main').getByRole('link', { name: /Trips/ })).toBeVisible()
     }
-    await b.goto(`/folders/${s.trips}`)
+    await b.goto(`/folders/${s.trips}?tab=views`)
     const bm = b.getByRole('main')
     await expect(b.getByRole('heading', { level: 1, name: 'Trips' })).toBeVisible()
     await expect(bm.getByText(/Shared with you|Shared by/)).toBeVisible()
@@ -51,6 +51,7 @@ test('folders: share with another user (read-only for them), then unshare', asyn
     await expect(bm.getByRole('button', { name: /New view here/ })).toHaveCount(0)
     // All items uses her view of the world: the owner's private items are not hers.
     await bm.getByRole('tab', { name: 'All items' }).click()
+    await expect(b).not.toHaveURL(/tab=/)
     await expect(bm.getByText('No items match the views in this folder.')).toBeVisible()
     await expectNoPageScroll(b)
     await expectAccessible(b)

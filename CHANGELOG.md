@@ -8,6 +8,8 @@ generated from Conventional Commits by the release workflow.
 
 ### Features
 
+- Folders: a folder page opens on **All items**, every item matching any view in the folder or below, each once. The
+  list of subfolders and views moved to a second tab, **Views** (`?tab=views`, formerly **Contents**).
 - Icons: views, folders, label keys and avatars can use any Iconify icon (`tabler:plane`, `simple-icons:github`),
   chosen in a new icon browser with sets, categories, search and recent icons. Built-in icon names keep working
   unchanged. Icons beyond the built-in set are loaded by the browser from the public Iconify API; the content security

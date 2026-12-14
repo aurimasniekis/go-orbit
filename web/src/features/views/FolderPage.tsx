@@ -26,10 +26,11 @@ import { useUserNames } from './share-people'
 import { ancestorsOf, MAX_DEPTH } from './tree'
 import { useViewTree } from './useViewTree'
 
-export type FolderTab = 'contents' | 'all'
+export type FolderTab = 'all' | 'views'
 
-export function validateFolderSearch(search: Record<string, unknown>): { tab?: 'all' } {
-  return search.tab === 'all' ? { tab: 'all' } : {}
+/** validateFolderSearch keeps ?tab=views; All items is the default and has no param. */
+export function validateFolderSearch(search: Record<string, unknown>): { tab?: 'views' } {
+  return search.tab === 'views' ? { tab: 'views' } : {}
 }
 
 const SORTS = [
@@ -41,16 +42,17 @@ const SORTS = [
 ]
 
 /**
- * FolderPage (/folders/$id): what is in a folder (subfolders and views as
- * cards) and, on the "All items" tab, every item matching any view in the
- * folder or below, each once. A folder shared with you is read-only.
+ * FolderPage (/folders/$id): opens on "All items", every item matching any
+ * view in the folder or below, each once; the "Views" tab lists what is in
+ * the folder (subfolders and views as cards). A folder shared with you is
+ * read-only.
  */
 export function FolderPage({ id }: { id: string }) {
   const tree = useViewTree()
   const folders = useQuery(viewFoldersQuery)
   const { names, byUser } = useUserNames()
   const node = tree.folders.get(id)
-  const tab: FolderTab = useSearch({ strict: false, select: (s) => ((s as { tab?: string }).tab === 'all' ? 'all' : 'contents') })
+  const tab: FolderTab = useSearch({ strict: false, select: (s) => ((s as { tab?: string }).tab === 'views' ? 'views' : 'all') })
   const navigate = useNavigate()
   const [rechecked, setRechecked] = React.useState(false)
 
@@ -131,12 +133,13 @@ export function FolderPage({ id }: { id: string }) {
             </li>
           </ol>
         </nav>
-        <Tabs value={tab} onValueChange={(v) => void navigate({ to: '.', search: ((prev: Record<string, unknown>) => ({ ...prev, tab: v === 'all' ? 'all' : undefined, item: undefined })) as never, replace: true })}>
+        <Tabs value={tab} onValueChange={(v) => void navigate({ to: '.', search: ((prev: Record<string, unknown>) => ({ ...prev, tab: v === 'views' ? 'views' : undefined, item: undefined })) as never, replace: true })}>
           <TabsList aria-label="Folder">
-            <TabsTrigger value="contents">Contents</TabsTrigger>
             <TabsTrigger value="all">All items</TabsTrigger>
+            <TabsTrigger value="views">Views</TabsTrigger>
           </TabsList>
-          <TabsContent value="contents">
+          <TabsContent value="all">{tab === 'all' && <AllItems folderId={id} empty={node.children.length === 0} mine={node.mine} newViewIn={node.id} />}</TabsContent>
+          <TabsContent value="views">
             {node.children.length === 0 ? (
               <div className="rounded-lg border border-dashed border-default">
                 <EmptyState
@@ -186,7 +189,6 @@ export function FolderPage({ id }: { id: string }) {
               </button>
             )}
           </TabsContent>
-          <TabsContent value="all">{tab === 'all' && <AllItems folderId={id} />}</TabsContent>
         </Tabs>
       </PageContainer>
     </FolderBody>
@@ -205,13 +207,14 @@ function FolderBody({ children }: { children: React.ReactNode }) {
 }
 
 /**
- * AllItems lists the items that match any view in the folder and below (the
+ * AllItems (the folder page's first tab) lists the items that match any view in the folder and below (the
  * server ORs the views' filters, each read as yours, and lists an item once).
  * It is a plain list: newest first unless you pick another order.
  */
-function AllItems({ folderId }: { folderId: string }) {
+function AllItems({ folderId, empty, mine, newViewIn }: { folderId: string; empty: boolean; mine: boolean; newViewIn: string }) {
   const [sort, setSort] = React.useState(SORTS[0]!.value)
-  const q = useInfiniteQuery({ ...itemListQuery({ folder: folderId, sort }), placeholderData: keepPreviousData })
+  // A folder with no views and no subfolders has nothing to combine: skip the request.
+  const q = useInfiniteQuery({ ...itemListQuery({ folder: folderId, sort }), placeholderData: keepPreviousData, enabled: !empty })
   const labelKeys = useLabelKeys()
   const pendingDeletes = usePendingDeletes()
   const actions = useItemActions()
@@ -228,7 +231,24 @@ function AllItems({ folderId }: { folderId: string }) {
 
   const sortLabel = SORTS.find((s) => s.value === sort)?.label ?? 'Sort'
   let body: React.ReactNode
-  if (q.isPending) body = <ListSkeleton />
+  if (empty)
+    body = (
+      <div className="rounded-lg border border-dashed border-default">
+        <EmptyState
+          icon={Folders}
+          title="Nothing in this folder yet."
+          description={mine ? 'File views here with Move to…, or make a new one. Their items will show up here.' : 'The owner has not put anything here yet.'}
+          action={
+            mine ? (
+              <Button variant="secondary" onClick={() => openNewView(newViewIn)}>
+                <Plus aria-hidden="true" /> New view here
+              </Button>
+            ) : undefined
+          }
+        />
+      </div>
+    )
+  else if (q.isPending) body = <ListSkeleton />
   else if (q.isError && items.length === 0) {
     const tooLarge = (q.error as { code?: string }).code === 'folder_too_large'
     body = tooLarge ? (
