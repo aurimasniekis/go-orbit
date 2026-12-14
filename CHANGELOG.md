@@ -10,8 +10,9 @@ generated from Conventional Commits by the release workflow.
 
 - Sidebar: **New view** and **New folder** moved from rows under the views into a **+** menu beside the **Views**
   title.
-- Views: the Edit view panel closes when you navigate to another view or page. Unsaved edits are dropped, as with
-  **Discard**.
+- Views: the Edit view panel closes when you navigate to another view or page. With unsaved edits it asks first
+  (**Keep editing** or **Discard**), also on **Discard**, **Close** and Escape; a clean draft closes silently.
+- Sidebar: the **+** beside **Views** is a 44 px target on touch screens.
 
 ## 0.3.1 - 2026-12-14
 

@@ -243,6 +243,7 @@ test('an invalid expression shows the error at its position', async ({ page }) =
   await expect(d.locator('.cm-x-problem')).toHaveCount(0)
   await expect(d.getByRole('tab', { name: 'Builder' })).toBeEnabled()
   await d.getByRole('button', { name: 'Discard' }).click()
+  await page.getByRole('alertdialog', { name: 'Discard unsaved changes?' }).getByRole('button', { name: 'Discard' }).click()
   await expect(drawer(page)).toHaveCount(0)
 })
 
@@ -277,23 +278,58 @@ test('saving a filter changes the count', async ({ page }) => {
   expect(((await r.json()) as { filter: string }).filter).toBe('"groceries" in tags && labels.aisle == "dairy"')
 })
 
-test('navigating away closes the view editor and leaves the other view alone', async ({ page }) => {
+test('navigating away asks before dropping a dirty draft and saves nothing', async ({ page }) => {
   const a = await api(page)
   const slug = await createFromTemplate(page, 'groceries')
+  const other = await createFromTemplate(page, 'trip')
+  await page.goto(`/views/${slug}`)
+  const before = ((await (await a.req.get(`${a.base}/api/v1/views/${slug}`)).json()) as { filter: string }).filter
+  const edited = '"groceries" in tags && labels.aisle == "dairy"'
+  const confirm = page.getByRole('alertdialog', { name: 'Discard unsaved changes?' })
+  const savedFilter = async (s: string) => ((await (await a.req.get(`${a.base}/api/v1/views/${s}`)).json()) as { filter: string }).filter
+
+  // A clean draft closes without asking.
+  await openEditView(page)
+  await drawer(page).getByRole('button', { name: 'Discard' }).click()
+  await expect(confirm).toHaveCount(0)
+  await expect(drawer(page)).toHaveCount(0)
+
   await openEditView(page)
   const d = drawer(page)
   await d.getByRole('tab', { name: 'Expression' }).click()
   await d.getByRole('textbox', { name: 'Filter expression' }).click()
   await page.keyboard.press('ControlOrMeta+a')
-  await page.keyboard.type('"groceries" in tags && labels.aisle == "dairy"')
+  await page.keyboard.type(edited)
   await expect(d.getByText('Valid filter')).toBeVisible()
 
-  if (isPhone(page)) await page.goBack()
-  else await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Today' }).click()
+  // Discard asks; Keep editing leaves the draft as it was.
+  await d.getByRole('button', { name: 'Discard' }).click()
+  await expect(confirm).toBeVisible()
+  await confirm.getByRole('button', { name: 'Keep editing' }).click()
+  await expect(confirm).toHaveCount(0)
+  await expect(d).toBeVisible()
+
+  // Navigating to another custom view asks too; Keep editing stays on this view.
+  const nav = page.getByRole('navigation', { name: 'Primary' })
+  const leave = async () => {
+    if (isPhone(page)) await page.goBack()
+    else await nav.getByRole('link', { name: /Trip/ }).first().click()
+  }
+  await leave()
+  await expect(confirm).toBeVisible()
+  await confirm.getByRole('button', { name: 'Keep editing' }).click()
+  await expect(page).toHaveURL(new RegExp(`/views/${slug}$`))
+  await expect(d).toBeVisible()
+
+  // Discard on the dialog goes there and drops the draft.
+  await leave()
+  await confirm.getByRole('button', { name: 'Discard' }).click()
   await expect(page).not.toHaveURL(new RegExp(`/views/${slug}$`))
   await expect(drawer(page)).toHaveCount(0)
 
-  // The unsaved draft was dropped: the view keeps its saved filter.
-  const r = await a.req.get(`${a.base}/api/v1/views/${slug}`)
-  expect(((await r.json()) as { filter: string }).filter).not.toBe('"groceries" in tags && labels.aisle == "dairy"')
+  // Forward returns to the first view with no editor and nothing saved.
+  await page.goForward()
+  await expect(drawer(page)).toHaveCount(0)
+  expect(await savedFilter(slug)).toBe(before)
+  expect(await savedFilter(other)).not.toBe(edited)
 })
