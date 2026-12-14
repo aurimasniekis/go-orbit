@@ -96,13 +96,13 @@ test('the pickers open on recent icons and search every set', async ({ page }) =
   if (isPhone(page)) await expectNoPageScroll(page)
   await shot(page, `icon-dialog-${isPhone(page) ? 'phone' : 'desktop'}.png`)
 
-  // Searching all sets from the dialog's default view.
+  // Searching all sets from the dialog's default view. A different query from the popover's: the same one would be served from the query cache.
   searches = []
-  await dlg.getByLabel('Search icons').pressSequentially('plane')
+  await dlg.getByLabel('Search icons').pressSequentially('departure')
   await expect(dlg.getByRole('listbox', { name: 'Icon results' }).getByRole('option', { name: 'plane departure (tabler)' })).toBeVisible()
   expect(searches).toHaveLength(1)
   const dialogSearch = new URLSearchParams(searches[0])
-  expect(dialogSearch.get('query')).toBe('plane')
+  expect(dialogSearch.get('query')).toBe('departure')
   expect(dialogSearch.has('prefix')).toBe(false)
 })
 
