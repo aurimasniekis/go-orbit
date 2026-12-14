@@ -60,29 +60,31 @@ type LabelFacet struct {
 
 // LabelKey is a label key definition.
 type LabelKey struct {
-	ID        string       `json:"id"`
-	Key       string       `json:"key"`
-	Name      string       `json:"name"`
-	Type      string       `json:"type" enum:"text,enum,number,date,duration"`
-	Icon      string       `json:"icon"`
-	Values    []LabelValue `json:"values"`
-	Position  int          `json:"position"`
-	ItemCount int          `json:"item_count" doc:"Items you can see that carry this key."`
-	Revision  int64        `json:"revision"`
-	CreatedAt time.Time    `json:"created_at"`
-	UpdatedAt time.Time    `json:"updated_at"`
+	ID        string          `json:"id"`
+	Key       string          `json:"key"`
+	Name      string          `json:"name"`
+	Type      string          `json:"type" enum:"text,enum,number,date,duration"`
+	Icon      string          `json:"icon"`
+	IconStyle icons.IconStyle `json:"icon_style" doc:"How the icon is drawn: colour, rotation and flips."`
+	Values    []LabelValue    `json:"values"`
+	Position  int             `json:"position"`
+	ItemCount int             `json:"item_count" doc:"Items you can see that carry this key."`
+	Revision  int64           `json:"revision"`
+	CreatedAt time.Time       `json:"created_at"`
+	UpdatedAt time.Time       `json:"updated_at"`
 	// KnownValues lists values in use (with include_values=true).
 	KnownValues []LabelFacet `json:"known_values,omitempty" doc:"Values in use on items you can see, most used first (only with include_values=true)."`
 }
 
 // LabelKeyInput creates or replaces a label key.
 type LabelKeyInput struct {
-	Key      string       `json:"key,omitempty" maxLength:"32" doc:"Required on create; cannot change afterwards."`
-	Name     string       `json:"name,omitempty" maxLength:"80" doc:"Display name; defaults to the title-cased key."`
-	Type     string       `json:"type,omitempty" enum:"text,enum,number,date,duration," doc:"Defaults to text."`
-	Icon     string       `json:"icon,omitempty" maxLength:"128" doc:"Icon: a lucide name (flame) or any Iconify name set:name (tabler:plane, simple-icons:github); empty for the default."`
-	Values   []LabelValue `json:"values,omitempty" maxItems:"100" doc:"Known values in group and sort order."`
-	Position *int         `json:"position,omitempty" minimum:"0" doc:"Order among label keys; defaults to last."`
+	Key       string           `json:"key,omitempty" maxLength:"32" doc:"Required on create; cannot change afterwards."`
+	Name      string           `json:"name,omitempty" maxLength:"80" doc:"Display name; defaults to the title-cased key."`
+	Type      string           `json:"type,omitempty" enum:"text,enum,number,date,duration," doc:"Defaults to text."`
+	Icon      string           `json:"icon,omitempty" maxLength:"128" doc:"Icon: a lucide name (flame) or any Iconify name set:name (tabler:plane, simple-icons:github); empty for the default."`
+	IconStyle *icons.IconStyle `json:"icon_style,omitempty" doc:"How the icon is drawn: colour, rotation and flips. Omitted: unchanged on update, the default on create; {} resets it. Sent fields replace the whole style."`
+	Values    []LabelValue     `json:"values,omitempty" maxItems:"100" doc:"Known values in group and sort order."`
+	Position  *int             `json:"position,omitempty" minimum:"0" doc:"Order among label keys; defaults to last."`
 }
 
 // Service manages label keys.
@@ -91,13 +93,14 @@ type Service struct{ domain.Deps }
 // New creates the service.
 func New(d domain.Deps) *Service { return &Service{Deps: d} }
 
-const cols = `id, key, name, type, icon, values_json, position, created_at, updated_at, revision`
+const cols = `id, key, name, type, icon, icon_style, values_json, position, created_at, updated_at, revision`
 
 func scan(sc store.Scanner) (LabelKey, error) {
 	var k LabelKey
-	var values string
+	var values, style string
 	var created, updated int64
-	err := sc.Scan(&k.ID, &k.Key, &k.Name, &k.Type, &k.Icon, &values, &k.Position, &created, &updated, &k.Revision)
+	err := sc.Scan(&k.ID, &k.Key, &k.Name, &k.Type, &k.Icon, &style, &values, &k.Position, &created, &updated, &k.Revision)
+	k.IconStyle = icons.DecodeStyle(style)
 	k.Values = []LabelValue{}
 	_ = json.Unmarshal([]byte(values), &k.Values)
 	k.CreatedAt, k.UpdatedAt = domain.FromMS(created), domain.FromMS(updated)
@@ -209,6 +212,7 @@ func (s *Service) validate(in *LabelKeyInput) error {
 	if !icons.ValidName(in.Icon) {
 		v.Add("icon", icons.Message)
 	}
+	domain.CheckIconStyle(&v, in.IconStyle)
 	if len(in.Values) > 100 {
 		v.Add("values", "at most 100 values")
 	}
@@ -259,8 +263,8 @@ func (s *Service) Create(ctx context.Context, in LabelKeyInput) (*LabelKey, erro
 			return err
 		}
 		vals, _ := json.Marshal(in.Values)
-		if _, err := tx.ExecContext(ctx, `INSERT INTO label_keys(id, key, name, type, icon, values_json, position, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, in.Key, in.Name, in.Type, in.Icon, string(vals), pos, domain.MS(now), domain.MS(now)); err != nil {
+		if _, err := tx.ExecContext(ctx, `INSERT INTO label_keys(id, key, name, type, icon, icon_style, values_json, position, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, in.Key, in.Name, in.Type, in.Icon, domain.IconStyleOr(in.IconStyle, icons.IconStyle{}).Encode(), string(vals), pos, domain.MS(now), domain.MS(now)); err != nil {
 			if domain.IsUnique(err) {
 				return domain.Invalid("key", "a label key %q already exists; update it instead", in.Key)
 			}
@@ -310,8 +314,8 @@ func (s *Service) Update(ctx context.Context, idOrKey string, rev int64, in Labe
 		}
 		id = cur.ID
 		vals, _ := json.Marshal(in.Values)
-		if _, err := tx.ExecContext(ctx, `UPDATE label_keys SET name = ?, type = ?, icon = ?, values_json = ?, position = ?, updated_at = ?,
-			revision = revision + 1 WHERE id = ?`, in.Name, in.Type, in.Icon, string(vals), pos, domain.MS(now), id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE label_keys SET name = ?, type = ?, icon = ?, icon_style = ?, values_json = ?, position = ?, updated_at = ?,
+			revision = revision + 1 WHERE id = ?`, in.Name, in.Type, in.Icon, domain.IconStyleOr(in.IconStyle, cur.IconStyle).Encode(), string(vals), pos, domain.MS(now), id); err != nil {
 			return err
 		}
 		if err := domain.Audit(ctx, tx, now, "label_key.update", "label_key", id, map[string]any{"key": cur.Key}); err != nil {

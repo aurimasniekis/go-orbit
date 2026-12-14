@@ -66,6 +66,13 @@ opens the full dialog: sets list (filter by name or category), a virtualized gri
 across all sets or inside one, a large preview with the `prefix:name`, and recent icons on the device. It is a
 full-screen sheet on phones. If the Iconify API cannot be reached the dialog says so and the curated set keeps working.
 
+An entity's `icon_style` (colour, quarter-turn rotation, flips) is applied wherever its icon is drawn: through
+`resolveStyledIcon(name, style)` (a component like `resolveIcon`'s) or `<AppIcon name iconStyle color rotate hFlip vFlip>`
+(`web/src/lib/icon-style.ts` holds the tokens, rotations and validation). Colour tokens map to the accent `-fg`
+variables (`neutral` to `--text-secondary`); a custom `#rrggbb` is used as is and overrides the row's own text colour,
+hover and active states included. Lucide icons are transformed with CSS, Iconify icons with Iconify's
+`rotate`/`hFlip`/`vFlip`.
+
 ## Logo
 
 Ringed planet: a filled-outline circle with one tilted elliptical ring passing behind and in front, stroke

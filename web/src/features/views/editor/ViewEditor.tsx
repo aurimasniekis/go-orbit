@@ -95,7 +95,7 @@ function PushPanel({ title, children }: { title: string; children: React.ReactNo
 
 /** asLabelKey shows a template's not-yet-created key in pickers and autocomplete. */
 function asLabelKey(k: TemplateLabelKey, i: number): LabelKey {
-  return { id: '', key: k.key, name: k.name, type: k.type, icon: k.icon, values: k.values ?? [], position: 10_000 + i, item_count: 0, revision: 0, created_at: '', updated_at: '' }
+  return { id: '', key: k.key, name: k.name, type: k.type, icon: k.icon, icon_style: {}, values: k.values ?? [], position: 10_000 + i, item_count: 0, revision: 0, created_at: '', updated_at: '' }
 }
 
 type Check = { state: 'idle' | 'checking' | 'ok' } | { state: 'error'; error: ExprError }

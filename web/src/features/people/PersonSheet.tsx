@@ -54,7 +54,7 @@ export function PersonSheet({ target, onClose, onOpenPerson }: { target: SheetTa
       <SheetContent
         title={title}
         description={target?.kind === 'new' ? 'A webhook persona: mention it in an item and Orbit sends the item to its URL.' : person ? person.display_name : undefined}
-        leading={person ? <PersonAvatar name={person.display_name} color={person.color} icon={person.icon} /> : undefined}
+        leading={person ? <PersonAvatar name={person.display_name} color={person.color} icon={person.icon} iconStyle={person.icon_style} /> : undefined}
         width={480}
         bodyClassName="pt-1"
       >

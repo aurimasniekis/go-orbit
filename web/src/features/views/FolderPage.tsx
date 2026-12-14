@@ -12,7 +12,7 @@ import { ItemInspector, useInspectorMode } from '@/features/items/inspector/Insp
 import { useItemActions, usePendingDeletes } from '@/features/items/mutations'
 import { flattenPages, itemListQuery, useLabelKeys } from '@/features/items/queries'
 import { viewFoldersQuery } from '@/lib/api/queries'
-import { resolveIcon } from '@/lib/icons'
+import { resolveStyledIcon } from '@/lib/styled-icon'
 import { cn } from '@/lib/utils'
 import { card, FolderCard, ViewCard } from './cards'
 import { chipFields, groupItems } from './grouping'
@@ -97,7 +97,7 @@ export function FolderPage({ id }: { id: string }) {
       <PageContainer>
         <PageHeader
           title={f.name}
-          icon={resolveIcon(f.icon || 'folder')}
+          icon={resolveStyledIcon(f.icon || 'folder', f.icon_style)}
           back={{ to: parent ? `/folders/${parent.id}` : '/views', label: parent?.folder.name ?? 'Views' }}
           eyebrow={sub || undefined}
           description={f.description || undefined}

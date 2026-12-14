@@ -8,7 +8,7 @@ const SAM = 'usr_sam'
 const OWNER = 'usr_owner'
 
 function folder(id: string, over: Partial<Folder> = {}): Folder {
-  return { id, name: id, owner_id: ME, parent_id: null, position: 1, depth: 1, icon: '', description: '', share_root: false, shared_with: [], revision: 1, view_count: 0, created_at: '', updated_at: '', ...over }
+  return { id, name: id, owner_id: ME, parent_id: null, position: 1, depth: 1, icon: '', icon_style: {}, description: '', share_root: false, shared_with: [], revision: 1, view_count: 0, created_at: '', updated_at: '', ...over }
 }
 function view(id: string, over: Partial<View> = {}): View {
   return { id, slug: id, name: id, owner_id: ME, folder_id: null, position: 1, system: false, shared_with: [], item_count: 0, revision: 1, ...over } as View

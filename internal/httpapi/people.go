@@ -110,7 +110,7 @@ func (h *People) Register(a *api.API) {
 		Body people.OwnPersonPatch
 	}
 	api.Register(a, api.Op{ID: "update-my-person", Method: http.MethodPatch, Path: "/people/me", Summary: "Change your own person",
-		Description: "Changes your handle, display name, colour or icon. Send the revision as If-Match, quoted or not (r3 or \"r3\"), or * to overwrite.",
+		Description: "Changes your handle, display name, colour, icon or icon_style. Send the revision as If-Match, quoted or not (r3 or \"r3\"), or * to overwrite.",
 		Tags:        tags, Permission: auth.PermItemsWrite, MCP: api.MCPWrite},
 		func(ctx context.Context, in *ownIn) (*personOut, error) {
 			rev, err := in.Revision(true)

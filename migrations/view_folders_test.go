@@ -37,17 +37,9 @@ func viewFoldersVersion(t *testing.T) string {
 // work, shared ones included.
 func TestViewFoldersMigrationKeepsViews(t *testing.T) {
 	version := viewFoldersVersion(t)
-	// v0.2.0 ships view folders with OAuth: the folders migration comes last,
-	// so a database that has every OAuth migration can still take it.
-	names, err := fs.Glob(migrations.Main(), "*_up.sql")
-	if err != nil {
-		t.Fatal(err)
-	}
-	for _, n := range names {
-		if n[:17] > version && !strings.HasSuffix(n, "_create_view_folders_up.sql") {
-			t.Fatalf("migration %s is newer than view folders (%s): restamp view folders as the newest", n, version)
-		}
-	}
+	// v0.2.0 shipped view folders with OAuth: the folders migration comes
+	// after every OAuth migration, so a database that has them all can still
+	// take it. Later releases add migrations after it.
 	if version <= "20261217010000000" {
 		t.Fatalf("view folders migration %s must be newer than every OAuth migration", version)
 	}

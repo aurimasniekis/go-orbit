@@ -7,7 +7,7 @@ import { EmptyState, ErrorState, Skeleton } from '@/components/ui/feedback'
 import { colorTone } from '@/features/items/labels'
 import { SettingsPage } from '@/features/settings/SettingsPage'
 import type { LabelKey } from '@/lib/api/types'
-import { resolveIcon } from '@/lib/icons'
+import { resolveStyledIcon } from '@/lib/styled-icon'
 import { can, useSession } from '@/lib/session'
 import { cn } from '@/lib/utils'
 import { labelKeysWithValuesQuery } from './api'
@@ -65,7 +65,7 @@ export function LabelsPage() {
 }
 
 function KeyRow({ k }: { k: LabelKey }) {
-  const Icon = resolveIcon(k.icon || 'tag')
+  const Icon = resolveStyledIcon(k.icon || 'tag', k.icon_style)
   const pending = k.id.startsWith('lbk_pending_')
   const unlisted = k.type === 'enum' ? undefinedValues(k, k.values).length : 0
   return (

@@ -1,6 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { Users } from 'lucide-react'
-import { resolveIcon } from '@/lib/icons'
+import { resolveStyledIcon } from '@/lib/styled-icon'
 import { Preview, layoutName } from './editor/LayoutPicker'
 import { hasMenu, NodeMenu } from './NodeMenu'
 import type { FolderNode, ViewNode } from './tree'
@@ -12,7 +12,7 @@ const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`
 
 /** FolderCard: a folder as a card (icon, name, what is inside) with its "⋯" menu always visible. */
 export function FolderCard({ node }: { node: FolderNode }) {
-  const Icon = resolveIcon(node.folder.icon || 'folder')
+  const Icon = resolveStyledIcon(node.folder.icon || 'folder', node.folder.icon_style)
   const counts = [plural(node.viewCount, 'view'), node.folderCount > 0 ? plural(node.folderCount, 'folder') : null].filter(Boolean).join(' · ')
   return (
     <li className="relative">
@@ -36,7 +36,7 @@ export function FolderCard({ node }: { node: FolderNode }) {
 /** ViewCard: a custom view as a card (layout drawing, name, description, item count) with its "⋯" menu. */
 export function ViewCard({ node }: { node: ViewNode }) {
   const v = node.view
-  const Icon = resolveIcon(v.icon)
+  const Icon = resolveStyledIcon(v.icon, v.icon_style)
   return (
     <li className="relative">
       <Link to="/views/$slug" params={{ slug: v.slug }} className={`${card} flex-row items-center gap-3 ${hasMenu(node) ? 'pr-12' : ''}`}>

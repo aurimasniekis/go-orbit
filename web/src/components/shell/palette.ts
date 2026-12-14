@@ -6,6 +6,7 @@ import type { Permission, SessionInfo } from '@/lib/session'
 import { can } from '@/lib/session'
 import type { LayoutMode } from '@/lib/platform'
 import { resolveIcon } from '@/lib/icons'
+import { resolveStyledIcon } from '@/lib/styled-icon'
 import type { NavViews } from '@/features/views/useViews'
 import { openNewFolder } from '@/features/views/folder-dialogs'
 import { pathLabel, type ViewTree } from '@/features/views/tree'
@@ -202,7 +203,7 @@ registerPaletteEntries('core.folders', ({ tree }) =>
       id: `folder.${f.id}`,
       group: 'Views',
       label: `Open folder ${f.folder.name}`,
-      icon: resolveIcon(f.folder.icon || 'folder'),
+      icon: resolveStyledIcon(f.folder.icon || 'folder', f.folder.icon_style),
       description: pathLabel(tree!, f) || undefined,
       keywords: ['folder', f.folder.name],
       perform: (ctx) => ctx.navigate(`/folders/${encodeURIComponent(f.id)}`),
@@ -227,7 +228,7 @@ registerPaletteEntries('core.views', ({ views, tree }) => [
       id: `view.custom.${v.slug}`,
       group: 'Views',
       label: v.name,
-      icon: resolveIcon(v.icon),
+      icon: resolveStyledIcon(v.icon, v.icon_style),
       description: tree?.views.get(v.id) ? pathLabel(tree, tree.views.get(v.id)!) || undefined : undefined,
       keywords: ['view', v.slug],
       perform: (ctx) => ctx.navigate(`/views/${encodeURIComponent(v.slug)}`),

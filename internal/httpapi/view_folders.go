@@ -60,7 +60,7 @@ func (h *Views) registerFolders(a *api.API) {
 		Body views.FolderInput
 	}
 	api.Register(a, api.Op{ID: "update-view-folder", Method: http.MethodPut, Path: "/view-folders/{id}", Summary: "Replace a view folder",
-		Description: "Replaces name, icon, description and shared_with. An omitted parent_id or position keeps the folder where it is; parent_id \"\" " +
+		Description: "Replaces name, icon, description and shared_with; an omitted icon_style keeps the current one. An omitted parent_id or position keeps the folder where it is; parent_id \"\" " +
 			"moves it to the top level and another folder id moves it last into that folder (422 folder_cycle into itself or below, " +
 			"folder_too_deep past 4 levels). Moving a folder into a shared folder shares it, and everything inside it, with that folder's people; " +
 			"moving it out stops that. Only the owner changes a folder (409 otherwise); on a shared folder with share_root you may change only " +

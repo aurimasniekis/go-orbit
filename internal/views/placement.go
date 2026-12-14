@@ -66,7 +66,8 @@ func sameContent(cur *View, in *ViewInput) bool {
 	fields, opts, _ := marshal(*in)
 	curFields, _ := json.Marshal(cur.VisibleFields)
 	curOpts, _ := json.Marshal(cur.Options)
-	return in.Slug == cur.Slug && in.Name == cur.Name && in.Icon == cur.Icon && in.Description == cur.Description && in.Filter == cur.Filter &&
+	return in.Slug == cur.Slug && in.Name == cur.Name && in.Icon == cur.Icon &&
+		(in.IconStyle == nil || *in.IconStyle == cur.IconStyle) && in.Description == cur.Description && in.Filter == cur.Filter &&
 		in.Layout == cur.Layout && in.GroupBy == cur.GroupBy && in.Sort == cur.Sort && fields == string(curFields) && opts == string(curOpts) &&
 		slices.Equal(in.SharedWith, cur.SharedWith)
 }
