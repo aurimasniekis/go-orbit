@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { mapsUrl } from './places'
+import { mapsUrl, placeLabel } from './places'
 
 const base = 'https://www.google.com/maps/search/?api=1&query='
 
@@ -18,5 +18,14 @@ describe('mapsUrl', () => {
   it('returns nothing for an empty place', () => {
     expect(mapsUrl(null)).toBeUndefined()
     expect(mapsUrl({})).toBeUndefined()
+  })
+})
+
+describe('placeLabel', () => {
+  it('falls back from name to address to coordinates', () => {
+    expect(placeLabel({ name: 'Hotel' } as never)).toBe('Hotel')
+    expect(placeLabel({ address: '1 Main St' } as never)).toBe('1 Main St')
+    expect(placeLabel({ lat: 1.5, lng: 2 } as never)).toBe('1.5, 2')
+    expect(placeLabel(null)).toBe('')
   })
 })

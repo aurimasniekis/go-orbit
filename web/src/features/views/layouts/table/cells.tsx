@@ -5,6 +5,7 @@ import { Chip, toneDot } from '@/components/ui/chip'
 import { SelectContent, SelectItem } from '@/components/ui/select'
 import { Tooltip } from '@/components/ui/tooltip'
 import { PlaceChip } from '@/features/items/components/PlaceChip'
+import { placeLabel } from '@/features/items/places'
 import { firstImage, Thumb } from '@/features/items/components/Thumb'
 import { formatFull, formatRelative, formatWhen, isOverdue } from '@/features/items/dates'
 import { colorTone, keyName, labelValue, SOURCE_META, STATUS_META, STATUS_ORDER } from '@/features/items/labels'
@@ -51,7 +52,7 @@ export function CellContent({ id, ctx }: { id: string; ctx: CellContext }) {
     case 'updated_at':
       return <DateCell value={item[id]} ctx={ctx} due={id === 'due_at'} />
     case 'place':
-      return item.place?.name ? (
+      return item.place && placeLabel(item.place) ? (
         <PlaceChip place={item.place} />
       ) : (
         <Empty />
