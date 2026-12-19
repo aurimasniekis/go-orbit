@@ -230,7 +230,7 @@ const Row = React.memo(function Row({ item, p, qty, chipLabels, onCheck }: { ite
           {(note || chipLabels.size > 0) && !done && (
             <span className="flex flex-col gap-1">
               {note && <span className="block truncate text-[13px] leading-5 text-muted">{note}</span>}
-              <ItemChips item={item} labelKeys={p.labelKeys} labels={chipLabels} tags={false} source={false} files={false} due="auto" reminders={false} now={p.now} className="empty:hidden" />
+              <ItemChips item={item} labelKeys={p.labelKeys} labels={chipLabels} tags={false} source={false} files={false} due="auto" placeLink={false} reminders={false} now={p.now} className="empty:hidden" />
             </span>
           )}
         </span>

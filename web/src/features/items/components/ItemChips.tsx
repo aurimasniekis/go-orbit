@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Bell, CalendarClock, CloudUpload, Link2, MapPin, Paperclip, Sparkles } from 'lucide-react'
+import { Bell, CalendarClock, CloudUpload, Link2, Paperclip, Sparkles } from 'lucide-react'
 import { Chip } from '@/components/ui/chip'
 import { Tooltip } from '@/components/ui/tooltip'
 import type { Item, LabelKey } from '@/lib/api/types'
@@ -8,6 +8,8 @@ import { cn } from '@/lib/utils'
 import { formatFull, formatRelative, formatWhen, isOverdue } from '../dates'
 import { keyName, labelValue, SOURCE_META } from '../labels'
 import { linkHost, linkSite, linkTitle, safeHref } from '../links'
+import { placeLabel } from '../places'
+import { PlaceChip } from './PlaceChip'
 import { formatReminderWhen, nextReminder } from '../reminders'
 
 export interface ItemChipsProps {
@@ -30,6 +32,8 @@ export interface ItemChipsProps {
   due?: 'always' | 'auto' | 'none'
   /** Show the place chip. */
   place?: boolean
+  /** Make the place chip a Maps link; false inside another interactive control (the Aisle checkbox). */
+  placeLink?: boolean
   /** Show a bell chip with the next time a reminder fires. */
   reminders?: boolean
   /** Show a chip for the first link (its host; the preview's title and site in the tooltip). */
@@ -45,7 +49,7 @@ export interface ItemChipsProps {
  * place, label values as their display names in the value's colour, #tags and
  * the source chip. Board, table and gallery layouts reuse it.
  */
-export function ItemChips({ item, labelKeys, labels = true, tags = true, source = true, files = true, hideLabel, due = 'always', place = true, reminders = true, links = false, lead, now = new Date(), className }: ItemChipsProps) {
+export function ItemChips({ item, labelKeys, labels = true, tags = true, source = true, files = true, hideLabel, due = 'always', place = true, placeLink = true, reminders = true, links = false, lead, now = new Date(), className }: ItemChipsProps) {
   const done = item.status === 'done' || item.status === 'archived'
   const overdue = !done && isOverdue(item.due_at, { now, allDay: item.all_day })
   const labelEntries = Object.entries(item.labels)
@@ -82,10 +86,8 @@ export function ItemChips({ item, labelKeys, labels = true, tags = true, source 
         </Chip>
       </Tooltip>
     ),
-    place && item.place?.name && (
-      <Chip key="place" tone="location" icon={MapPin} title={item.place.address || undefined}>
-        {item.place.name}
-      </Chip>
+    place && item.place && placeLabel(item.place) && (
+      <PlaceChip key="place" place={item.place} link={placeLink} />
     ),
     link && linkHref && (
       <Tooltip key="link" content={link.title || link.site ? `${linkTitle(link)} · ${linkSite(link)}` : link.url}>

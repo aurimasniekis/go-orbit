@@ -140,12 +140,21 @@ test('each template creates a view and its layout renders', async ({ page }) => 
 
   // Everything → table (cards on phones), then grid and list through the switcher.
   await createFromTemplate(page, 'everything')
-  if (phone) await expect(page.getByRole('region', { name: 'Items' }).getByRole('link', { name: 'Hotel Artemide' })).toBeVisible()
+  if (phone) await expect(page.getByRole('region', { name: 'Items' }).getByRole('link', { name: 'Hotel Artemide', exact: true })).toBeVisible()
   else {
     const table = page.getByRole('table', { name: 'Items' })
     await expect(table.getByRole('columnheader', { name: /Item/ })).toBeVisible()
-    await expect(table.getByRole('link', { name: 'Hotel Artemide' })).toBeVisible()
+    await expect(table.getByRole('link', { name: 'Hotel Artemide', exact: true })).toBeVisible()
   }
+
+  // The place chip is a Maps link in a new tab; clicking it must not open the item sheet.
+  await page.context().route('https://www.google.com/**', (route) => route.abort())
+  const mapsLink = page.getByRole('region', { name: 'Items' }).or(page.getByRole('table', { name: 'Items' })).getByRole('link', { name: 'Open in Google Maps: Hotel Artemide' }).first()
+  await expect(mapsLink).toHaveAttribute('href', /google\.com\/maps\/search/)
+  const popup = page.waitForEvent('popup')
+  await mapsLink.click()
+  await popup
+  await expect(page.getByRole('textbox', { name: 'Title' })).toHaveCount(0)
   await checkPage(page)
   await shot(page, 'layout-table')
 
