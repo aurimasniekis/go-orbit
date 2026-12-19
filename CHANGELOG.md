@@ -4,6 +4,13 @@ All notable changes to Orbit are recorded here. The format follows [Keep a Chang
 and versions follow [Semantic Versioning](https://semver.org/). Release notes for tagged versions are also
 generated from Conventional Commits by the release workflow.
 
+## Unreleased
+
+### Features
+
+- An item's place is a link to Google Maps in the web UI (cards, table cells and the item sheet): coordinates when
+  the place has them, else the address, else the name. It opens in a new tab.
+
 ## 0.4.0 - 2026-12-14
 
 ### Features

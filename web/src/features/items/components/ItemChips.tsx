@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { Bell, CalendarClock, CloudUpload, Link2, MapPin, Paperclip, Sparkles } from 'lucide-react'
+import { Bell, CalendarClock, CloudUpload, Link2, Paperclip, Sparkles } from 'lucide-react'
 import { Chip } from '@/components/ui/chip'
 import { Tooltip } from '@/components/ui/tooltip'
 import type { Item, LabelKey } from '@/lib/api/types'
@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils'
 import { formatFull, formatRelative, formatWhen, isOverdue } from '../dates'
 import { keyName, labelValue, SOURCE_META } from '../labels'
 import { linkHost, linkSite, linkTitle, safeHref } from '../links'
+import { PlaceChip } from './PlaceChip'
 import { formatReminderWhen, nextReminder } from '../reminders'
 
 export interface ItemChipsProps {
@@ -83,9 +84,7 @@ export function ItemChips({ item, labelKeys, labels = true, tags = true, source 
       </Tooltip>
     ),
     place && item.place?.name && (
-      <Chip key="place" tone="location" icon={MapPin} title={item.place.address || undefined}>
-        {item.place.name}
-      </Chip>
+      <PlaceChip key="place" place={item.place} />
     ),
     link && linkHref && (
       <Tooltip key="link" content={link.title || link.site ? `${linkTitle(link)} · ${linkSite(link)}` : link.url}>

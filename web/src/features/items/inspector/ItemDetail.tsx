@@ -7,6 +7,7 @@ import {
   Check,
   CircleDot,
   Ellipsis,
+  ExternalLink,
   Hash,
   Inbox,
   Link2,
@@ -41,6 +42,7 @@ import { AttachmentsSection, useAttachmentUploader } from './AttachmentsSection'
 import { BodyEditor } from './BodyEditor'
 import { DateField } from './fields/DateField'
 import { LabelFields } from './fields/LabelFields'
+import { mapsUrl } from '../places'
 import { PlaceField } from './fields/PlaceField'
 import { TagsField } from './fields/TagsField'
 import { CalendarSection } from './CalendarSection'
@@ -292,7 +294,22 @@ function Body({ item, editor }: { item: Item; editor: ItemEditor }) {
             <Switch id="insp-allday" className="ml-2" checked={item.all_day} onCheckedChange={(all_day) => edit({ all_day }, { immediate: true })} />
           </DetailRow>
           <DetailRow icon={MapPin} label="Place">
-            <PlaceField value={item.place} onChange={(place) => edit({ place }, { immediate: true })} />
+            <div className="flex min-w-0 items-center gap-1">
+              <PlaceField value={item.place} onChange={(place) => edit({ place }, { immediate: true })} />
+              {mapsUrl(item.place) && (
+                <a
+                  href={mapsUrl(item.place)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label="Open place in Google Maps"
+                  title="Open in Google Maps"
+                  className="inline-flex size-8 shrink-0 items-center justify-center rounded-md text-muted transition-colors hover:text-primary focus-visible:ring-[3px] focus-visible:ring-accent/25 focus-visible:outline-none pointer-coarse:size-11"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <ExternalLink className="size-4" strokeWidth={1.75} aria-hidden="true" />
+                </a>
+              )}
+            </div>
           </DetailRow>
           <DetailRow icon={Hash} label="Tags" htmlFor="insp-tags" className="items-start [&>svg]:mt-2.5 [&>label]:mt-2 pointer-coarse:[&>svg]:mt-3.5 pointer-coarse:[&>label]:mt-3">
             <TagsField id="insp-tags" tags={item.tags} onChange={(tags) => edit({ tags }, { immediate: true })} />
