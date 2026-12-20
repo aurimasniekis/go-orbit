@@ -154,6 +154,9 @@ type LinkUpload struct {
 	Declared      string
 	ContentLength int64 // -1 when unknown
 	Body          io.Reader
+	// OnClaimed, when set, runs once the link is accepted and before the
+	// body is read, so the caller can allow a long read only to a valid link.
+	OnClaimed func()
 }
 
 // UploadWithLink stores the body of a request to an upload link. The link is
@@ -165,6 +168,9 @@ func (s *Service) UploadWithLink(ctx context.Context, in LinkUpload) (*Attachmen
 	l, err := s.claimLink(ctx, in.Token)
 	if err != nil {
 		return nil, err
+	}
+	if in.OnClaimed != nil {
+		in.OnClaimed()
 	}
 	s.Log.InfoContext(ctx, "attachments.upload_link_used", "upload_id", l.id, "item_id", l.itemID)
 	switch {

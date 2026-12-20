@@ -183,14 +183,25 @@ func (h *Attachments) upload(w http.ResponseWriter, r *http.Request) {
 // PUT /uploads/<token>[/<file name>]. The token is the only credential; the
 // request's own authentication (if any) is ignored.
 func (h *Attachments) linkUpload(w http.ResponseWriter, r *http.Request) {
-	_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(15 * time.Minute))
-	name, err := url.PathUnescape(chi.URLParam(r, "filename"))
-	if err != nil {
-		name = ""
+	// chi decodes the segment when the request has no RawPath; decode it
+	// again only when it matched on the raw path, so a name is decoded once.
+	name := chi.URLParam(r, "filename")
+	if r.URL.RawPath != "" {
+		var err error
+		if name, err = url.PathUnescape(name); err != nil {
+			name = ""
+		}
 	}
 	at, err := h.Svc.UploadWithLink(r.Context(), attachments.LinkUpload{Token: chi.URLParam(r, "token"), Filename: name,
-		ItemID: r.URL.Query().Get("item_id"), Declared: r.Header.Get("Content-Type"), ContentLength: r.ContentLength, Body: r.Body})
+		ItemID: r.URL.Query().Get("item_id"), Declared: r.Header.Get("Content-Type"), ContentLength: r.ContentLength, Body: r.Body,
+		// Large files on slow links need longer than the server's read
+		// timeout, but only a valid link gets it.
+		OnClaimed: func() {
+			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(15 * time.Minute))
+		}})
 	if err != nil {
+		// Do not drain the unread body of a refused request.
+		w.Header().Set("Connection", "close")
 		api.WriteError(w, r, api.FromError(err))
 		return
 	}

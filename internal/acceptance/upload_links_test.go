@@ -10,7 +10,9 @@ import (
 	"io"
 	"log/slog"
 	"math/rand/v2"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -387,5 +389,79 @@ func TestUploadLinkOtherCredentials(t *testing.T) {
 	}
 	if n := attachmentRows(t, e); n != 2 {
 		t.Fatalf("%d attachments, want 2", n)
+	}
+}
+
+// A refused request must not get the long upload read deadline: with a short
+// read timeout, a trickled chunked body sent to a bogus token is answered or
+// cut off within that timeout, not after 15 minutes.
+func TestUploadLinkRefusalKeepsReadTimeout(t *testing.T) {
+	e := start(t)
+	srv := httptest.NewUnstartedServer(e.App.Handler())
+	srv.Config.ReadTimeout = time.Second
+	srv.Start()
+	defer srv.Close()
+
+	conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	_, err = conn.Write([]byte("PUT /api/v1/uploads/orb_up_bogus HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n1\r\nx\r\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ...and then nothing: the body never ends.
+	start := time.Now()
+	_ = conn.SetReadDeadline(start.Add(5 * time.Second))
+	resp, err := io.ReadAll(conn)
+	if elapsed := time.Since(start); elapsed > 4*time.Second {
+		t.Fatalf("connection held for %s (err %v)", elapsed, err)
+	}
+	if got := string(resp); got != "" && (!strings.Contains(got, " 404 ") || !strings.Contains(strings.ToLower(got), "connection: close")) {
+		t.Fatalf("response %q", got)
+	}
+}
+
+// The file name in the URL is decoded exactly once.
+func TestUploadLinkFilenameDecodedOnce(t *testing.T) {
+	e := start(t)
+	cs := mcpSession(t, e, e.CreateToken("assistant", false, auth.PermItemsRead, auth.PermItemsWrite))
+	it := createItem(t, e.Admin, map[string]any{"title": "Names"})
+	for _, c := range []struct{ path, want string }{
+		{"100%25.txt", "100%.txt"},
+		{"50%2520off.txt", "50%20off.txt"},
+		{"plain%20name.txt", "plain name.txt"},
+		{"caf%C3%A9.txt", "café.txt"},
+	} {
+		l := createUpload(t, cs, map[string]any{"item_id": it.ID})
+		st, at, body := putLink(t, l.URL+"/"+c.path, []byte("hello"), false)
+		if st != 201 || at.Filename != c.want {
+			t.Errorf("%s: %d name %q, want %q (%s)", c.path, st, at.Filename, c.want, body)
+		}
+	}
+}
+
+// Links are deleted a day after they expire, and not before.
+func TestUploadLinksArePurged(t *testing.T) {
+	e := start(t)
+	cs := mcpSession(t, e, e.CreateToken("assistant", false, auth.PermItemsRead, auth.PermItemsWrite))
+	it := createItem(t, e.Admin, map[string]any{"title": "Purge"})
+	old := createUpload(t, cs, map[string]any{"item_id": it.ID})
+	e.Clock.Advance(25 * time.Hour) // old expired 24h45m ago
+	recent := createUpload(t, cs, map[string]any{"item_id": it.ID})
+	e.Clock.Advance(time.Hour) // recent expired 45m ago
+	if err := e.App.RunJob(context.Background(), "attachments.purge"); err != nil {
+		t.Fatal(err)
+	}
+	has := func(id string) bool {
+		var n int
+		if err := e.App.DB.R.QueryRow(`SELECT count(*) FROM upload_links WHERE id = ?`, id).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n == 1
+	}
+	if has(old.ID) || !has(recent.ID) {
+		t.Fatalf("old kept=%v recent kept=%v", has(old.ID), has(recent.ID))
 	}
 }
