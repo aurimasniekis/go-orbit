@@ -33,9 +33,9 @@ var secretPatterns = []*regexp.Regexp{
 	regexp.MustCompile(`gh[pousr]_[A-Za-z0-9]{20,}`),
 	regexp.MustCompile(`xai-[A-Za-z0-9]{20,}`),
 	regexp.MustCompile(`AIza[0-9A-Za-z_-]{30,}`),
-	regexp.MustCompile(`orb_[a-z2-7]{8}_[A-Za-z0-9_-]{16,}`),  // Orbit API tokens
-	regexp.MustCompile(`orb_(?:at|rt|cs)_[A-Za-z0-9_-]{16,}`), // Orbit OAuth access/refresh tokens, client secrets
-	regexp.MustCompile(`whsec_[A-Za-z0-9_-]{16,}`),            // Orbit webhook signing secrets
+	regexp.MustCompile(`orb_[a-z2-7]{8}_[A-Za-z0-9_-]{16,}`),     // Orbit API tokens
+	regexp.MustCompile(`orb_(?:at|rt|cs|up)_[A-Za-z0-9_-]{16,}`), // Orbit OAuth access/refresh tokens, client secrets, upload links
+	regexp.MustCompile(`whsec_[A-Za-z0-9_-]{16,}`),               // Orbit webhook signing secrets
 	regexp.MustCompile(`-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----`),
 }
 

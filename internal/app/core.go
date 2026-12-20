@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/aurimasniekis/go-orbit/internal/api"
@@ -31,6 +32,8 @@ func wireCore(a *App, s *Services) error {
 	s.Labels = labels.New(d)
 	s.Views = views.New(d)
 	s.Attachments = attachments.New(d, blob.Local{Dir: a.Cfg.Storage.Path}, a.Cfg.Storage.MaxUploadBytes, a.fetchPolicy, a.Log)
+	s.Attachments.PublicURL = a.Cfg.HTTP.PublicURL
+	s.Attachments.Principals = a.Auth.PrincipalFor
 	att := &httpapi.Attachments{Svc: s.Attachments}
 	watch := &httpapi.Watch{DB: a.DB, Hub: d.Changes, Active: a.Auth.SessionActive}
 	s.registrars = append(s.registrars, (&httpapi.Items{Svc: s.Items, Views: s.Views}).Register, (&httpapi.Labels{Svc: s.Labels}).Register,
@@ -66,7 +69,13 @@ func wireCore(a *App, s *Services) error {
 
 // bodyLimit returns the request body limit for r (path relative to the API prefix).
 func (s *Services) bodyLimit(r *http.Request, def int64) int64 {
-	if n, ok := s.bodyLimits[r.Method+" "+r.URL.Path[min(len(api.Prefix), len(r.URL.Path)):]]; ok && n > def {
+	path := r.URL.Path[min(len(api.Prefix), len(r.URL.Path)):]
+	if n, ok := s.bodyLimits[r.Method+" "+path]; ok && n > def {
+		return n
+	}
+	// Upload links (PUT or POST /uploads/<token>) take files like the raw
+	// browser upload.
+	if n, ok := s.bodyLimits[http.MethodPost+" /attachments"]; ok && n > def && strings.HasPrefix(path, attachments.UploadPath) {
 		return n
 	}
 	return def

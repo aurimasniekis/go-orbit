@@ -24,6 +24,7 @@ import (
 	"time"
 
 	"github.com/aurimasniekis/go-orbit/internal/api"
+	"github.com/aurimasniekis/go-orbit/internal/auth"
 	"github.com/aurimasniekis/go-orbit/internal/blob"
 	"github.com/aurimasniekis/go-orbit/internal/changes"
 	"github.com/aurimasniekis/go-orbit/internal/domain"
@@ -85,6 +86,11 @@ type Service struct {
 	Policy    netpolicy.Policy
 	Client    *http.Client
 	Log       *slog.Logger
+	// PublicURL is http.public_url, the base of upload link URLs.
+	PublicURL string
+	// Principals rebuilds the principal of an upload link's credential
+	// (auth.Service.PrincipalFor).
+	Principals func(context.Context, auth.Credential) (*auth.Principal, error)
 }
 
 // New creates the service.
@@ -229,6 +235,10 @@ type UploadInput struct {
 	Body     io.Reader
 	// Limit overrides MaxUpload (smaller limits for inline uploads).
 	Limit int64
+	// ExactSize, when positive, refuses a file of any other size.
+	ExactSize int64
+	// UploadLinkID names the upload link the file came through (audit only).
+	UploadLinkID string
 }
 
 // ErrTooLarge returns a fresh HTTP 413 error (API errors are annotated per
@@ -271,6 +281,10 @@ func (s *Service) Upload(ctx context.Context, in UploadInput) (*Attachment, erro
 		_ = s.Blobs.Delete(ctx, id)
 		return nil, domain.Invalid("body", "the file is empty")
 	}
+	if in.ExactSize > 0 && size != in.ExactSize {
+		_ = s.Blobs.Delete(ctx, id)
+		return nil, sizeMismatch(in.ExactSize)
+	}
 	kind := KindOf(mimeType)
 	meta := map[string]any{}
 	thumbKey := ""
@@ -308,7 +322,11 @@ func (s *Service) Upload(ctx context.Context, in UploadInput) (*Attachment, erro
 			id, item, uid, kind, filename, mimeType, size, sum, id, domain.NullString(thumbKey), string(metaJSON), domain.MS(now), domain.MS(now)); err != nil {
 			return err
 		}
-		if err := domain.Audit(ctx, tx, now, "attachment.upload", "attachment", id, map[string]any{"item_id": in.ItemID, "kind": kind, "size_bytes": size}); err != nil {
+		details := map[string]any{"item_id": in.ItemID, "kind": kind, "size_bytes": size}
+		if in.UploadLinkID != "" {
+			details["upload_id"] = in.UploadLinkID
+		}
+		if err := domain.Audit(ctx, tx, now, "attachment.upload", "attachment", id, details); err != nil {
 			return err
 		}
 		if err := changes.Record(ctx, tx, now, changes.Change{Kind: changes.KindAttachment, ID: id, Action: changes.Created, OwnerID: owner, Household: household}); err != nil {
@@ -708,6 +726,9 @@ func (s *Service) SweepOrphans(ctx context.Context, dryRun bool) (*SweepResult, 
 // bytes.
 func (s *Service) Purge(ctx context.Context) error {
 	now := s.Clock.Now()
+	if err := s.purgeUploadLinks(ctx, now); err != nil {
+		return err
+	}
 	if _, err := s.DB.W.ExecContext(ctx, `UPDATE attachments SET deleted_at = ? WHERE item_id IS NULL AND deleted_at IS NULL AND created_at < ?`,
 		domain.MS(now), domain.MS(now.Add(-UnattachedTTL))); err != nil {
 		return err
