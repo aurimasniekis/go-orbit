@@ -114,7 +114,7 @@ The timezone decides where a day starts for `today()` in filters, the Today and 
 | `storage.path`<br>`ORBIT_STORAGE_PATH` | `data/blobs` | Directory for attachment files and thumbnails. |
 | `storage.max_upload_bytes`<br>`ORBIT_STORAGE_MAX_UPLOAD_BYTES` | `104857600` | Maximum size of one uploaded attachment in bytes. |
 
-`storage.max_upload_bytes` is the limit for browser uploads and for files the Telegram bot downloads. The JSON upload used by the `attach` tool is limited to 25 MiB, or this value when it is lower.
+`storage.max_upload_bytes` is the limit for browser uploads, for upload links (`create_upload`) and for files the Telegram bot downloads. The JSON upload used by the `attach` tool is limited to 25 MiB, or this value when it is lower.
 
 ## `auth`
 

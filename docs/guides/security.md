@@ -148,6 +148,9 @@ With `mcp.oauth.enabled`, apps such as ChatGPT connect with OAuth 2.1 instead of
   endpoint tells a client how to authenticate, so a token meant for MCP is never offered as a credential for the
   rest of the API. The MCP endpoint's `WWW-Authenticate` names the resource metadata, and carries
   `error="invalid_token"` only when a Bearer token was sent and refused.
+- **Upload links.** A grant that creates a link with `create_upload` lets its app upload one file to one item, from outside `/mcp`:
+  the link's own `orb_up_` token is the only credential (stored as a hash, used once, valid 15 minutes). It is re-checked at
+  upload time: the connection must still be live, and the grant must still include `items.write` and see the item, or the file is refused.
 - **Permissions.** `users.manage`, `tokens.manage`, `audit.read` and `settings.write` can never be granted, so an
   app cannot mint tokens or read the audit log. Effective permissions are the connection's, narrowed at every call by
   `mcp.oauth.scopes`, the app's own scopes (static clients) and the user's current role. Token responses and the
