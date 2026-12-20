@@ -4,13 +4,15 @@ All notable changes to Orbit are recorded here. The format follows [Keep a Chang
 and versions follow [Semantic Versioning](https://semver.org/). Release notes for tagged versions are also
 generated from Conventional Commits by the release workflow.
 
-## Unreleased
+## 0.4.1 - 2026-12-20
 
 ### Features
 
 - An item's place is a link to Google Maps in the web UI (cards, table cells and the item sheet): coordinates when
   the place has them, else the address, else the name. It opens in a new tab.
-- Assistants can attach a file too large for a tool call, or one on the user's disk: the `create_upload` MCP tool (`POST /api/v1/attachments/upload-links`) returns a single-use URL and a `curl` command that sends the file there. The link lasts 15 minutes and takes one request.
+- Assistants can attach a file too large for a tool call, or one on the user's disk: the `create_upload` MCP tool
+  (`POST /api/v1/attachments/upload-links`) returns a single-use URL and a `curl` command that sends the file there.
+  The link lasts 15 minutes and takes one request.
 
 ## 0.4.0 - 2026-12-14
 
