@@ -1,6 +1,7 @@
 package acceptance_test
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -13,6 +14,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -420,6 +422,51 @@ func TestUploadLinkRefusalKeepsReadTimeout(t *testing.T) {
 	}
 	if got := string(resp); got != "" && (!strings.Contains(got, " 404 ") || !strings.Contains(strings.ToLower(got), "connection: close")) {
 		t.Fatalf("response %q", got)
+	}
+}
+
+// A valid upload that arrives more slowly than the server's read and write
+// timeouts is stored and gets its 201.
+func TestUploadLinkSlowUploadGetsResponse(t *testing.T) {
+	e := start(t)
+	cs := mcpSession(t, e, e.CreateToken("assistant", false, auth.PermItemsRead, auth.PermItemsWrite))
+	it := createItem(t, e.Admin, map[string]any{"title": "Slow"})
+	l := createUpload(t, cs, map[string]any{"item_id": it.ID})
+	u, err := url.Parse(l.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewUnstartedServer(e.App.Handler())
+	srv.Config.ReadTimeout = time.Second
+	srv.Config.WriteTimeout = 2 * time.Second
+	srv.Start()
+	defer srv.Close()
+
+	conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err = conn.Write([]byte("PUT " + u.EscapedPath() + "/slow.txt HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n")); err != nil {
+		t.Fatal(err)
+	}
+	for range 4 { // about 4s, past both timeouts
+		if _, err = conn.Write([]byte("5\r\nhello\r\n")); err != nil {
+			t.Fatal(err)
+		}
+		time.Sleep(time.Second)
+	}
+	if _, err = conn.Write([]byte("0\r\n\r\n")); err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatalf("no response: %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 201 {
+		t.Fatalf("status %d, want 201", resp.StatusCode)
 	}
 }
 

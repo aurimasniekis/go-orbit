@@ -192,17 +192,27 @@ func (h *Attachments) linkUpload(w http.ResponseWriter, r *http.Request) {
 			name = ""
 		}
 	}
+	rc := http.NewResponseController(w)
+	claimed := false
 	at, err := h.Svc.UploadWithLink(r.Context(), attachments.LinkUpload{Token: chi.URLParam(r, "token"), Filename: name,
 		ItemID: r.URL.Query().Get("item_id"), Declared: r.Header.Get("Content-Type"), ContentLength: r.ContentLength, Body: r.Body,
 		// Large files on slow links need longer than the server's read
 		// timeout, but only a valid link gets it.
+		// The write deadline is extended a little further so a slow
+		// upload still gets its response.
 		OnClaimed: func() {
-			_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(15 * time.Minute))
+			claimed = true
+			_ = rc.SetReadDeadline(time.Now().Add(15 * time.Minute))
+			_ = rc.SetWriteDeadline(time.Now().Add(16 * time.Minute))
 		}})
 	if err != nil {
 		// Do not drain the unread body of a refused request.
 		w.Header().Set("Connection", "close")
 		api.WriteError(w, r, api.FromError(err))
+		if claimed {
+			// Do not let net/http drain the rest of the body under the long deadline.
+			_ = rc.SetReadDeadline(time.Now())
+		}
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
