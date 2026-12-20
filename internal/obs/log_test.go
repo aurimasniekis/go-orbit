@@ -39,8 +39,10 @@ func TestRedactsOAuthSecrets(t *testing.T) {
 	at := "orb_at_" + strings.Repeat("A", 43)
 	rt := "orb_rt_" + strings.Repeat("B", 43)
 	cs := "orb_cs_" + strings.Repeat("C", 43)
+	up := "orb_up_" + strings.Repeat("D", 43)
 	log.Info("x",
 		"note", "tokens "+at+" "+rt+" and "+cs,
+		"upload", "https://orbit.example.com/api/v1/uploads/"+up+"/photo.jpg",
 		"url", "https://app.example.com/cb?code=CODEVALUE1&state=s1",
 		"form", "grant_type=authorization_code&code=CODEVALUE2&code_verifier=VERIFIER1&refresh_token=REFRESH1",
 		"code", "CODEVALUE3",
@@ -49,7 +51,7 @@ func TestRedactsOAuthSecrets(t *testing.T) {
 		"status_code", "200",
 		"error_code", "invalid_grant")
 	out := b.String()
-	for _, bad := range []string{"AAAAAAAA", "BBBBBBBB", "CCCCCCCC", "CODEVALUE", "VERIFIER", "REFRESH1", "ACCESS1"} {
+	for _, bad := range []string{"AAAAAAAA", "BBBBBBBB", "CCCCCCCC", "DDDDDDDD", "CODEVALUE", "VERIFIER", "REFRESH1", "ACCESS1"} {
 		if strings.Contains(out, bad) {
 			t.Fatalf("%s leaked: %s", bad, out)
 		}

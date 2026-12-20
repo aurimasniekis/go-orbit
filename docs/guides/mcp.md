@@ -210,9 +210,9 @@ orbit admin oauth-client delete --id ocl_…
 - **Registered by apps** on the same page lists dynamic and metadata document clients, with **Delete** and
   **Delete unused**, which removes those nobody has connected.
 
-## The three tools made for assistants
+## The tools made for assistants
 
-The generated tools mirror the API (`create_item`, `update_item`, `list_views`, …). Three operations have names and
+The generated tools mirror the API (`create_item`, `update_item`, `list_views`, …). Four operations have names and
 shapes chosen for an assistant's most common actions. They are ordinary API operations too.
 
 ### `capture`
@@ -260,6 +260,79 @@ Stores a file and attaches it to an item.
   are refused with 422.
 - Without `item_id` the upload waits to be linked: pass its id in `attachment_ids` on `capture` or `create_item`.
   An upload that is never linked is deleted after 24 hours.
+- For a file larger than a few KB, or one on the user's disk, use `create_upload` instead: its bytes never pass through a tool call.
+
+### `create_upload`
+
+Creates a single-use upload link for one file. The file's bytes never go through a tool call: the assistant sends them
+from a shell with the `curl` command that comes back. Use it for any file larger than a few KB, and for a file on the
+user's disk.
+
+```json
+{ "body": { "item_id": "itm_01…", "filename": "receipt.jpg", "size": 612344 } }
+```
+
+| Field in `body` | Meaning |
+|---|---|
+| `item_id` | Required. The item to attach the file to. It must be visible to the token's owner. |
+| `filename` | The name to show. Without it the name comes from the upload URL, or is `attachment`. |
+| `content_type` | The declared type. The server sniffs the content; this only tells audio from video in shared containers. |
+| `size` | The exact size in bytes. An upload of any other size is refused, and nothing is stored. Omit it to accept any size up to the limit. |
+
+The reply (201) is the link:
+
+```json
+{
+  "upload_id": "upl_01…",
+  "item_id": "itm_01…",
+  "url": "https://orbit.example.com/api/v1/uploads/orb_up_…",
+  "method": "PUT",
+  "expires_at": "2026-12-20T14:15:00Z",
+  "max_bytes": 612344,
+  "curl": "curl --fail-with-body --upload-file 'receipt.jpg' 'https://orbit.example.com/api/v1/uploads/orb_up_…'"
+}
+```
+
+- `url` is on the server's `http.public_url`. Its token is the only credential the upload needs, so treat the URL as a
+  secret until it is used.
+- `max_bytes` is `size` when one was given, else `storage.max_upload_bytes`.
+- `expires_at` is 15 minutes after creation.
+
+**Sending the file.** Run the `curl` command from the directory of the file. When `filename` was given, the command
+names the local file that way, so change the path if the file is elsewhere. When it was not, the command sends `./FILE`
+to `url/`, and curl adds the file's own name to the URL. You can also send the raw bytes yourself: `PUT` (or `POST`)
+them to `url`, or to `url/<file name>`. The `Content-Type` header is used only when the link has no `content_type`.
+An `Authorization` header is ignored.
+
+On success the reply (201) is the stored attachment: its `id`, `filename`, `mime_type` (sniffed from the content),
+`size_bytes` and `thumb_url` (null when there is no thumbnail). A refused upload returns the error envelope as JSON;
+with the `curl` command, curl prints it and exits non-zero.
+
+- **One request.** The first request that presents the link uses it up, whatever the outcome. A refused upload cannot
+  be retried with the same link: create a new one.
+- **Same limits as browser uploads.** `storage.max_upload_bytes` (100 MiB by default), the type is sniffed from the
+  content, and images get a thumbnail. Declaring `size` makes the limit exact.
+- **Acts as its creator.** The upload uses the token, app connection or session that created the link, with its
+  permissions at the time of the upload: it must still hold `items.write` and still see the item. Revoking that token or
+  app connection, or disabling its user, makes the link unusable.
+- **Audit.** `upload_link.create` is recorded when the link is made. The upload is recorded as `attachment.upload`
+  with the `upload_id`.
+
+| Status and code | When | Meaning |
+|---|---|---|
+| 404 `not_found` | create, upload | `item_id` is not an item you can see, or it was deleted or trashed after the link was made. |
+| 413 `too_large` | create, upload | `size` is above the upload limit; or, without `size`, the file is larger than the limit. Nothing is stored. |
+| 404 `upload_link_not_found` | upload | There is no link at this address. Check that the URL was copied in full. |
+| 410 `upload_link_used` | upload | The link was already used by an earlier request. |
+| 410 `upload_link_expired` | upload | More than 15 minutes have passed since the link was created. |
+| 422 `size_mismatch` | upload | The file is not the declared `size`, shorter or longer. |
+| 422 `wrong_item` | upload | An `item_id` query parameter names an item other than the link's. |
+| 422 `validation_failed` | upload | The file is empty (field `body`). |
+| 403 `upload_link_revoked` | upload | The token, app connection or session that created the link is no longer valid, or its user is disabled. |
+| 403 `forbidden` | upload | The creator no longer has `items.write`. |
+
+Creation errors are tool errors. The upload errors come back from the `curl` request, not from an MCP call. Every
+refusal after the link is used (the size, item, credential and permission checks) also uses the link up.
 
 ## Arguments and results
 
@@ -341,7 +414,7 @@ These operations exist in the API but are not tools, on purpose:
 | Subscribing a browser to web push | A subscription receives the user's notifications. Browser session only. |
 | Creating a Telegram link code | The code links a chat that then acts as the user. Browser session with a recent sign-in only. |
 | Rotating a webhook persona's secret | A secret must not enter an assistant's context. `create_person` over MCP returns the persona without its secret and a `secret_notice`. |
-| Sign-in, user and token management, raw uploads, the live change stream | Browser-only operations. |
+| Sign-in, user and token management, raw browser uploads (`POST /attachments`), the live change stream | Browser-only operations. |
 
 ## Example prompts
 
@@ -360,4 +433,6 @@ These operations exist in the API but are not tools, on purpose:
 
 The **MCP** screen in the web UI lists connected tokens and recent activity. The same data is in the audit log:
 `GET /api/v1/audit?via=mcp` (permission `audit.read`). State-changing calls are recorded; reads are not.
+An upload through a link from `create_upload` is audited twice: `upload_link.create` when the link is made, and
+`attachment.upload` with the `upload_id` when the file arrives, acting as the link's creator.
 The metric `orbit_mcp_tool_calls_total{tool,outcome}` counts calls on the management listener.

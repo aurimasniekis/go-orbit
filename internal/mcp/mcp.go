@@ -362,7 +362,8 @@ func (s *Server) MCPServer(fixedToken string) *sdk.Server {
 		Instructions: "Orbit is the user's personal life-capture app: tasks, reminders, groceries, travel, notes and ideas, each an item with " +
 			"labels (key=value custom fields), tags, mentions, dates, a place and attachments. Use capture to save free text " +
 			"(\"Buy milk #groceries store=lidl\"), find_items to search (filter expressions, full-text q, view slugs such as inbox or today, " +
-			"near=lat,lng,radius_m) and attach to add files (base64 or a public URL). Read orbit://label-keys first and reuse existing label " +
+			"near=lat,lng,radius_m) and create_upload to add a file (it returns a one-time URL and a curl command that sends the file from your shell; " +
+			"attach with base64 or a public URL is only for files of a few KB). Read orbit://label-keys first and reuse existing label " +
 			"keys, values and tags. Items you create land in the user's Inbox for review. Read tools are safe; tools marked [changes data] or " +
 			"[DESTRUCTIVE] modify the user's records, so confirm intent before deleting.",
 	})

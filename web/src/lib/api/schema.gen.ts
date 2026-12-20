@@ -35,9 +35,29 @@ export interface paths {
         put?: never;
         /**
          * Attach a file
-         * @description Stores a file sent as base64 (content_base64) or fetched from a public URL (url), and attaches it to item_id when given. Without item_id the upload waits to be linked through attachment_ids on create-item or capture, and is deleted after 24 hours if never linked. The type is sniffed from the content; images get a thumbnail. Up to 25 MiB.
+         * @description Stores a file sent as base64 (content_base64) or fetched from a public URL (url), and attaches it to item_id when given. Only for small files: for anything larger than a few KB, or a file on your own disk, use create-upload-link (MCP: create_upload) and send the file with curl instead of putting its bytes in this call. Without item_id the upload waits to be linked through attachment_ids on create-item or capture, and is deleted after 24 hours if never linked. The type is sniffed from the content; images get a thumbnail. Up to 25 MiB.
          */
         post: operations["upload-attachment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/attachments/upload-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Create an upload link
+         * @description Returns a single-use URL on this server that attaches one file to item_id, so the file's bytes never pass through a tool call. Send the raw file there from a shell with the returned curl command (curl --upload-file FILE URL): no other credentials are needed, and the reply is the stored attachment as JSON. The link works for one request and expires after 15 minutes. The upload acts with this caller's permissions at the time of the upload; size and type rules are those of browser uploads. Give size to have any other size refused. Treat the URL as a secret until it is used.
+         */
+        post: operations["create-upload-link"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2210,6 +2230,19 @@ export interface components {
              */
             visibility?: "private" | "household" | "";
         };
+        CreateUploadLink: {
+            /** @description Declared type. The server sniffs the content; this only distinguishes audio from video in shared containers. */
+            content_type?: string;
+            /** @description File name to show. When omitted, the name comes from the upload URL (curl --upload-file appends the local file name to a URL that ends in /), else attachment. */
+            filename?: string;
+            /** @description The item to attach the file to. */
+            item_id: string;
+            /**
+             * Format: int64
+             * @description Exact size of the file in bytes. When given, an upload of any other size is refused and nothing is stored.
+             */
+            size?: number;
+        };
         Delivery: {
             /** Format: int64 */
             attempts: number;
@@ -3813,6 +3846,24 @@ export interface components {
             /** @description Replaces the list; must include items.read. Narrowing applies to existing connections at their next call. */
             scopes?: string[];
         };
+        UploadLink: {
+            /** @description Ready command; replace the file path when the local file is elsewhere. It prints the attachment as JSON. */
+            curl: string;
+            /** Format: date-time */
+            expires_at: string;
+            item_id: string;
+            /**
+             * Format: int64
+             * @description Largest file the link accepts (the declared size when one was given).
+             */
+            max_bytes: number;
+            /** @enum {string} */
+            method: "PUT";
+            /** @description Upload link id (upl_…); not a credential. */
+            upload_id: string;
+            /** @description Send the file's raw bytes here with PUT (or POST), with no other credentials. Append /<file name> to name the file. Works for one request, until expires_at. */
+            url: string;
+        };
         User: {
             /** Format: date-time */
             created_at: string;
@@ -4011,6 +4062,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Attachment"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
+                };
+            };
+        };
+    };
+    "create-upload-link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateUploadLink"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UploadLink"];
                 };
             };
             /** @description Error */
