@@ -20,6 +20,10 @@ const (
 	sqliteLockLen   = 512
 )
 
+// shmLockByte is SQLite's "dead man switch" in the -shm file: every connection
+// in WAL mode holds a shared lock on it.
+const shmLockByte = 128
+
 // rename is os.Rename; a test replaces it to fail part way through setAside.
 var rename = os.Rename
 
@@ -30,7 +34,12 @@ var rename = os.Rename
 // delete its -wal, and SQLite can report a damaged file before it notices that
 // the file is in use.
 func setAside(_ context.Context, path, old string) (string, error) {
-	if err := assertUnlocked(path); err != nil {
+	// The -shm is asked too: its lock is all there is to find when the main
+	// file was moved or deleted by hand under a running server.
+	if err := assertUnlocked(path, path, sqliteLockStart, sqliteLockLen); err != nil {
+		return "", err
+	}
+	if err := assertUnlocked(path, path+"-shm", shmLockByte, 1); err != nil {
 		return "", err
 	}
 	var done []string
@@ -53,12 +62,13 @@ func setAside(_ context.Context, path, old string) (string, error) {
 	return old, nil
 }
 
-// assertUnlocked asks the operating system whether another process holds one of
-// SQLite's locks on the file. The query takes no lock and writes nothing. It
-// does not see locks of this process, and closing the file drops them, so the
-// caller must not have the database open.
-func assertUnlocked(path string) error {
-	fi, err := os.Stat(path)
+// assertUnlocked asks the operating system whether another process holds a lock
+// on the given bytes of file, one of the files of the database at path. The
+// query takes no lock and writes nothing. It does not see locks of this process,
+// and closing the file drops them, so the caller must not have the database
+// open.
+func assertUnlocked(path, file string, start, length int64) error {
+	fi, err := os.Stat(file)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil
 	}
@@ -68,12 +78,12 @@ func assertUnlocked(path string) error {
 	if err != nil {
 		return fmt.Errorf("check that database %s is not in use: %w", path, err)
 	}
-	f, err := os.Open(path) //nolint:gosec // data path
+	f, err := os.Open(file) //nolint:gosec // data path
 	if err != nil {
 		return fmt.Errorf("check that database %s is not in use: %w", path, err)
 	}
 	defer f.Close()
-	lock := syscall.Flock_t{Type: syscall.F_WRLCK, Whence: io.SeekStart, Start: sqliteLockStart, Len: sqliteLockLen}
+	lock := syscall.Flock_t{Type: syscall.F_WRLCK, Whence: io.SeekStart, Start: start, Len: length}
 	if err := syscall.FcntlFlock(f.Fd(), syscall.F_GETLK, &lock); err != nil {
 		return fmt.Errorf("check that database %s is not in use: %w", path, err)
 	}

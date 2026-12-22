@@ -1,11 +1,13 @@
 package ops
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/aurimasniekis/go-orbit/internal/blob"
 	"github.com/aurimasniekis/go-orbit/internal/store"
@@ -108,6 +110,41 @@ func TestBackupAllIncludesKeyAndBlobs(t *testing.T) {
 		t.Fatalf("notes %v", res.Notes)
 	}
 	_ = dir
+}
+
+// TestRestoreAllKeepsEarlierKeys: a restore does not replace a secret key an
+// earlier one kept, also one with the same timestamp.
+func TestRestoreAllKeepsEarlierKeys(t *testing.T) {
+	ctx := context.Background()
+	_, dbPath, blobs, key := dataDir(t)
+	bak := filepath.Join(t.TempDir(), "b.db")
+	if _, err := BackupAll(ctx, dbPath, bak, BackupOptions{BlobDir: blobs, SecretKeyFile: key}); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, key, []byte("current"))
+	current := readFile(t, dbPath)
+	var earlier []string
+	for i := range 60 {
+		name := key + ".replaced-" + time.Now().UTC().Add(time.Duration(i)*time.Second).Format("20060102T150405Z")
+		writeFile(t, name, []byte("earlier"))
+		earlier = append(earlier, name)
+	}
+	res, err := RestoreAll(ctx, bak, dbPath, RestoreOptions{BlobDir: blobs, SecretKeyFile: key})
+	if err == nil || !strings.Contains(err.Error(), "already exists") {
+		t.Fatalf("restore onto an earlier key: %+v %v", res, err)
+	}
+	if res.MovedDatabase != "" || res.MovedKey != "" || res.MovedBlobs != "" {
+		t.Fatalf("a refused restore moved: %+v", res)
+	}
+	for _, name := range earlier {
+		if string(readFile(t, name)) != "earlier" {
+			t.Fatalf("%s was replaced", name)
+		}
+	}
+	if string(readFile(t, key)) != "current" || !bytes.Equal(readFile(t, dbPath), current) {
+		t.Fatal("a refused restore changed the data")
+	}
+	assertNoCopies(t, dbPath)
 }
 
 func TestBackupWithExternalKey(t *testing.T) {

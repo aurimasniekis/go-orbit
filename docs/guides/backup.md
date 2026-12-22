@@ -63,7 +63,8 @@ The restore refuses while a server is running. `orbit serve` (and `orbit demo`) 
 `<database.path>.lock` for as long as it runs; `restore` and `migrate` take the same lock and fail when it is held.
 The lock goes away with the process, so a crash leaves nothing to clean up. Do not delete the file while Orbit
 runs. A server of an older release takes no such lock, so on Linux and macOS `restore` also asks the operating
-system whether another process holds SQLite's lock on the database file, without opening the database. Neither check
+system whether another process holds SQLite's lock on the database file or its `-shm` file, without opening the
+database, so it also notices a server whose database file was moved or deleted by hand. Neither check
 reaches across machines, so stop a server on another host yourself when the database is on a network file system.
 
 On Windows, stop the server before you restore. There is no lock file there, and `restore` can only check by opening
