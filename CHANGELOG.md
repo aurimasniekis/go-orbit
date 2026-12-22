@@ -4,6 +4,14 @@ All notable changes to Orbit are recorded here. The format follows [Keep a Chang
 and versions follow [Semantic Versioning](https://semver.org/). Release notes for tagged versions are also
 generated from Conventional Commits by the release workflow.
 
+## Unreleased
+
+### Fixes
+
+- `orbit restore` no longer replaces the database under a running server that happens to be idle. `serve` and
+  `demo` now hold a lock on `<database.path>.lock`, and `restore` and `migrate` refuse while it is held. A second
+  server on the same database refuses to start.
+
 ## 0.4.1 - 2026-12-20
 
 ### Features

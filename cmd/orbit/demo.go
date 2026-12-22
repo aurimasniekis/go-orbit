@@ -20,6 +20,7 @@ import (
 	"github.com/aurimasniekis/go-orbit/internal/config"
 	"github.com/aurimasniekis/go-orbit/internal/obs"
 	"github.com/aurimasniekis/go-orbit/internal/platform/clock"
+	"github.com/aurimasniekis/go-orbit/internal/store"
 )
 
 // Demo credentials are for the offline demo instance only (also used by the
@@ -96,6 +97,11 @@ func cmdDemo(args []string, _, stderr io.Writer) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	release, err := store.Lock(cfg.Database.Path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = release() }()
 	a, err := app.New(ctx, cfg, app.Options{Version: version, Log: log, Clock: clk})
 	if err != nil {
 		return err

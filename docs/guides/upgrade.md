@@ -14,7 +14,8 @@ are the same for both.
    listener, or run `orbit healthcheck`.
 
 To apply migrations as a separate step, for example in a deployment job, run `orbit migrate`. It applies what is
-pending and exits. It takes the same configuration as `serve` (`--config`, `--set`, `ORBIT_*`).
+pending and exits. It takes the same configuration as `serve` (`--config`, `--set`, `ORBIT_*`). Stop the server
+first: `orbit migrate` refuses while one is running on the database.
 
 ## What migrations do
 

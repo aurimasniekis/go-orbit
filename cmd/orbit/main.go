@@ -21,6 +21,7 @@ import (
 	"github.com/aurimasniekis/go-orbit/internal/config"
 	"github.com/aurimasniekis/go-orbit/internal/obs"
 	"github.com/aurimasniekis/go-orbit/internal/ops"
+	"github.com/aurimasniekis/go-orbit/internal/store"
 )
 
 var version = "dev"
@@ -215,6 +216,11 @@ func cmdServe(args []string, stderr io.Writer) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	release, err := store.Lock(l.cfg.Database.Path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = release() }() // after a.Close: deferred calls run last in, first out
 	a, err := app.New(ctx, l.cfg, appOptions(l))
 	if err != nil {
 		return err
@@ -267,6 +273,11 @@ func cmdMigrate(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	release, err := store.Lock(l.cfg.Database.Path)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = release() }()
 	a, err := app.New(context.Background(), l.cfg, appOptions(l))
 	if err != nil {
 		return err
