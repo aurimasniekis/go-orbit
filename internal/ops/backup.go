@@ -4,8 +4,8 @@
 // A backup is a single SQLite file written with VACUUM INTO, which is
 // consistent while the server is running, plus a JSON manifest next to it
 // (<file>.json) with checksum, size, schema version and server version.
-// Restore requires the server to be stopped: it verifies the checksum and
-// SQLite integrity, moves the current database (and its WAL/SHM files) aside
+// Restore requires the server to be stopped: it takes the database's lock
+// (store.Lock), verifies the checksum and SQLite integrity, moves the current database (and its WAL/SHM files) aside
 // and installs the backup. Newer migrations are applied on next start.
 package ops
 
@@ -158,15 +158,22 @@ func Verify(ctx context.Context, path string) (int64, error) {
 
 // Restore installs the backup at src as the database at dst. The current
 // database files are renamed to <dst>.replaced-<timestamp>[-wal|-shm]; the
-// new name is returned. The server must not be running.
+// new name is returned. It refuses while a server is running.
 func Restore(ctx context.Context, src, dst string) (string, error) {
+	release, err := store.Lock(dst)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = release() }()
+	return restoreDatabase(ctx, src, dst)
+}
+
+// restoreDatabase is Restore for a caller that holds the lock of dst.
+func restoreDatabase(ctx context.Context, src, dst string) (string, error) {
 	if _, err := Verify(ctx, src); err != nil {
 		return "", fmt.Errorf("verify backup: %w", err)
 	}
 	if err := assertNotInUse(dst); err != nil {
-		return "", err
-	}
-	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
 		return "", err
 	}
 	var moved string
@@ -189,8 +196,11 @@ func Restore(ctx context.Context, src, dst string) (string, error) {
 	return moved, nil
 }
 
-// assertNotInUse refuses to restore over a database another process holds
-// open for writing, detected by taking an exclusive lock.
+// assertNotInUse refuses to restore over a database another connection has
+// open, for a process that does not take the lock of store.Lock (an older
+// server, an admin command). In WAL mode BEGIN EXCLUSIVE alone succeeds
+// beside an idle connection; with locking_mode=EXCLUSIVE it needs the file to
+// itself.
 func assertNotInUse(path string) error {
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -200,7 +210,7 @@ func assertNotInUse(path string) error {
 		return err
 	}
 	defer db.Close()
-	if _, err := db.Exec(`BEGIN EXCLUSIVE; COMMIT;`); err != nil {
+	if _, err := db.Exec(`PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;`); err != nil {
 		return fmt.Errorf("database %s is in use; stop the server before restoring: %w", path, err)
 	}
 	return nil

@@ -88,6 +88,16 @@ the new version works.
 - Local-use NAT64 addresses (`64:ff9b:1::/48`) are read in every RFC 6052 layout and open only when
   `allowed_cidrs` IPv4 ranges hold every reading; a listed IPv6 range such as `::/0` no longer opens them.
 
+### Fixes
+
+- `orbit restore` no longer replaces the database under a running server that happens to be idle. `serve` and
+  `demo` now hold a lock on `<database.path>.lock`, and `restore` and `migrate` refuse while it is held. A second
+  server on the same database refuses to start.
+- Offline cache: a quick reload after a change no longer keeps showing the old list (for example, an item restored
+  from the Trash missing from Anytime). Restored lists show at once and are fetched again.
+- Offline cache: a list whose refetch failed (the server cannot be reached) stays in the stored copy with its last
+  loaded data, so it is still there after a reload.
+
 ## 0.4.1 - 2026-12-20
 
 ### Features

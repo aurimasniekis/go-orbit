@@ -61,6 +61,12 @@ The user in the image is 65532, so the mounted directory must be writable by it.
 3. Start the server. Newer migrations, if any, apply on start, also to a backup made by an older version
    ([upgrade.md](upgrade.md)).
 
+The restore refuses while a server is running. `orbit serve` (and `orbit demo`) holds an exclusive lock on
+`<database.path>.lock` for as long as it runs; `restore` and `migrate` take the same lock and fail when it is held.
+The lock goes away with the process, so a crash leaves nothing to clean up. Do not delete the file while Orbit
+runs. The lock needs Linux or macOS. It does not reach across machines, so stop a server on another host yourself
+when the database is on a network file system.
+
 The restore moves the current files aside (`<path>.replaced-<UTC timestamp>`), then installs the backup's
 database, secret key and attachment directory. Nothing is deleted. Remove the `.replaced-*` copies once the
 restored server works.
