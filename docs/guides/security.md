@@ -48,6 +48,12 @@ secrets, and what it records. Configuration keys are in [configuration.md](confi
 - `auth.session_idle_timeout` (default 30m) and `auth.session_absolute_timeout` (default 12h) are checked on every
   request. Ending a session, disabling a user or changing a password takes effect on the next request. An open live
   stream (`GET /api/v1/watch`) ends within a poll interval.
+- Entering the code at sign-in replaces the session: the cookie, the session id and the CSRF token are new, and the old
+  cookie stops working. The absolute end does not move. Confirming your password or a code later, changing your password
+  and enrolling an authenticator keep the session, so other tabs go on.
+- A session that cannot be checked because the database read failed gets a server error, not `401`, and stays signed in.
+  Only signing out makes the browser delete the cookie.
+- Ended sessions are deleted 7 days after they ended.
 - **CSRF.** A state-changing request with the cookie must come from the origin of `http.public_url` and carry the
   session's `X-CSRF-Token` (from `GET /api/v1/session`). Bearer-token requests are exempt.
 
@@ -391,7 +397,8 @@ after a restore. The chain starts at the upgrade that introduced it
 
 Recorded:
 
-- sign-in success and failure, the second-factor step, re-authentication, sign-out, session revocation;
+- sign-in success and failure, the second-factor step (with `session_id` and, for the session it replaced,
+  `previous_session_id`), re-authentication, sign-out, session revocation;
 - password changes and resets, TOTP enable and disable, recovery-code regeneration, OIDC link and unlink;
 - user create, update, role change and delete; token create and revoke;
 - OAuth client register, update, secret rotation, delete and eviction; failed client authentications; connection

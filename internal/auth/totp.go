@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/aurimasniekis/go-x/auth/otp"
+	"github.com/aurimasniekis/go-x/auth/session"
 
 	"github.com/aurimasniekis/go-orbit/internal/audit"
 	"github.com/aurimasniekis/go-orbit/internal/platform/secretbox"
@@ -55,8 +56,9 @@ func (s *Service) StartTOTPEnrollment(ctx context.Context, userID string) (*TOTP
 
 // ConfirmTOTPEnrollment verifies a code against the pending secret, enables
 // TOTP and returns recovery codes. The codes are shown once and stored hashed.
-// The current session is marked as having passed the second factor.
-func (s *Service) ConfirmTOTPEnrollment(ctx context.Context, userID, sessionID, code string) ([]string, error) {
+// The session info, if any, is marked as having passed the second factor and
+// keeps its cookie. One that waits for a code cannot enrol.
+func (s *Service) ConfirmTOTPEnrollment(ctx context.Context, userID string, info *SessionInfo, code string) ([]string, error) {
 	now := s.now()
 	var codes []string
 	err := s.tx(ctx, func(tx *store.Tx) error {
@@ -94,9 +96,13 @@ func (s *Service) ConfirmTOTPEnrollment(ctx context.Context, userID, sessionID, 
 		if codes, err = replaceRecoveryCodes(ctx, tx, userID); err != nil {
 			return err
 		}
-		if sessionID != "" {
-			if _, err := tx.ExecContext(ctx, `UPDATE sessions SET second_factor_ok = 1, auth_at = ? WHERE id = ?`, ms(now), sessionID); err != nil {
-				return err
+		if info != nil {
+			_, err := s.sessions.ReauthenticateTx(ctx, tx, info.token, session.ReauthInput{MFA: true})
+			if errors.Is(err, session.ErrRotateRequired) {
+				return ForbiddenError{"finish signing in first"}
+			}
+			if err != nil {
+				return sessionError(err)
 			}
 		}
 		return audit.Record(ctx, tx, now, audit.Entry{Action: "auth.totp.enable", TargetKind: "user", TargetID: userID})

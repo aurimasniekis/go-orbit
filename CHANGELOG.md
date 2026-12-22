@@ -13,7 +13,8 @@ go-x jobs, and upgrades the SQLite driver to modernc.org/sqlite 1.64. Stage C mo
 listeners, the health endpoints and the metrics onto go-x httpmw, httpserver, health and metrics. Stage E seals stored
 secrets with go-x keyring. Stage D moves the API errors onto go-x apperr and humakit, and the MCP server onto go-x
 mcpserver: **the format of API errors changes** (below). Stage F moves the event outbox and the change feed behind live
-updates onto go-x outbox and changefeed. Stage G4 moves API tokens onto go-x auth/token; **existing tokens keep
+updates onto go-x outbox and changefeed. Stage G3 moves browser sessions onto go-x auth/session: **signed-in browsers stay
+signed in**. Stage G4 moves API tokens onto go-x auth/token; **existing tokens keep
 working**, with the same ids and expiry. Stage G1 makes the audit log a hash chain on go-x auditchain: **the audit
 history starts anew** (below). Stage G2 moves single sign-on onto go-x auth/oidc: **check your provider and
 `http.public_url` before the upgrade** (see the upgrade guide). Linked identities keep working. Stored passwords,
@@ -141,6 +142,21 @@ the new version works.
   interval, instead of stopping Orbit.
 - Local-use NAT64 addresses (`64:ff9b:1::/48`) are read in every RFC 6052 layout and open only when
   `allowed_cidrs` IPv4 ranges hold every reading; a listed IPv6 range such as `::/0` no longer opens them.
+
+### Changes to sessions
+
+- Signed-in browsers stay signed in, with the same session and the same time left. The CSRF token of every session changes
+  once: a tab that is open during the upgrade can have a change refused until it has fetched the new one. Where the
+  sidebar or the More page is shown, that happens within a minute while the tab is visible; on a phone's other screens,
+  and on the page waiting for the sign-in code, you may have to reload the page. Restoring a backup made before the upgrade also brings back sessions ended since then, until they
+  expire.
+- Entering the code at sign-in now gives the browser a new cookie, session id and CSRF token; the cookie from before the
+  code stops working. A script that signs in with a password and a code has to use the cookie and `csrf_token` of the last
+  answer. The `auth.second_factor` audit entry names both sessions.
+- A request whose session cannot be checked, because the database read failed, answers `500`. Before, it signed the user
+  out. The cookie of an ended session is no longer cleared, except by signing out.
+- A sign-in that was checked just before the user was disabled or got a new password no longer gives a session after it.
+- Sessions that went idle are deleted 7 days later, not 7 days after their absolute end.
 
 ### Changes to API tokens
 

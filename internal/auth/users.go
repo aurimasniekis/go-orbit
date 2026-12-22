@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aurimasniekis/go-x/auth/session"
+
 	"github.com/aurimasniekis/go-orbit/internal/audit"
 	"github.com/aurimasniekis/go-orbit/internal/platform/ids"
 	"github.com/aurimasniekis/go-orbit/internal/store"
@@ -231,7 +233,11 @@ func (s *Service) UpdateUser(ctx context.Context, id string, in UpdateUserInput)
 			}
 		}
 		if (u.Disabled && !wasDisabled) || hash != "" {
-			if err := s.revokeUserSessions(ctx, tx, id, "", now); err != nil {
+			reason := endedUserDisabled
+			if hash != "" {
+				reason = endedPasswordReset
+			}
+			if err := s.revokeUserSessions(ctx, tx, id, "", reason); err != nil {
 				return err
 			}
 			// An administrator's reset or disable also disconnects the
@@ -303,7 +309,7 @@ func (s *Service) SetPassword(ctx context.Context, id, password string) error {
 			h, ms(now), ms(now), id); err != nil {
 			return err
 		}
-		if err := s.revokeUserSessions(ctx, tx, id, "", now); err != nil {
+		if err := s.revokeUserSessions(ctx, tx, id, "", endedPasswordReset); err != nil {
 			return err
 		}
 		if err := s.revokeUserOAuthGrants(ctx, tx, id, now); err != nil {
@@ -314,8 +320,9 @@ func (s *Service) SetPassword(ctx context.Context, id, password string) error {
 }
 
 // ChangePassword verifies the current password, sets the new one and ends the
-// user's other sessions.
-func (s *Service) ChangePassword(ctx context.Context, userID, currentSessionID, current, next string) error {
+// user's other sessions. info is the session that makes the change; without one
+// every session ends.
+func (s *Service) ChangePassword(ctx context.Context, userID string, info *SessionInfo, current, next string) error {
 	u, err := s.userByID(ctx, s.db.R, userID)
 	if err != nil {
 		return err
@@ -346,13 +353,15 @@ func (s *Service) ChangePassword(ctx context.Context, userID, currentSessionID, 
 			h, ms(now), ms(now), userID); err != nil {
 			return err
 		}
-		if err := s.revokeUserSessions(ctx, tx, userID, currentSessionID, now); err != nil {
-			return err
-		}
-		if currentSessionID != "" {
-			if _, err := tx.ExecContext(ctx, `UPDATE sessions SET auth_at = ? WHERE id = ?`, ms(now), currentSessionID); err != nil {
-				return err
+		keep := ""
+		if info != nil {
+			keep = info.ID
+			if _, err := s.sessions.ReauthenticateTx(ctx, tx, info.token, session.ReauthInput{Reauthenticated: true}); err != nil {
+				return sessionError(err)
 			}
+		}
+		if err := s.revokeUserSessions(ctx, tx, userID, keep, endedPasswordChanged); err != nil {
+			return err
 		}
 		return audit.Record(ctx, tx, now, audit.Entry{Action: "auth.password.change", TargetKind: "user", TargetID: userID})
 	})

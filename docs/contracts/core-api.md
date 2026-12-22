@@ -432,6 +432,12 @@ outbox and preferences (`/notifications`), web push (`/push/…`), the Telegram 
 `X-CSRF-Token` on unsafe requests; sign-in by **username** and password, then TOTP; OIDC through
 `/auth/oidc/start`; API tokens `orb_…` as `Authorization: Bearer`.
 
+`POST /auth/second-factor` replaces a session that waits for its code: the answer sets a new cookie and carries the new
+`session_id` and `csrf_token`, and the old cookie is refused. Of concurrent requests one succeeds, the others get 401 and
+use up no recovery code. `POST /auth/reauth`, `/auth/password` and `/auth/totp/confirm` keep the cookie, `session_id` and
+`csrf_token`. A refused cookie makes the request anonymous and is not cleared; only `POST /auth/sign-out` clears it. A session
+or token that cannot be looked up is 500, not 401.
+
 Authentication and the operation's permission are checked before the request body is read: an anonymous call is
 401 and a caller without the permission 403 (a denied token write is audited `api.write:denied`) whatever the body
 holds. A 5xx answer carries only a generic message and the `request_id`; the cause is logged server-side

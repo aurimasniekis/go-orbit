@@ -166,7 +166,20 @@ func TestResealV040(t *testing.T) {
 					t.Fatal(err)
 				}
 				var authenticator otp.TOTP
-				if err := a.Auth.Reauthenticate(ctx, "ses_1", v040.UserID, "", authenticator.Code(raw, clk.Now().Unix()/30)); err != nil {
+				// The fixture has no usable password hash.
+				const pw = "a password for the test"
+				if err := a.Auth.SetPassword(ctx, v040.UserID, pw); err != nil {
+					t.Fatal(err)
+				}
+				u, err := a.Auth.GetUser(ctx, v040.UserID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				_, sess, err := a.Auth.SignIn(ctx, u.Username, pw)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if _, err := a.Auth.VerifySecondFactor(ctx, sess, authenticator.Code(raw, clk.Now().Unix()/30)); err != nil {
 					t.Errorf("a code from an authenticator added in 0.4.0: %v", err)
 				}
 			})
