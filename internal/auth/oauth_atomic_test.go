@@ -14,27 +14,35 @@ func (e *oauthEnv) dumpOAuth() string {
 	var out strings.Builder
 	for _, table := range []string{"auth_oauth_clients", "auth_oauth_requests", "auth_oauth_codes", "auth_oauth_grants", "auth_oauth_tokens",
 		"oauth_client_details", "oauth_request_bindings", "oauth_consents"} {
-		rows, err := e.s.db.R.Query("SELECT * FROM " + table)
-		if err != nil {
-			e.t.Fatal(err)
-		}
-		cols, _ := rows.Columns()
-		for rows.Next() {
-			vals, ptrs := make([]any, len(cols)), make([]any, len(cols))
-			for i := range vals {
-				ptrs[i] = &vals[i]
-			}
-			if err := rows.Scan(ptrs...); err != nil {
-				e.t.Fatal(err)
-			}
-			fmt.Fprintf(&out, "%s %v\n", table, vals)
-		}
-		if err := rows.Err(); err != nil {
-			e.t.Fatal(err)
-		}
-		rows.Close()
+		e.dumpTable(&out, table)
 	}
 	return out.String()
+}
+
+func (e *oauthEnv) dumpTable(out *strings.Builder, table string) {
+	e.t.Helper()
+	rows, err := e.s.db.R.Query("SELECT * FROM " + table)
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	defer rows.Close()
+	cols, err := rows.Columns()
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	for rows.Next() {
+		vals, ptrs := make([]any, len(cols)), make([]any, len(cols))
+		for i := range vals {
+			ptrs[i] = &vals[i]
+		}
+		if err := rows.Scan(ptrs...); err != nil {
+			e.t.Fatal(err)
+		}
+		fmt.Fprintf(out, "%s %v\n", table, vals)
+	}
+	if err := rows.Err(); err != nil {
+		e.t.Fatal(err)
+	}
 }
 
 // oauthWrites are the changes of the authorization server. Each prepares its
