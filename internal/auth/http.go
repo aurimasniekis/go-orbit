@@ -94,7 +94,12 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 
 // unavailable answers a request whose credential could not be checked.
 func (s *Service) unavailable(w http.ResponseWriter, r *http.Request, err error) {
-	s.log.ErrorContext(r.Context(), "the API token could not be checked", "error", err)
+	if r.Context().Err() != nil {
+		// The client hung up during the check: nothing is wrong with Orbit.
+		s.log.DebugContext(r.Context(), "the API token check was cut short by the client", "error", err)
+	} else {
+		s.log.ErrorContext(r.Context(), "the API token could not be checked", "error", err)
+	}
 	if s.o.Unavailable != nil {
 		s.o.Unavailable(w, r, err)
 		return
