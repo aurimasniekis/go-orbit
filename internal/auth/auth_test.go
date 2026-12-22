@@ -9,9 +9,11 @@ import (
 
 	"github.com/aurimasniekis/go-x/auth/otp"
 
+	"github.com/aurimasniekis/go-orbit/internal/platform/secretbox"
 	"github.com/aurimasniekis/go-orbit/internal/store"
 	"github.com/aurimasniekis/go-orbit/migrations"
 	"github.com/aurimasniekis/go-x/clock"
+	"github.com/aurimasniekis/go-x/keyring"
 	"github.com/aurimasniekis/go-x/sqlitedb"
 )
 
@@ -26,7 +28,11 @@ func newTestService(t *testing.T, opts ...sqlitedb.Option) (*Service, *clock.Fak
 	}
 	t.Cleanup(func() { db.Close() })
 	clk := clock.NewFake(time.Date(2026, 11, 15, 9, 0, 0, 0, time.UTC))
-	s := New(db, clk, Options{PasswordMinBytes: 8, PasswordLogin: true, IdleTimeout: 24 * time.Hour, AbsoluteTimeout: 720 * time.Hour,
+	box, err := secretbox.Load(ctx, keyring.NewMemoryStore(), secretbox.Random(secretbox.KeySize), clk.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(db, clk, Options{Box: box, PasswordMinBytes: 8, PasswordLogin: true, IdleTimeout: 24 * time.Hour, AbsoluteTimeout: 720 * time.Hour,
 		ReauthWindow: 10 * time.Minute, RateLimit: 5, RateWindow: 15 * time.Minute}, nil, nil)
 	sys := WithPrincipal(ctx, System)
 	u, err := s.CreateUser(sys, CreateUserInput{Username: "ann", DisplayName: "Ann", Role: RoleAdmin, Password: testPassword})

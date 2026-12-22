@@ -367,8 +367,6 @@ func newSecret() string {
 	return SecretPrefix + base64.RawURLEncoding.EncodeToString(secretbox.Random(32))
 }
 
-func aad(id, purpose string) string { return "person|" + id + "|" + purpose }
-
 func jsonText(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
@@ -422,12 +420,20 @@ func (s *Service) Create(ctx context.Context, in PersonInput) (*PersonWithSecret
 		id = ids.NewAt(ids.Person, now)
 		var hdrEnc any
 		if len(headers) > 0 {
-			hdrEnc = s.Box.Seal([]byte(jsonText(headers)), aad(id, "headers"))
+			enc, err := s.Box.Seal(secretbox.WebhookHeaders, id, jsonText(headers))
+			if err != nil {
+				return err
+			}
+			hdrEnc = enc
+		}
+		secretEnc, err := s.Box.Seal(secretbox.WebhookSecret, id, secret)
+		if err != nil {
+			return err
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO people(id, handle, display_name, kind, color, icon, icon_style, webhook_url, webhook_enabled, webhook_when,
 			header_names, headers_enc, secret_enc, created_at, updated_at) VALUES (?, ?, ?, 'webhook', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			id, in.Handle, in.DisplayName, in.Color, in.Icon, domain.IconStyleOr(in.IconStyle, icons.IconStyle{}).Encode(), in.URL, enabled, strings.TrimSpace(in.When), jsonText(names), hdrEnc,
-			s.Box.Seal([]byte(secret), aad(id, "secret")), domain.MS(now), domain.MS(now)); err != nil {
+			secretEnc, domain.MS(now), domain.MS(now)); err != nil {
 			return uniqueErr(err)
 		}
 		if err := domain.Audit(ctx, tx, now, "person.create", "person", id, map[string]any{"handle": in.Handle, "kind": KindWebhook,
@@ -556,7 +562,11 @@ func (s *Service) update(ctx context.Context, tx *store.Tx, now time.Time, cur *
 		names = n
 		hdrEnc = sql.NullString{}
 		if len(headers) > 0 {
-			hdrEnc = sql.NullString{String: s.Box.Seal([]byte(jsonText(headers)), aad(cur.ID, "headers")), Valid: true}
+			enc, err := s.Box.Seal(secretbox.WebhookHeaders, cur.ID, jsonText(headers))
+			if err != nil {
+				return err
+			}
+			hdrEnc = sql.NullString{String: enc, Valid: true}
 		}
 		changed = append(changed, "headers")
 	}
@@ -619,11 +629,19 @@ func (s *Service) RotateSecret(ctx context.Context, idOrHandle string, rev int64
 		// The previous secret keeps signing during the grace period, unless it
 		// cannot be read any more (the server key was replaced).
 		var prev, until any
-		if old, err := s.Box.Open(cur.secretEnc.String, aad(id, "secret")); err == nil {
-			prev, until = s.Box.Seal(old, aad(id, "prev_secret")), domain.MS(now.Add(RotationGrace))
+		if old, err := s.Box.Open(secretbox.WebhookSecret, id, cur.secretEnc.String); err == nil {
+			enc, err := s.Box.Seal(secretbox.WebhookPrevSecret, id, old)
+			if err != nil {
+				return err
+			}
+			prev, until = enc, domain.MS(now.Add(RotationGrace))
+		}
+		secretEnc, err := s.Box.Seal(secretbox.WebhookSecret, id, secret)
+		if err != nil {
+			return err
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE people SET secret_enc = ?, prev_secret_enc = ?, prev_secret_until = ?, updated_at = ?,
-			revision = revision + 1 WHERE id = ?`, s.Box.Seal([]byte(secret), aad(id, "secret")), prev, until, domain.MS(now), id); err != nil {
+			revision = revision + 1 WHERE id = ?`, secretEnc, prev, until, domain.MS(now), id); err != nil {
 			return err
 		}
 		if err := domain.Audit(ctx, tx, now, "person.rotate_secret", "person", id, nil); err != nil {
@@ -795,22 +813,22 @@ func (s *Service) Destination(ctx context.Context, q store.Execer, idOrHandle st
 	}
 	d := &Destination{PersonID: r.ID, Handle: r.Handle, DisplayName: r.DisplayName, URL: r.Webhook.URL, Enabled: r.Webhook.Enabled,
 		Headers: map[string]string{}}
-	sec, err := s.Box.Open(r.secretEnc.String, aad(r.ID, "secret"))
+	sec, err := s.Box.Open(secretbox.WebhookSecret, r.ID, r.secretEnc.String)
 	if err != nil {
 		return nil, err
 	}
-	d.Secrets = []string{string(sec)}
+	d.Secrets = []string{sec}
 	if r.prevEnc.Valid && r.prevUntil.Valid && r.prevUntil.Int64 > domain.MS(s.Clock.Now()) {
-		if prev, err := s.Box.Open(r.prevEnc.String, aad(r.ID, "prev_secret")); err == nil {
-			d.Secrets = append(d.Secrets, string(prev))
+		if prev, err := s.Box.Open(secretbox.WebhookPrevSecret, r.ID, r.prevEnc.String); err == nil {
+			d.Secrets = append(d.Secrets, prev)
 		}
 	}
 	if r.headersEnc.Valid {
-		b, err := s.Box.Open(r.headersEnc.String, aad(r.ID, "headers"))
+		b, err := s.Box.Open(secretbox.WebhookHeaders, r.ID, r.headersEnc.String)
 		if err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal(b, &d.Headers); err != nil {
+		if err := json.Unmarshal([]byte(b), &d.Headers); err != nil {
 			return nil, err
 		}
 	}

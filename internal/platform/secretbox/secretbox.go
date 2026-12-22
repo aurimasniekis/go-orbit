@@ -1,32 +1,40 @@
 // Package secretbox seals small secrets stored in the database (webhook
-// signing secrets, header values, push keys) with AES-256-GCM under a server
-// key that never enters the database.
+// signing secrets, calendar credentials, the push key, authenticator secrets)
+// with go-x keyring: AES-256-GCM under data keys that are themselves stored
+// in the database, wrapped by a server key that never enters it.
 //
-// The key comes from configuration (secrets.key from the environment, or
-// secrets.key_file). Without one, a key is generated on first start and kept
-// in a 0600 file beside the database (LoadOrCreate). Each sealed value binds
-// associated data (its row and purpose), so a ciphertext cannot be moved to
-// another row. Sealed values look like "v1.<key id>.<base64url nonce+ciphertext>";
-// the key id lets a later key rotation find values sealed with an older key.
-// Adapted from go-harbor-pilot's platform/crypto, without the DEK envelope.
+// The server key comes from configuration (secrets.key from the environment,
+// or secrets.key_file). Without one, a key is generated on first start and
+// kept in a 0600 file beside the database (LoadOrCreate). Each sealed value
+// is bound to its column and row (Field), so it does not open anywhere else.
+// A sealed value is text: "k1." and the base64url of the keyring's bytes.
+//
+// Orbit 0.4 and older sealed directly with the server key, in another format,
+// and stored authenticator secrets unsealed. Legacy opens those values for
+// the start-up step that seals them again.
 package secretbox
 
 import (
-	"crypto/aes"
-	"crypto/cipher"
+	"context"
 	"crypto/rand"
-	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
+
+	"github.com/aurimasniekis/go-x/keyring"
 )
 
-// KeySize is the key length in bytes.
-const KeySize = 32
+// KeySize is the server key's length in bytes.
+const KeySize = keyring.KEKSize
+
+// Prefix starts every value sealed by a Box.
+const Prefix = "k1."
 
 // Errors. Messages never include key material.
 var (
@@ -36,17 +44,53 @@ var (
 	ErrDecrypt     = errors.New("secretbox: authentication failed")
 )
 
-// Box seals and opens values with one key.
-type Box struct {
-	id   string
-	aead cipher.AEAD
+// Box seals and opens the values of the sealed columns.
+type Box struct{ kr *keyring.Keyring }
+
+// Load reads the data keys in st, wrapped by the 32-byte server key, and
+// creates the missing ones. The error wraps keyring.ErrWrongWrapper when the
+// keys in st belong to another server key.
+func Load(ctx context.Context, st keyring.KeyStore, key []byte, now func() time.Time) (*Box, error) {
+	w, err := keyring.NewLocalWrapper(key)
+	if err != nil {
+		return nil, err
+	}
+	var purposes []keyring.Purpose
+	for _, f := range Fields() {
+		purposes = append(purposes, f.purpose)
+	}
+	kr, err := keyring.Load(ctx, st, w, purposes, keyring.WithClock(now))
+	if err != nil {
+		return nil, err
+	}
+	return &Box{kr: kr}, nil
 }
 
-// String never reveals key material.
-func (b *Box) String() string { return "secretbox(" + b.id + ")" }
+// Seal encrypts plaintext for column f of the row id.
+func (b *Box) Seal(f Field, id, plaintext string) (string, error) {
+	s, err := b.kr.Seal(f.purpose, f.aad(id), []byte(plaintext))
+	if err != nil {
+		return "", fmt.Errorf("seal %s: %w", f, err)
+	}
+	return Prefix + base64.RawURLEncoding.EncodeToString(s), nil
+}
 
-// KeyID is a short fingerprint of the key (safe to log).
-func (b *Box) KeyID() string { return b.id }
+// Open decrypts a value sealed for the same column and row.
+func (b *Box) Open(f Field, id, sealed string) (string, error) {
+	enc, ok := strings.CutPrefix(sealed, Prefix)
+	if !ok {
+		return "", fmt.Errorf("open %s: %w", f, ErrMalformed)
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(enc)
+	if err != nil {
+		return "", fmt.Errorf("open %s: %w", f, ErrMalformed)
+	}
+	out, err := b.kr.Open(f.purpose, f.aad(id), raw)
+	if err != nil {
+		return "", fmt.Errorf("open %s: %w", f, err)
+	}
+	return string(out), nil
+}
 
 // ParseKey decodes a 32-byte key from base64 (standard or URL, padded or not)
 // or hex.
@@ -63,11 +107,6 @@ func ParseKey(s string) ([]byte, error) {
 	return nil, ErrKeyMaterial
 }
 
-// GenerateKey returns a new random key encoded as base64.
-func GenerateKey() string {
-	return base64.StdEncoding.EncodeToString(Random(KeySize))
-}
-
 // Random returns n cryptographically random bytes.
 func Random(n int) []byte {
 	b := make([]byte, n)
@@ -75,23 +114,6 @@ func Random(n int) []byte {
 		panic("crypto/rand failure: " + err.Error())
 	}
 	return b
-}
-
-// New creates a box from a raw 32-byte key.
-func New(key []byte) (*Box, error) {
-	if len(key) != KeySize {
-		return nil, ErrKeyMaterial
-	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	aead, err := cipher.NewGCM(block)
-	if err != nil {
-		return nil, err
-	}
-	sum := sha256.Sum256(append([]byte("orbit/secretbox-key-id/v1|"), key...))
-	return &Box{id: "k" + hex.EncodeToString(sum[:6]), aead: aead}, nil
 }
 
 // LoadOrCreate reads the key file at path, or creates it with a new random
@@ -103,23 +125,16 @@ func LoadOrCreate(path string) (key []byte, created bool, err error) {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			return nil, false, fmt.Errorf("secret key file: %w", err)
 		}
-		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) //nolint:gosec // operator-chosen data directory
-		if err != nil {
-			if errors.Is(err, os.ErrExist) { // created concurrently
+		key = keyring.GenerateKEK()
+		// Synced, with its directory, before anything is sealed with it, and
+		// never seen half written.
+		if err := keyring.WriteKEKFile(path, key); err != nil {
+			if errors.Is(err, fs.ErrExist) { // created concurrently
 				return LoadOrCreate(path)
 			}
 			return nil, false, fmt.Errorf("secret key file: %w", err)
 		}
-		enc := GenerateKey()
-		if _, err := f.WriteString(enc + "\n"); err != nil {
-			_ = f.Close()
-			return nil, false, fmt.Errorf("secret key file: %w", err)
-		}
-		if err := f.Close(); err != nil {
-			return nil, false, fmt.Errorf("secret key file: %w", err)
-		}
-		k, err := ParseKey(enc)
-		return k, true, err
+		return key, true, nil
 	}
 	if err != nil {
 		return nil, false, fmt.Errorf("secret key file: %w", err)
@@ -133,31 +148,4 @@ func LoadOrCreate(path string) (key []byte, created bool, err error) {
 	}
 	k, err := ParseKey(string(b))
 	return k, false, err
-}
-
-// Seal encrypts plaintext bound to aad.
-func (b *Box) Seal(plaintext []byte, aad string) string {
-	nonce := Random(b.aead.NonceSize())
-	ct := b.aead.Seal(nonce, nonce, plaintext, []byte(aad))
-	return "v1." + b.id + "." + base64.RawURLEncoding.EncodeToString(ct)
-}
-
-// Open decrypts a value produced by Seal with the same aad.
-func (b *Box) Open(sealed, aad string) ([]byte, error) {
-	parts := strings.Split(sealed, ".")
-	if len(parts) != 3 || parts[0] != "v1" {
-		return nil, ErrMalformed
-	}
-	if parts[1] != b.id {
-		return nil, ErrUnknownKey
-	}
-	data, err := base64.RawURLEncoding.DecodeString(parts[2])
-	if err != nil || len(data) < b.aead.NonceSize()+b.aead.Overhead() {
-		return nil, ErrMalformed
-	}
-	out, err := b.aead.Open(nil, data[:b.aead.NonceSize()], data[b.aead.NonceSize():], []byte(aad))
-	if err != nil {
-		return nil, ErrDecrypt
-	}
-	return out, nil
 }

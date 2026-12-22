@@ -25,11 +25,7 @@ func wirePeople(a *App, s *Services) error {
 	if s.Items == nil {
 		return errors.New("people: the item service is not wired")
 	}
-	box, err := a.SecretBox()
-	if err != nil {
-		return err
-	}
-	ps := people.New(s.Deps, box, a.outbound.Webhooks)
+	ps := people.New(s.Deps, a.box, a.outbound.Webhooks)
 	s.People = ps
 	d := s.Deps
 	d.Notifier = lazyNotifier{s}

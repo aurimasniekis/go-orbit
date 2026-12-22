@@ -31,7 +31,7 @@ type User struct {
 type userRow struct {
 	User
 	passwordHash sql.NullString
-	totpSecret   sql.NullString
+	totpSecret   sql.NullString // sealed (secretbox.TOTPSecret)
 }
 
 const userCols = `id, username, display_name, role, password_hash, password_changed_at, totp_secret, totp_enabled_at,

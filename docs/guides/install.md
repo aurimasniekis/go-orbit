@@ -104,7 +104,8 @@ Everything Orbit writes lives beside the database and under `storage.path`:
 Back up all of it with `orbit backup` ([backup.md](backup.md)). The database without the secret key cannot decrypt
 webhook secrets, calendar credentials or the web push key.
 
-Keep the directory on a local file system. SQLite in WAL mode does not work reliably on network file systems.
+Keep the directory on a local file system. SQLite in WAL mode does not work reliably on network file systems. Orbit
+creates the generated key file with a hard link: if the file system has none, set `secrets.key` or `secrets.key_file`.
 
 ## Docker
 
