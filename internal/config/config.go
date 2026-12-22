@@ -328,6 +328,10 @@ func (c *Config) Validate() error {
 		add("auth.password_login", "cannot be false unless auth.oidc.enabled is true")
 	}
 	if o := c.Auth.OIDC; o.Enabled {
+		if !httpsOrLoopback(c.HTTP.PublicURL) {
+			// The redirect address is built on it, and a sign-in code must not cross the network in the clear.
+			add("auth.oidc.enabled", "needs an https http.public_url (plain http is allowed only for localhost, 127.0.0.1 and [::1])")
+		}
 		if o.Issuer == "" {
 			add("auth.oidc.issuer", "required when OIDC is enabled")
 		}

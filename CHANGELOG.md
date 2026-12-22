@@ -11,7 +11,8 @@ limits, web UI serving, the command line, password hashing, TOTP, logging and re
 (SSRF) policy on go-x netpolicy. Stage B moves the database onto go-x sqlitedb and sqlmigrate, the background jobs onto
 go-x jobs, and upgrades the SQLite driver to modernc.org/sqlite 1.64. Stage C moves the HTTP middleware, the
 listeners, the health endpoints and the metrics onto go-x httpmw, httpserver, health and metrics. Stage E seals stored
-secrets with go-x keyring. Stage D moves the API errors onto go-x apperr and humakit, and the MCP server onto go-x
+secrets with go-x keyring. Stage G2 moves single sign-on onto go-x auth/oidc: **check your provider and
+`http.public_url` before the upgrade** (see the upgrade guide). Linked identities keep working. Stage D moves the API errors onto go-x apperr and humakit, and the MCP server onto go-x
 mcpserver: **the format of API errors changes** (below). Stored passwords, authenticator secrets and recovery codes keep working.
 
 **The first start converts the migrations table** and, by default, writes a `.pre-<version>.bak` copy first. Going back
@@ -118,6 +119,18 @@ the new version works.
   interval, instead of stopping Orbit.
 - Local-use NAT64 addresses (`64:ff9b:1::/48`) are read in every RFC 6052 layout and open only when
   `allowed_cidrs` IPv4 ranges hold every reading; a listed IPv6 range such as `::/0` no longer opens them.
+
+### Changes to single sign-on
+
+- Sign-in uses go-x auth/oidc. Identities linked before keep working; a sign-in in progress during the upgrade has to be
+  started again.
+- A client registered as post-only at a provider that advertises `client_secret_basic` and `client_secret_post` is
+  refused: Orbit no longer tries both.
+- Orbit does not start with OIDC enabled and an http `http.public_url` that is not a loopback address.
+- Only RS256, ES256 and EdDSA signatures are accepted, ID tokens need `iat`, clocks may differ by 30 seconds, requests
+  to the provider use no proxy and follow no redirects, and link-local and metadata addresses are refused. The upgrade
+  guide has the list.
+- Linking is refused when the user who started it is no longer the one signed in.
 
 ### Fixes
 

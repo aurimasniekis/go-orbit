@@ -88,6 +88,30 @@ Authenticators, webhooks, calendars and push keep working.
 - The `.bak` copies, and backups made by 0.4 and older, still hold authenticator secrets in the clear. Delete the
   copies once the new version works, and keep older backups private.
 
+### From 0.4 and older: single sign-on
+
+Versions after 0.4 sign in through go-x `auth/oidc`. Linked identities keep working: they are still looked up by the
+provider's issuer and subject, so keep `auth.oidc.issuer` as it is. A sign-in that is in progress during the upgrade
+has to be started again.
+
+**If single sign-on is your only way in (`auth.password_login: false`), check these before you upgrade.** If one of
+them does not hold, nobody can sign in afterwards; [break-glass](security.md#break-glass) lets one administrator back in
+with a password, if that account has one (`orbit admin set-password`).
+
+- **Client authentication.** Orbit uses `client_secret_basic`, and `client_secret_post` only when the provider's
+  discovery document offers post and not basic. 0.4 tried both. A client registered as post-only at a provider that
+  advertises both is now refused: allow `client_secret_basic` for it.
+- **`http.public_url`** must be https, or http on `localhost`, `127.0.0.1` or `[::1]`. Orbit does not start with OIDC
+  enabled and another http address.
+- **Signatures.** ID tokens must be signed with RS256, ES256 or EdDSA.
+- **No proxy.** `HTTP_PROXY` and `HTTPS_PROXY` are not used for requests to the provider.
+- **No redirects.** The discovery, key set and token addresses must answer directly.
+- **Clocks.** Orbit's clock and the provider's may differ by 30 seconds at most. The ID token needs `iat`, and `azp`
+  when it names several audiences.
+- **Addresses.** Link-local and cloud metadata addresses are refused. Private and loopback addresses work, and so do
+  endpoints on another site than the issuer's. With an https issuer every endpoint must be https; with an http issuer,
+  plain http is allowed to the issuer's host only.
+
 ### From 0.4 and older: `?`, `#` or `%` in `database.path`
 
 Versions after 0.4 refuse such a path ([configuration.md](configuration.md#database-path)). If yours has one, your data
