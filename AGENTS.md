@@ -35,7 +35,7 @@ the visual system in `docs/design/DESIGN.md`.
 - Services: `items`, `labels`, `views`, `attachments`, `people`, `webhooks`, `reminders`, `notify`, `push`,
   `telegram`, `calendar`, `rules` (Pulse rules), `events` (outbox, Pulse connection), `links`, `changes`, `audit`.
 - `internal/query` (filter → SQL), `internal/parse` (capture grammar; vectors in `testdata/parse-vectors.json`).
-- `internal/auth`, `internal/authapi`; `internal/platform` (`ids`, `netpolicy`, `ratelimit`, `reqmeta`,
+- `internal/auth`, `internal/authapi`; `internal/platform` (`clock` (time range limits only; the clock itself is go-x), `ids`, `netpolicy`, `ratelimit`, `reqmeta`,
   `secretbox`); `internal/store`, `internal/config`, `internal/obs`, `internal/ops` (backup).
 - Tests: `internal/acceptance` (black-box, `apptest.Start`), `internal/pulsetest` (embedded NATS), `web/e2e`.
 - `web`: the React UI, built into `internal/webui/dist` and embedded.

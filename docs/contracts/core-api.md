@@ -1,7 +1,7 @@
 # Core API contract
 
 The shapes the backend serves and the web UI, MCP tools and Terraform provider consume. All paths are under
-`/api/v1`. Times are RFC 3339 UTC strings, or `null`. Lists return `{ "items": [...], "next_cursor": "..." }`.
+`/api/v1`. Times are RFC 3339 UTC strings, or `null`. A time whose UTC value is outside years 0000-9999 (`9999-12-31T23:59:59-10:00`, for example) is refused with `422`, and so is a reminder offset that would take the reminder outside them. Lists return `{ "items": [...], "next_cursor": "..." }`.
 Updates need `If-Match: "r<revision>"` (or `*`). The quotes are optional: `r3` and `"r3"` are the same, and a weak `W/"r3"` is accepted. This is lenient on purpose (RFC 9110 requires quotes) so MCP agents that send the bare revision still work; anything else is `422` with the expected form.
 
 ## Errors

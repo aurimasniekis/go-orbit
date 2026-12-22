@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/aurimasniekis/go-orbit/internal/obs"
+	timerange "github.com/aurimasniekis/go-orbit/internal/platform/clock"
 	"github.com/aurimasniekis/go-orbit/internal/platform/ratelimit"
 	"github.com/aurimasniekis/go-orbit/internal/platform/secretbox"
 	"github.com/aurimasniekis/go-orbit/internal/store"
@@ -156,7 +157,7 @@ func fromMS(v sql.NullInt64) *time.Time {
 	if !v.Valid {
 		return nil
 	}
-	t := time.UnixMilli(v.Int64).UTC()
+	t := timerange.FromMS(v.Int64)
 	return &t
 }
 
