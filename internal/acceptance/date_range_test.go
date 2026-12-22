@@ -86,4 +86,61 @@ func TestDateRange(t *testing.T) {
 		t.Fatalf("stored bad due_at read as %v", got.DueAt)
 	}
 	c.MustDo(http.MethodPatch, "/items/"+it.ID, map[string]any{"status": "done"}, 200, nil, "If-Match", "*")
+
+	// Stored the same way with an offset reminder: its stored time is out of
+	// range too, and recomputing it from the clamped due time gives another
+	// out-of-range value. The item can still be edited.
+	for name, tc := range map[string]struct {
+		due    time.Time
+		offset string
+		by     time.Duration
+	}{
+		"after year 9999": {time.Date(10000, 1, 1, 9, 0, 0, 0, time.UTC), "1d", 24 * time.Hour},
+		"before year 0":   {time.Date(-1, 12, 31, 9, 0, 0, 0, time.UTC), "-1d", -24 * time.Hour},
+	} {
+		t.Run(name, func(t *testing.T) {
+			it := createItem(t, c, map[string]any{"title": name, "due_at": "2026-12-01T09:00:00Z",
+				"reminders": []any{map[string]any{"offset": tc.offset}}})
+			db := e.App.DB.W
+			if _, err := db.ExecContext(context.Background(), "UPDATE items SET due_at = ? WHERE id = ?", tc.due.UnixMilli(), it.ID); err != nil {
+				t.Fatal(err)
+			}
+			fire := tc.due.Add(tc.by).UnixMilli()
+			if _, err := db.ExecContext(context.Background(), "UPDATE reminders SET fire_at = ?, next_fire_at = ? WHERE item_id = ?",
+				fire, fire, it.ID); err != nil {
+				t.Fatal(err)
+			}
+			c.MustDo(http.MethodPatch, "/items/"+it.ID, map[string]any{"title": "renamed"}, 200, nil, "If-Match", "*")
+			c.MustDo(http.MethodPatch, "/items/"+it.ID, map[string]any{"status": "done"}, 200, nil, "If-Match", "*")
+		})
+	}
+}
+
+// TestCalDAVLastDay: the event of an item at the very end of the range ends
+// inside it, and later edits reach the calendar.
+func TestCalDAVLastDay(t *testing.T) {
+	e, _ := calendarEnv(t, nil)
+	dav := newFakeCalDAV(t)
+	createDAVAccount(t, e.Admin, dav)
+	for name, tc := range map[string]struct {
+		body     map[string]any
+		want     string
+		dontWant string
+	}{
+		"timed":   {map[string]any{"due_at": "9999-12-31T23:30:00Z"}, "DTEND:99991231T235959Z", "10000"},
+		"all-day": {map[string]any{"due_at": "9999-12-31T00:00:00Z", "all_day": true}, "DTSTART;VALUE=DATE:99991231", "DTEND"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tc.body["title"] = "Before"
+			it := createItem(t, e.Admin, tc.body)
+			e.Admin.MustDo(http.MethodPost, "/items/"+it.ID+"/calendar", map[string]any{}, 200, nil)
+			syncCalendar(t, e)
+			e.Admin.MustDo(http.MethodPatch, "/items/"+it.ID, map[string]any{"title": "After"}, 200, nil, "If-Match", "*")
+			syncCalendar(t, e)
+			obj, ok := dav.object(davObjectPath(it.ID))
+			if !ok || !strings.Contains(obj.body, "SUMMARY:After") || !strings.Contains(obj.body, tc.want) || strings.Contains(obj.body, tc.dontWant) {
+				t.Fatalf("event:\n%s", obj.body)
+			}
+		})
+	}
 }

@@ -344,7 +344,9 @@ func redefineTx(ctx context.Context, tx *sql.Tx, now time.Time, it ItemTimes, cu
 func writeSchedule(ctx context.Context, tx *sql.Tx, now time.Time, it ItemTimes, r row, channels []string, force bool) error {
 	fire := scheduleAt(r.at, r.anchor, r.offset, it)
 	snoozed, fired := r.snoozed, r.fired
-	if force || !eqPtr(fire, r.fireAt) {
+	// A stored time already out of range (written before inputs were checked)
+	// must not block recomputing it from the item's clamped times.
+	if force || (!eqPtr(fire, r.fireAt) && (r.fireAt == nil || clock.InRange(time.UnixMilli(*r.fireAt)))) {
 		if err := checkFire(fire); err != nil {
 			return err
 		}
