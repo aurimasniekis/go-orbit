@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/aurimasniekis/go-x/auth/token"
 	"github.com/aurimasniekis/go-x/logger"
 	"github.com/aurimasniekis/go-x/redact"
 )
@@ -48,7 +49,9 @@ var redactor = redact.New(
 		regexp.MustCompile(`gh[pousr]_[A-Za-z0-9]{20,}`),
 		regexp.MustCompile(`xai-[A-Za-z0-9]{20,}`),
 		regexp.MustCompile(`AIza[0-9A-Za-z_-]{30,}`),
-		regexp.MustCompile(`orb_[a-z2-7]{8}_[A-Za-z0-9_-]{16,}`),     // Orbit API tokens
+		// Orbit API tokens: keeps orb_<public id>_, which names the token,
+		// and masks whatever follows, also a cut-off secret.
+		token.MustPublicIDFormat("orb", "").Pattern(),
 		regexp.MustCompile(`orb_(?:at|rt|cs|up)_[A-Za-z0-9_-]{16,}`), // Orbit OAuth access/refresh tokens, client secrets, upload links
 		regexp.MustCompile(`whsec_[A-Za-z0-9_-]{16,}`),               // Orbit webhook signing secrets
 	),

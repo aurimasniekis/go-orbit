@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -127,6 +128,9 @@ func TestUpgradeV040(t *testing.T) {
 			raw := rawOpen(t, path)
 			cols := tableColumns(t, raw)
 			delete(cols, "oidc_flows") // dropped: sign-ins in flight start again
+			delete(cols, "api_tokens") // moved: compared below
+			tokens := list(t, raw, `SELECT concat_ws('|', id, token_hash, name, owner_id, prefix, last4, grants, root,
+				coalesce(expires_at, 0), created_at, coalesce(last_used_at, 0), coalesce(revoked_at, 0)) FROM api_tokens ORDER BY id`)
 			before, found := dump(t, raw, cols), search(t, raw, "tokyo")
 			history := list(t, raw, `SELECT version || ' ' || name || ' ' || applied_at FROM schema_migrations ORDER BY version`)
 			raw.Close()
@@ -145,6 +149,11 @@ func TestUpgradeV040(t *testing.T) {
 						t.Errorf("table %s changed", table)
 					}
 				}
+			}
+			moved := list(t, db.R, `SELECT concat_ws('|', id, lower(hex(digest)), name, owner_id, public_id, hint, json_extract(scope, '$.grants'),
+				json_extract(scope, '$.root'), expires_at, created_at, last_used_at, revoked_at) FROM auth_api_tokens ORDER BY id`)
+			if !slices.Equal(tokens, moved) {
+				t.Fatalf("API tokens: %v, was %v", moved, tokens)
 			}
 			if n := list(t, db.R, `SELECT count(*) FROM sqlite_master WHERE name LIKE 'audit_log%'`)[0]; n != "0" {
 				t.Fatalf("the old audit log is still there (%s)", n)

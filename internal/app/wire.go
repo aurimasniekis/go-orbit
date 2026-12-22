@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"net/http"
 	"net/url"
 	"strings"
 	"sync"
@@ -148,6 +149,9 @@ func (a *App) wire(o Options) error {
 		PasswordLogin: c.Auth.PasswordLogin, RequireTOTP: c.Auth.RequireTOTP, IdleTimeout: c.Auth.SessionIdleTimeout,
 		AbsoluteTimeout: c.Auth.SessionAbsoluteTimeout, ReauthWindow: c.Auth.ReauthWindow, RateLimit: c.Auth.SignInRateLimit,
 		RateWindow: c.Auth.SignInRateWindow, BreakGlassUser: o.BreakGlassAdmin, Box: a.box,
+		Unavailable: func(w http.ResponseWriter, r *http.Request, _ error) {
+			api.WriteError(w, r, api.Internal())
+		},
 	}
 	if c.Auth.OIDC.Enabled {
 		redirect, _ := url.JoinPath(c.HTTP.PublicURL, api.Prefix, "auth/oidc/callback")

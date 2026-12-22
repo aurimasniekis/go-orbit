@@ -3,8 +3,9 @@ package auth
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
+
+	"github.com/aurimasniekis/go-x/auth/token"
 )
 
 // Credential names what authenticated a request: the API token, the OAuth
@@ -38,29 +39,21 @@ func (s *Service) PrincipalFor(ctx context.Context, c Credential) (*Principal, e
 	now := s.now()
 	switch {
 	case c.AuthMethod == "api_token" && c.TokenID != "":
-		var owner, grants string
-		var root int
-		var exp, rev sql.NullInt64
-		err := s.db.R.QueryRowContext(ctx, `SELECT owner_id, grants, root, expires_at, revoked_at FROM api_tokens WHERE id = ?`, c.TokenID).
-			Scan(&owner, &grants, &root, &exp, &rev)
-		if err != nil || owner != c.UserID || rev.Valid || (exp.Valid && now.UnixMilli() >= exp.Int64) {
+		rec, err := s.tokens.Get(ctx, c.TokenID)
+		if errors.Is(err, token.ErrNotFound) {
 			return nil, ErrCredentialInvalid
 		}
-		u, err := s.userByID(ctx, s.db.R, owner)
-		if err != nil || u.Disabled {
+		if err != nil {
+			return nil, err
+		}
+		if rec.OwnerID != c.UserID || !rec.Active(now) {
 			return nil, ErrCredentialInvalid
 		}
-		var gs []Permission
-		_ = json.Unmarshal([]byte(grants), &gs)
-		rolePerms := permSet(RolePermissions(u.Role))
-		perms := map[Permission]bool{}
-		for _, g := range gs {
-			if rolePerms[g] {
-				perms[g] = true
-			}
+		p, err := s.tokenPrincipal(ctx, rec)
+		if errors.Is(err, ErrNotFound) {
+			return nil, ErrCredentialInvalid
 		}
-		return &Principal{Kind: KindToken, UserID: u.ID, Username: u.Username, Role: u.Role, Perms: perms,
-			AuthMethod: "api_token", TokenID: c.TokenID, Root: root == 1}, nil
+		return p, err
 	case c.AuthMethod == "oauth" && c.TokenID != "":
 		if s.o.OAuth == nil || !s.o.OAuth.Enabled {
 			return nil, ErrCredentialInvalid
