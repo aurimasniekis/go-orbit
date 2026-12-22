@@ -10,6 +10,7 @@ import (
 
 	"github.com/aurimasniekis/go-orbit/internal/domain"
 	"github.com/aurimasniekis/go-orbit/internal/items"
+	"github.com/aurimasniekis/go-orbit/internal/platform/clock"
 )
 
 // DryRunEvent is a pasted event.
@@ -210,6 +211,9 @@ func dryRunEvent(ctx context.Context, s *Service, l *Log, in DryRunInput) (Event
 			ev.ID = "dry-run"
 		}
 		if e.Time != nil {
+			if !clock.InRange(*e.Time) {
+				return Event{}, domain.Invalid("event.time", clock.RangeMessage)
+			}
 			ev.Time = e.Time.UTC()
 		}
 		switch p := e.Payload.(type) {

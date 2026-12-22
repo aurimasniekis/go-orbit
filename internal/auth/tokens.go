@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/aurimasniekis/go-orbit/internal/audit"
+	"github.com/aurimasniekis/go-orbit/internal/platform/clock"
 	"github.com/aurimasniekis/go-orbit/internal/platform/ids"
 	"github.com/aurimasniekis/go-orbit/internal/store"
 )
@@ -119,6 +120,9 @@ func (s *Service) CreateToken(ctx context.Context, in CreateTokenInput) (string,
 	now := s.now()
 	if in.ExpiresAt != nil && !in.ExpiresAt.After(now) {
 		return "", nil, ValidationError{"expires_at", "must be in the future"}
+	}
+	if in.ExpiresAt != nil && !clock.InRange(*in.ExpiresAt) {
+		return "", nil, ValidationError{"expires_at", clock.RangeMessage}
 	}
 	prefix := randomBase32(5)[:8]
 	secret := randomToken(32)

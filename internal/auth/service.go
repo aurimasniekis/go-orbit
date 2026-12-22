@@ -137,7 +137,7 @@ func fromMS(v sql.NullInt64) *time.Time {
 	if !v.Valid {
 		return nil
 	}
-	t := time.UnixMilli(v.Int64).UTC()
+	t := clock.FromMS(v.Int64)
 	return &t
 }
 
