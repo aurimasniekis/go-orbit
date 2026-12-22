@@ -1,5 +1,5 @@
 import 'fake-indexeddb/auto'
-import { QueryClient } from '@tanstack/react-query'
+import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import { describe, expect, it, vi } from 'vitest'
 import { pages, makeItem } from '@/features/items/test-fixtures'
 import { qk } from '@/lib/api/queries'
@@ -45,6 +45,27 @@ describe('persisted query cache', () => {
     expect(await restore(fresh, { dbName: name })).toBe(true)
     expect(fresh.getQueryData<ReturnType<typeof pages>>(qk.itemList({ view: 'today' }))?.pages[0]?.items).toEqual([makeItem({ id: 'itm_a', title: 'Milk' })])
     expect(fresh.getQueryData<{ user: { id: string } }>(qk.session)?.user.id).toBe('usr_1')
+  })
+
+  it('refetches a restored list: the copy may predate the last write', async () => {
+    const name = db()
+    const key = qk.itemList({ view: 'today' })
+    const before = client()
+    await save(before, name)
+    // The write invalidates the list, and the page reloads before that is persisted.
+    await before.invalidateQueries({ queryKey: qk.itemLists })
+
+    const fresh = new QueryClient({ defaultOptions: { queries: { staleTime: 60_000 } } })
+    await restore(fresh, { dbName: name })
+    expect(fresh.getQueryState(key)?.isInvalidated).toBe(true)
+    expect(fresh.getQueryData(key)).toBeDefined() // still shown while offline
+    expect(fresh.getQueryState(qk.session)?.isInvalidated).toBe(false)
+
+    const queryFn = vi.fn(async () => pages([]))
+    const unsubscribe = new QueryObserver(fresh, { queryKey: key, queryFn }).subscribe(() => undefined)
+    await vi.waitFor(() => expect(fresh.getQueryData(key)).toEqual(pages([])))
+    expect(queryFn).toHaveBeenCalledOnce()
+    unsubscribe()
   })
 
   it('restores only for the same user once the session is known, and keeps the live session', async () => {

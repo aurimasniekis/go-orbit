@@ -4,6 +4,13 @@ All notable changes to Orbit are recorded here. The format follows [Keep a Chang
 and versions follow [Semantic Versioning](https://semver.org/). Release notes for tagged versions are also
 generated from Conventional Commits by the release workflow.
 
+## Unreleased
+
+### Fixes
+
+- Offline cache: a quick reload after a change no longer keeps showing the old list (for example, an item restored
+  from the Trash missing from Anytime). Restored lists show at once and are fetched again.
+
 ## 0.4.1 - 2026-12-20
 
 ### Features
