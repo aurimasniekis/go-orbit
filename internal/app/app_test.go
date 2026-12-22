@@ -26,6 +26,27 @@ func newTestApp(t *testing.T) *App {
 	return a
 }
 
+// A database whose migrations are recorded but whose audit log tables are
+// gone cannot be repaired by migrate: the refusal says to restore a backup.
+func TestAuditTablesMissingNeedRestore(t *testing.T) {
+	cfg := config.Defaults()
+	path := filepath.Join(t.TempDir(), "orbit.db")
+	cfg.Database.Path = path
+	a, err := New(context.Background(), cfg, Options{Version: "test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := a.Close(); err != nil {
+		t.Fatal(err)
+	}
+	execSQL(t, path, `DROP TABLE audit_events`)
+	_, err = New(context.Background(), cfg, Options{Version: "test"})
+	const want = "the audit log tables (audit_events, audit_prune) are missing although the migrations are recorded as applied: restore a backup"
+	if err == nil || err.Error() != want {
+		t.Fatalf("got %v, want %q", err, want)
+	}
+}
+
 func TestManagementEndpoints(t *testing.T) {
 	a := newTestApp(t)
 	h := a.ManagementHandler()
