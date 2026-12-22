@@ -37,7 +37,7 @@ func (h *Handlers) oidcStart(w http.ResponseWriter, r *http.Request) {
 		}
 		userID = p.UserID
 	}
-	dest, state, err := h.Auth.OIDCStart(r.Context(), purpose, userID, r.URL.Query().Get("next"))
+	dest, binding, err := h.Auth.OIDCStart(r.Context(), purpose, userID, r.URL.Query().Get("next"))
 	if err != nil {
 		if errors.Is(err, auth.ErrOIDCDisabled) {
 			api.WriteError(w, r, api.FromError(err))
@@ -46,7 +46,7 @@ func (h *Handlers) oidcStart(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/sign-in?error=oidc_unavailable", http.StatusFound)
 		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: h.Auth.OIDCStateCookieName(), Value: state, Path: "/", HttpOnly: true, //nolint:gosec // Secure follows config
+	http.SetCookie(w, &http.Cookie{Name: h.Auth.OIDCStateCookieName(), Value: binding, Path: "/", HttpOnly: true, //nolint:gosec // Secure follows config
 		Secure: h.Auth.Options().SecureCookies, SameSite: http.SameSiteLaxMode, MaxAge: 600})
 	// dest is the configured provider's authorization endpoint, never request input.
 	http.Redirect(w, r, dest, http.StatusFound) //nolint:gosec // G710: provider URL from configuration
@@ -57,18 +57,28 @@ func (h *Handlers) oidcCallback(w http.ResponseWriter, r *http.Request) {
 	clear := &http.Cookie{Name: h.Auth.OIDCStateCookieName(), Value: "", Path: "/", HttpOnly: true, //nolint:gosec // Secure follows config
 		Secure: h.Auth.Options().SecureCookies, SameSite: http.SameSiteLaxMode, MaxAge: -1}
 	http.SetCookie(w, clear)
-	if e := q.Get("error"); e != "" {
-		http.Redirect(w, r, "/sign-in?error=oidc_denied", http.StatusFound)
-		return
-	}
-	cookieState := ""
+	in := auth.OIDCCallbackInput{State: q.Get("state"), Code: q.Get("code"), Issuer: q.Get("iss"), Error: q.Get("error")}
 	if c, err := r.Cookie(h.Auth.OIDCStateCookieName()); err == nil {
-		cookieState = c.Value
+		in.Binding = c.Value
 	}
-	res, err := h.Auth.OIDCCallback(r.Context(), q.Get("state"), cookieState, q.Get("code"))
+	p := auth.FromContext(r.Context())
+	if p.Kind == auth.KindUser && p.Limit == auth.LimitNone {
+		in.SessionUserID = p.UserID
+	}
+	// A refusal by the provider is passed on too, so that it uses up its state.
+	res, err := h.Auth.OIDCCallback(r.Context(), in)
 	if err != nil {
 		code := "oidc_failed"
 		switch {
+		case in.Error != "":
+			code = "oidc_denied"
+		case errors.Is(err, auth.ErrOIDCLinkSession):
+			if in.SessionUserID == "" {
+				code = "sign_in_first"
+				break
+			}
+			http.Redirect(w, r, "/settings/security?link_error=session", http.StatusFound)
+			return
 		case errors.Is(err, auth.ErrOIDCUnlinked):
 			code = "oidc_unlinked"
 		case errors.Is(err, auth.ErrOIDCState):

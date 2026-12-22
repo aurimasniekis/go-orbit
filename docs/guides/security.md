@@ -88,7 +88,18 @@ auth:
 - `auth.password_login: false` turns password sign-in off for everyone, and the sign-in page redirects to the
   provider. Linking alone never disables passwords.
 
-**Status.** OIDC is tested against a local stub provider only.
+- The sign-in request lasts 10 minutes and is used up by the first callback, also a refused one. The database holds the
+  state, nonce and browser binding as digests and the PKCE verifier sealed with `secrets.key`.
+- A link is made only for the user who started it, still signed in when the provider sends the browser back.
+- The issuer is compared exactly, a trailing slash included. Because you choose it, it may be on a private or loopback
+  address and name endpoints elsewhere. Link-local and cloud metadata addresses stay blocked, redirects are not
+  followed and no proxy is used.
+- An `http` issuer is accepted with the warning `auth.oidc.insecure_issuer`: codes, tokens and the client secret then
+  cross the network unencrypted.
+- `http.public_url` must be https, or http on a loopback address.
+- Why a sign-in failed is in the log: `auth.oidc.start_failed` or `auth.oidc.callback_failed`.
+
+**Status.** OIDC is tested against local test providers only.
 
 ### Break-glass
 

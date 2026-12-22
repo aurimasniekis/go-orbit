@@ -4,12 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"fmt"
-	"sync"
+	"net/url"
+	"strings"
 	"time"
 
-	"github.com/coreos/go-oidc/v3/oidc"
-	"golang.org/x/oauth2"
+	"github.com/aurimasniekis/go-x/auth/oidc"
+	"github.com/aurimasniekis/go-x/auth/sqlstore"
+	"github.com/aurimasniekis/go-x/netpolicy"
 
 	"github.com/aurimasniekis/go-orbit/internal/audit"
 	"github.com/aurimasniekis/go-orbit/internal/platform/ids"
@@ -27,20 +28,50 @@ type OIDCOptions struct {
 	AllowProvisioning bool
 }
 
+// oidcStateTTL is how long a started sign-in stays valid.
+const oidcStateTTL = 10 * time.Minute
+
 type oidcClient struct {
 	o        OIDCOptions
-	mu       sync.Mutex
-	provider *oidc.Provider
-	verifier *oidc.IDTokenVerifier
-	conf     *oauth2.Config
+	provider oidc.Provider
+	client   *oidc.Client
+}
+
+// newOIDCClient builds the go-x client for the configured provider. It does no
+// network access: discovery happens on the first sign-in.
+//
+// The issuer is the operator's choice, so it may live on a private or loopback
+// address and name endpoints on another site (Google does). Link-local and
+// cloud metadata addresses stay blocked, redirects are not followed, no proxy
+// is used, and plain http is allowed only to the host of an http issuer.
+func (s *Service) newOIDCClient(o OIDCOptions) *oidcClient {
+	var policy netpolicy.Policy
+	if u, err := url.Parse(o.Issuer); err == nil && u.Scheme == "http" {
+		host := u.Hostname()
+		policy.AllowHTTP = func(h string) bool { return strings.EqualFold(h, host) }
+		s.log.Warn("auth.oidc.insecure_issuer", "host", host,
+			"hint", "the issuer uses plain http: codes, tokens and the client secret cross the network unencrypted")
+	}
+	return &oidcClient{
+		o: o,
+		// The issuer is passed on as configured: identities are stored and
+		// looked up under exactly that string.
+		provider: oidc.Provider{ID: "oidc", Issuer: o.Issuer, ClientID: o.ClientID, ClientSecret: o.ClientSecret,
+			Scopes: o.Scopes, AllowPrivateNetwork: true, AllowCrossSiteEndpoints: true},
+		client: oidc.NewClient(sqlstore.OIDCStates(s.db.SQLite()),
+			oidc.WithRedirectURI(o.RedirectURL), oidc.WithStateTTL(oidcStateTTL), oidc.WithNetPolicy(policy),
+			oidc.WithSealer(s.o.Box.FlowSealer()), oidc.WithClock(s.clock.Now), oidc.WithLogger(s.log)),
+	}
 }
 
 // OIDC errors safe to show.
 var (
-	ErrOIDCDisabled  = errors.New("single sign-on is not configured")
-	ErrOIDCState     = errors.New("the sign-in request expired or was already used; start again")
-	ErrOIDCUnlinked  = errors.New("this single sign-on identity is not linked to a Orbit user; sign in with a password and link it from your profile, or ask an administrator")
-	ErrOIDCLinkTaken = errors.New("this single sign-on identity is already linked to another user")
+	ErrOIDCDisabled    = errors.New("single sign-on is not configured")
+	ErrOIDCState       = errors.New("the sign-in request expired or was already used; start again")
+	ErrOIDCDenied      = errors.New("the identity provider did not authorise the sign-in")
+	ErrOIDCUnlinked    = errors.New("this single sign-on identity is not linked to a Orbit user; sign in with a password and link it from your profile, or ask an administrator")
+	ErrOIDCLinkTaken   = errors.New("this single sign-on identity is already linked to another user")
+	ErrOIDCLinkSession = errors.New("linking was started by another sign-in; start again")
 )
 
 // OIDCEnabled reports whether a provider is configured.
@@ -54,50 +85,36 @@ func (s *Service) OIDCDisplayName() string {
 	return s.oidc.o.DisplayName
 }
 
-func (c *oidcClient) init(ctx context.Context) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if c.provider != nil {
-		return nil
-	}
-	p, err := oidc.NewProvider(ctx, c.o.Issuer)
-	if err != nil {
-		return fmt.Errorf("oidc discovery: %w", err)
-	}
-	c.provider = p
-	c.verifier = p.Verifier(&oidc.Config{ClientID: c.o.ClientID})
-	c.conf = &oauth2.Config{ClientID: c.o.ClientID, ClientSecret: c.o.ClientSecret, Endpoint: p.Endpoint(), RedirectURL: c.o.RedirectURL, Scopes: c.o.Scopes}
-	return nil
-}
-
 // OIDCStart begins an authorisation-code flow with PKCE, state and nonce.
 // purpose is "login" or "link" (userID required for link). next is the path
 // a login returns to; it is kept only when SafeNext accepts it. It returns the
-// provider URL and the raw state, which the caller binds to a cookie.
-func (s *Service) OIDCStart(ctx context.Context, purpose, userID, next string) (redirect, state string, err error) {
+// provider URL and the browser binding, which the caller sets as a cookie.
+func (s *Service) OIDCStart(ctx context.Context, purpose, userID, next string) (redirect, binding string, err error) {
 	if s.oidc == nil {
 		return "", "", ErrOIDCDisabled
 	}
-	if err := s.oidc.init(ctx); err != nil {
-		return "", "", err
-	}
-	state = randomToken(24)
-	nonce := randomToken(24)
-	verifier := oauth2.GenerateVerifier()
-	var uid any
+	in := oidc.StartInput{Purpose: purpose}
 	if purpose == "link" {
-		uid = userID
+		in.UserID = userID
+	} else if safe, ok := SafeNext(next); ok {
+		in.ReturnTo = safe
 	}
-	var nx any
-	if safe, ok := SafeNext(next); ok && purpose == "login" {
-		nx = safe
-	}
-	if _, err := s.db.W.ExecContext(ctx, `INSERT INTO oidc_flows(state_hash, nonce, verifier, purpose, user_id, next, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		sha256Hex(state), nonce, verifier, purpose, uid, nx, ms(s.now().Add(10*time.Minute))); err != nil {
+	res, err := s.oidc.client.Start(ctx, s.oidc.provider, in)
+	if err != nil {
+		// go-x errors carry no tokens, codes or secrets.
+		s.log.WarnContext(ctx, "auth.oidc.start_failed", "err", err)
 		return "", "", err
 	}
-	u := s.oidc.conf.AuthCodeURL(state, oidc.Nonce(nonce), oauth2.S256ChallengeOption(verifier))
-	return u, state, nil
+	return res.RedirectURL, res.Binding, nil
+}
+
+// OIDCCallbackInput is what the browser brought back from the provider.
+type OIDCCallbackInput struct {
+	State, Code   string
+	Issuer, Error string // the "iss" and "error" parameters
+	Binding       string // the cookie set from OIDCStart
+	// SessionUserID is the fully signed-in user making the request, if any.
+	SessionUserID string
 }
 
 // OIDCResult is the outcome of a callback.
@@ -109,72 +126,53 @@ type OIDCResult struct {
 	Next    string // validated same-origin path to continue to after a login; empty means the default
 }
 
-// OIDCCallback completes the flow: it checks the state (and that it matches
-// the browser's state cookie), exchanges the code with the PKCE verifier and
-// verifies the ID token's signature, issuer, audience, expiry and nonce. A
+// OIDCCallback completes the flow: it uses up the state, checks the browser
+// binding, exchanges the code with the PKCE verifier and verifies the ID
+// token's signature, issuer, audience, expiry, nonce and access token hash. A
 // login succeeds only for an identity explicitly linked by subject, unless
-// provisioning is enabled.
-func (s *Service) OIDCCallback(ctx context.Context, state, cookieState, code string) (*OIDCResult, error) {
+// provisioning is enabled. A link succeeds only for the user who started it.
+func (s *Service) OIDCCallback(ctx context.Context, in OIDCCallbackInput) (*OIDCResult, error) {
 	if s.oidc == nil {
 		return nil, ErrOIDCDisabled
 	}
-	if err := s.oidc.init(ctx); err != nil {
-		return nil, err
-	}
-	if state == "" || state != cookieState {
-		return nil, ErrOIDCState
-	}
-	var nonce, verifier, purpose string
-	var userID, next sql.NullString
-	var exp int64
-	err := s.tx(ctx, func(tx *store.Tx) error {
-		if err := tx.QueryRowContext(ctx, `SELECT nonce, verifier, purpose, user_id, next, expires_at FROM oidc_flows WHERE state_hash = ?`, sha256Hex(state)).
-			Scan(&nonce, &verifier, &purpose, &userID, &next, &exp); err != nil {
-			return ErrOIDCState
+	res, err := s.oidc.client.Callback(ctx, s.oidc.provider, oidc.CallbackInput{
+		State: in.State, Code: in.Code, Binding: in.Binding, Issuer: in.Issuer, Error: in.Error})
+	if err != nil {
+		s.log.WarnContext(ctx, "auth.oidc.callback_failed", "err", err)
+		switch {
+		case errors.Is(err, oidc.ErrInvalidState):
+			return nil, ErrOIDCState
+		case errors.Is(err, oidc.ErrAuthorizationFailed):
+			return nil, ErrOIDCDenied
+		case errors.Is(err, oidc.ErrTokenValidation):
+			s.auditDirect(ctx, audit.Entry{Action: "auth.oidc", Outcome: audit.Failed, Details: map[string]any{"stage": "verify"}})
+			return nil, errors.New("the identity token could not be verified")
+		default:
+			s.auditDirect(ctx, audit.Entry{Action: "auth.oidc", Outcome: audit.Failed, Details: map[string]any{"stage": "exchange"}})
+			return nil, errors.New("the identity provider rejected the sign-in")
 		}
-		_, err := tx.ExecContext(ctx, `DELETE FROM oidc_flows WHERE state_hash = ?`, sha256Hex(state))
-		return err
-	})
+	}
+	c := res.Claims
+	if res.Purpose == "link" {
+		if res.UserID == "" || res.UserID != in.SessionUserID {
+			s.auditDirect(ctx, audit.Entry{Action: "auth.oidc.link", Outcome: audit.Denied, TargetKind: "user", TargetID: res.UserID,
+				Details: map[string]any{"reason": "session_mismatch"}})
+			return nil, ErrOIDCLinkSession
+		}
+		if err := s.linkIdentity(ctx, res.UserID, c.Issuer, c.Subject, c.Email); err != nil {
+			return nil, err
+		}
+		return &OIDCResult{Purpose: "link", UserID: res.UserID}, nil
+	}
+	out, err := s.oidcLogin(ctx, c.Issuer, c.Subject, c.Email, c.PreferredUsername, c.Name)
 	if err != nil {
 		return nil, err
 	}
-	if s.now().UnixMilli() > exp {
-		return nil, ErrOIDCState
+	// Checked again on the way out: the stored value is only trusted once SafeNext agrees.
+	if safe, ok := SafeNext(res.ReturnTo); ok {
+		out.Next = safe
 	}
-	tok, err := s.oidc.conf.Exchange(ctx, code, oauth2.VerifierOption(verifier))
-	if err != nil {
-		s.auditDirect(ctx, audit.Entry{Action: "auth.oidc", Outcome: audit.Failed, Details: map[string]any{"stage": "exchange"}})
-		return nil, errors.New("the identity provider rejected the sign-in")
-	}
-	rawID, _ := tok.Extra("id_token").(string)
-	idt, err := s.oidc.verifier.Verify(ctx, rawID)
-	if err != nil || idt.Nonce != nonce {
-		s.auditDirect(ctx, audit.Entry{Action: "auth.oidc", Outcome: audit.Failed, Details: map[string]any{"stage": "verify"}})
-		return nil, errors.New("the identity token could not be verified")
-	}
-	var claims struct {
-		Email             string `json:"email"`
-		PreferredUsername string `json:"preferred_username"`
-		Name              string `json:"name"`
-	}
-	_ = idt.Claims(&claims)
-	switch purpose {
-	case "link":
-		if err := s.linkIdentity(ctx, userID.String, idt.Issuer, idt.Subject, claims.Email); err != nil {
-			return nil, err
-		}
-		return &OIDCResult{Purpose: "link", UserID: userID.String}, nil
-	default:
-		res, err := s.oidcLogin(ctx, idt.Issuer, idt.Subject, claims.Email, claims.PreferredUsername, claims.Name)
-		if err != nil {
-			return nil, err
-		}
-		// Checked again on the way out: the stored value is only trusted once SafeNext agrees.
-		if safe, ok := SafeNext(next.String); ok {
-			res.Next = safe
-		}
-		return res, nil
-	}
+	return out, nil
 }
 
 func (s *Service) linkIdentity(ctx context.Context, userID, issuer, subject, email string) error {

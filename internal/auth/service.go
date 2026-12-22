@@ -118,7 +118,7 @@ func New(db *store.DB, clk clock.Clock, o Options, log *slog.Logger, m *obs.Metr
 		addr: ratelimit.NewEvery(window/time.Duration(limit*4), limit*4, clk.Now),
 	}
 	if o.OIDC != nil {
-		s.oidc = &oidcClient{o: *o.OIDC}
+		s.oidc = s.newOIDCClient(*o.OIDC)
 	}
 	return s
 }

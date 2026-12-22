@@ -329,6 +329,17 @@ sensitive actions.
 at once.
 **Rejected.** E-mail as the identifier, stateless JWT sessions, linking OIDC accounts by e-mail.
 
+### Single sign-on is go-x auth/oidc
+**Decision.** The flow, the token checks and the pending-sign-in table are go-x's `auth/oidc` and `auth/sqlstore`;
+linking, provisioning and sessions stay Orbit's. The configured issuer may be on a private or loopback address and may
+name endpoints on another site. Its requests use go-x's `netpolicy` directly: link-local and metadata addresses are
+refused, redirects and proxies are not used. Pending sign-ins are stored as digests, the PKCE verifier sealed. Their table is
+created by an Orbit migration that holds go-x's statements as `sqlstore.SchemaFor` returns them (drift-tested), and
+every start checks it with `sqlstore.Verify`.
+**Why.** The library bounds every request, checks `iss` and `at_hash`, and keeps nothing replayable in the database.
+The issuer is the operator's choice, unlike the addresses users type, and Google's endpoints are on another site.
+**Rejected.** go-x's public-addresses and same-site defaults, which break internal providers and Google.
+
 ### Rate limits count before they check
 **Decision.** A password or TOTP attempt consumes the budget before the secret is verified; a success gives it back.
 **Why.** Counting after the check let parallel requests exceed the limit.

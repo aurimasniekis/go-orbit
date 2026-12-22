@@ -137,6 +137,7 @@ type common struct {
 	listen    string
 	logLevel  string
 	logFormat string
+	serving   bool // see config.Options.Serving
 }
 
 func newCommon(name string, stderr io.Writer) *common {
@@ -186,7 +187,7 @@ func (c *common) load(stderr io.Writer) (*loaded, error) {
 			path, optional = "orbit.yaml", true
 		}
 	}
-	l, err := config.Load(config.Options{Path: path, PathOptional: optional, Overrides: overrides})
+	l, err := config.Load(config.Options{Path: path, PathOptional: optional, Overrides: overrides, Serving: c.serving})
 	if err != nil {
 		return nil, err
 	}
@@ -207,6 +208,7 @@ func cmdServe(args []string, stderr io.Writer) error {
 	if err := c.fs.Parse(args); err != nil {
 		return err
 	}
+	c.serving = breakGlassAdmin == ""
 	l, err := c.load(stderr)
 	if err != nil {
 		return err
@@ -240,6 +242,7 @@ func cmdConfig(args []string, stdout, stderr io.Writer) error {
 		if err := c.fs.Parse(args[1:]); err != nil {
 			return err
 		}
+		c.serving = true
 		l, err := c.load(io.Discard)
 		if err != nil {
 			return err

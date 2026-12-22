@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/aurimasniekis/go-x/auth/sqlstore"
 	"github.com/go-chi/chi/v5"
 
 	"github.com/aurimasniekis/go-orbit/internal/api"
@@ -125,6 +126,11 @@ func New(ctx context.Context, cfg config.Config, o Options) (*App, error) {
 		return nil, err
 	}
 	a := &App{Cfg: cfg, Log: o.Log, Metrics: obs.NewMetrics(o.Version), DB: db, Clock: o.Clock, Version: o.Version, outbound: newOutboundPolicies(o.FetchPolicy, &cfg), beforeVacuum: o.beforeVacuum}
+	// The migrations copy the go-x table of pending sign-ins; go-x checks it.
+	if err := sqlstore.Verify(ctx, db.SQLite(), sqlstore.WithStores(sqlstore.StoreOIDCStates)); err != nil {
+		db.Close()
+		return nil, err
+	}
 	a.health = health.New(health.WithTimeout(3*time.Second), health.WithLogger(o.Log))
 	a.AddReadiness(ReadinessCheck{Name: "database", Required: true, Check: db.Ping})
 	if a.box, err = a.openSecrets(ctx, o.NoUpgrade); err != nil {
