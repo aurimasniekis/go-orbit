@@ -240,6 +240,8 @@ func FromError(err error) *Error {
 		return NotFound("object")
 	case errors.Is(err, auth.ErrRevisionMismatch):
 		return Errorf(http.StatusPreconditionFailed, "revision_mismatch", "the object was modified since it was read; reload it and try again")
+	case errors.Is(err, auth.ErrSessionInvalid):
+		return Unauthorized()
 	case errors.Is(err, auth.ErrInvalidCredentials):
 		return Errorf(http.StatusUnauthorized, "invalid_credentials", err.Error())
 	case errors.Is(err, auth.ErrInvalidCode):

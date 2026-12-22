@@ -75,9 +75,16 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 			return
 		}
 		p, info, err := s.ValidateSession(ctx, c.Value, true)
-		if err != nil {
-			http.SetCookie(w, s.ClearSessionCookie())
+		if errors.Is(err, ErrSessionInvalid) {
+			// The cookie stays. This request may have been sent just before
+			// the session was replaced (second factor) or a new one started;
+			// clearing it in a late answer would delete the new cookie and
+			// sign the user out. Only signing out clears it.
 			next.ServeHTTP(w, r.WithContext(WithPrincipal(ctx, Anonymous)))
+			return
+		}
+		if err != nil {
+			s.unavailable(w, r, err)
 			return
 		}
 		if isUnsafe(r.Method) {
@@ -94,7 +101,9 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 
 // unavailable answers a request whose credential could not be checked.
 func (s *Service) unavailable(w http.ResponseWriter, r *http.Request, err error) {
-	s.log.ErrorContext(r.Context(), "the API token could not be checked", "error", err)
+	if !errors.Is(r.Context().Err(), context.Canceled) { // else the client is gone
+		s.log.ErrorContext(r.Context(), "the session or API token could not be checked", "error", err)
+	}
 	if s.o.Unavailable != nil {
 		s.o.Unavailable(w, r, err)
 		return

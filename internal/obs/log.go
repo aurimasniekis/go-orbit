@@ -35,9 +35,9 @@ var redactor = redact.New(
 		"cookie", "credential", "private_key", "access_key", "refresh"),
 	// OAuth authorization codes: whole key names only, so status_code stays.
 	redact.WithExactKeys("code", "authorization_code"),
-	// The public session record id (ses_…), not the cookie: audit readers
-	// match a sign-in to its session by it.
-	redact.WithAllowedKeys("session_id"),
+	// The public session record ids (ses_…), not the cookie: audit readers
+	// match a sign-in to its session by them.
+	redact.WithAllowedKeys("session_id", "previous_session_id"),
 	// Private keys first, whole, before any rule can cut one up.
 	redact.WithPatterns(privateKeyPatterns()...),
 	redact.WithPatterns(

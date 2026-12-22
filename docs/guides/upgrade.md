@@ -120,6 +120,17 @@ API tokens move to the table of go-x `auth/token`. Every token keeps its value, 
 nothing has to be issued again, and revoked tokens stay revoked. If you go back to a backup made before the upgrade,
 tokens revoked since then work again: **revoke them again** after the restore. Tokens created since then are lost.
 
+### From 0.4 and older: signed-in browsers
+
+Sessions move to the table of go-x `auth/session`. Browsers stay signed in, with the same session and the same time left; a
+sign-in that waits for its code can be finished; ended sessions stay ended. **The CSRF token of every session changes
+once.** A tab that is open during the upgrade can have a change refused ("your session changed since this page loaded")
+until it has fetched the new token, within a minute while it is visible: try again, or reload the page. Changes queued
+offline are retried on their own.
+
+If you go back to a backup made before the upgrade, sessions ended since then work again until they expire: **end them
+again** under Settings → Security.
+
 ### From 0.4 and older: single sign-on
 
 Versions after 0.4 sign in through go-x `auth/oidc`. Linked identities keep working: they are still looked up by the
@@ -173,7 +184,8 @@ with a migration it does not know. Version 0.4 and older cannot use a database w
 4. Start the server.
 
 Changes made after that backup are lost, so take it immediately before the upgrade. That includes revocations: an API
-token revoked after the backup works again, so revoke it again.
+token revoked after the backup works again, so revoke it again, and so does a session that was signed out or ended and has
+not expired.
 
 ## After the upgrade
 

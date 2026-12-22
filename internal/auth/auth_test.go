@@ -107,7 +107,7 @@ func enableTOTP(t *testing.T, s *Service, clk *clock.Fake, ctx context.Context, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ConfirmTOTPEnrollment(ctx, u.ID, "", code(t, en.Secret, clk.Now())); err != nil {
+	if _, err := s.ConfirmTOTPEnrollment(ctx, u.ID, nil, code(t, en.Secret, clk.Now())); err != nil {
 		t.Fatal(err)
 	}
 	clk.Advance(30 * time.Second) // the confirming code is used
@@ -130,7 +130,7 @@ func TestSecondFactorBurstStaysWithinLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	invalid, limited, other := parallel(40, func() error { return s.VerifySecondFactor(ctx, info.ID, u.ID, "000000") })
+	invalid, limited, other := parallel(40, func() error { _, err := s.VerifySecondFactor(ctx, info, "000000"); return err })
 	if invalid != 5 || limited != 35 || other != 0 {
 		t.Fatalf("invalid %d, limited %d, other %d; want 5 guesses", invalid, limited, other)
 	}
@@ -150,28 +150,30 @@ func TestTOTPCodeReplayRefused(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := code(t, secret, clk.Now())
-	if err := s.VerifySecondFactor(ctx, a.ID, u.ID, c); err != nil {
+	res, err := s.VerifySecondFactor(ctx, a, c)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.VerifySecondFactor(ctx, b.ID, u.ID, c); !errors.Is(err, ErrInvalidCode) {
+	a = res.Session
+	if _, err := s.VerifySecondFactor(ctx, b, c); !errors.Is(err, ErrInvalidCode) {
 		t.Fatalf("replayed code on another session: %v", err)
 	}
-	if err := s.Reauthenticate(ctx, a.ID, u.ID, "", c); !errors.Is(err, ErrInvalidCredentials) {
+	if err := s.Reauthenticate(ctx, a, "", c); !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("replayed code for re-auth: %v", err)
 	}
 	// The previous step's code (inside the skew) is refused too, the next one works.
-	if err := s.VerifySecondFactor(ctx, b.ID, u.ID, code(t, secret, clk.Now().Add(-30*time.Second))); !errors.Is(err, ErrInvalidCode) {
+	if _, err := s.VerifySecondFactor(ctx, b, code(t, secret, clk.Now().Add(-30*time.Second))); !errors.Is(err, ErrInvalidCode) {
 		t.Fatalf("older code: %v", err)
 	}
 	clk.Advance(30 * time.Second)
-	if err := s.VerifySecondFactor(ctx, b.ID, u.ID, code(t, secret, clk.Now())); err != nil {
+	if _, err := s.VerifySecondFactor(ctx, b, code(t, secret, clk.Now())); err != nil {
 		t.Fatalf("next code: %v", err)
 	}
 	// Concurrent uses of one fresh code: exactly one wins (after the
 	// failures above have refilled).
 	clk.Advance(15 * time.Minute)
 	fresh := code(t, secret, clk.Now())
-	invalid, limited, other := parallel(4, func() error { return s.Reauthenticate(ctx, a.ID, u.ID, "", fresh) })
+	invalid, limited, other := parallel(4, func() error { return s.Reauthenticate(ctx, a, "", fresh) })
 	if other != 1 || invalid != 3 || limited != 0 {
 		t.Fatalf("concurrent reuse: %d ok, %d invalid, %d limited", other, invalid, limited)
 	}
@@ -183,11 +185,11 @@ func TestChangePasswordIsRateLimited(t *testing.T) {
 	s, _, ctx, u := newTestService(t)
 	for i := range 5 {
 		var ve ValidationError
-		if err := s.ChangePassword(ctx, u.ID, "", "guess", "new password 123"); !errors.As(err, &ve) {
+		if err := s.ChangePassword(ctx, u.ID, nil, "guess", "new password 123"); !errors.As(err, &ve) {
 			t.Fatalf("attempt %d: %v", i, err)
 		}
 	}
-	if err := s.ChangePassword(ctx, u.ID, "", testPassword, "new password 123"); !errors.As(err, new(RateLimitedError)) {
+	if err := s.ChangePassword(ctx, u.ID, nil, testPassword, "new password 123"); !errors.As(err, new(RateLimitedError)) {
 		t.Fatalf("over the limit: %v", err)
 	}
 }

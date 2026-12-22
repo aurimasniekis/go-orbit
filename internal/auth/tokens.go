@@ -25,9 +25,9 @@ const TokenPrefix = "orb_"
 // API token Orbit has issued. The 8 characters are the public identifier.
 var tokenFormat = token.MustPublicIDFormat("orb", "")
 
-// plainSHA256 digests a token as Orbit always has: SHA-256 of the raw value,
-// without go-x's domain separation, so that stored digests of existing tokens
-// keep matching. The tokens hold 256 random bits.
+// plainSHA256 digests an API token or a session cookie as Orbit always has:
+// SHA-256 of the raw value, without go-x's domain separation, so that stored
+// digests of existing ones keep matching. Both hold 256 random bits.
 type plainSHA256 struct{}
 
 func (plainSHA256) Digest(raw string) ([]byte, error) {

@@ -41,11 +41,12 @@ func TestCredentialsFrom040StillWork(t *testing.T) {
 	if err != nil {
 		t.Fatalf("password: %v", err)
 	}
-	if err := s.VerifySecondFactor(ctx, info.ID, u.ID, code(t, secret040, clk.Now())); err != nil {
+	res, err := s.VerifySecondFactor(ctx, info, code(t, secret040, clk.Now()))
+	if err != nil {
 		t.Fatalf("authenticator code: %v", err)
 	}
 	clk.Advance(time.Minute)
-	if err := s.VerifySecondFactor(ctx, info.ID, u.ID, recovery040); err != nil {
+	if _, err := s.VerifySecondFactor(ctx, res.Session, recovery040); err != nil {
 		t.Fatalf("recovery code: %v", err)
 	}
 }
@@ -125,7 +126,7 @@ func TestTOTPSecretIsSealed(t *testing.T) {
 	if v := stored(`SELECT secret FROM totp_enrollments WHERE user_id = ?`); !strings.HasPrefix(v, secretbox.Prefix) {
 		t.Fatal("the pending secret is not sealed")
 	}
-	if _, err := s.ConfirmTOTPEnrollment(ctx, u.ID, "", code(t, en.Secret, clk.Now())); err != nil {
+	if _, err := s.ConfirmTOTPEnrollment(ctx, u.ID, nil, code(t, en.Secret, clk.Now())); err != nil {
 		t.Fatal(err)
 	}
 	v := stored(`SELECT totp_secret FROM users WHERE id = ?`)

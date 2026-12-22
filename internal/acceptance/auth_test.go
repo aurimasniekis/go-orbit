@@ -43,7 +43,7 @@ func TestSignInAuditKeepsSessionID(t *testing.T) {
 	e := apptest.Start(t)
 	var n int
 	if err := e.App.DB.R.QueryRow(`SELECT count(*) FROM audit_events WHERE action = 'auth.sign_in'
-		AND json_extract(details, '$.session_id') IN (SELECT id FROM sessions)`).Scan(&n); err != nil {
+		AND json_extract(details, '$.session_id') IN (SELECT id FROM auth_sessions)`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	if n == 0 {
