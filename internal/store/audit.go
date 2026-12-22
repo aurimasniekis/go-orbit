@@ -25,7 +25,8 @@ func (db *DB) openAuditChain(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if db.audit, err = auditchain.New(ctx, db.db); err != nil {
+	// WithUseNumber keeps whole numbers in the details of the listing exact above 2^53.
+	if db.audit, err = auditchain.New(ctx, db.db, auditchain.WithUseNumber()); err != nil {
 		return err
 	}
 	appender.CompareAndSwap(nil, db.audit)

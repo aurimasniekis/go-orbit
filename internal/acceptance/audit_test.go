@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 
@@ -233,5 +234,27 @@ func TestListAudit(t *testing.T) {
 	// A cursor from before the chain was an entry ID.
 	for _, cursor := range []string{"YzF8YXVkXzAxSkFCQ0RFRkdISktNTlBRUlNUVldYWVo", "nonsense"} {
 		e.Admin.MustDo(http.MethodGet, "/audit?cursor="+cursor, nil, 422, nil)
+	}
+}
+
+// TestAuditListKeepsLargeNumbers: a whole number above 2^53 in an entry's
+// details reads back from the listing with the same digits, not rounded.
+func TestAuditListKeepsLargeNumbers(t *testing.T) {
+	e := start(t)
+	const big = int64(1)<<53 + 1
+	ctx := context.Background()
+	if err := e.App.DB.Tx(ctx, func(tx *store.Tx) error {
+		return audit.Record(ctx, tx, e.Clock.Now(), audit.Entry{Action: "test.number", TargetKind: "test", TargetID: "n1",
+			Details: map[string]any{"big": big}})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	auditChainLength(t, e)
+	r := e.Admin.Do(http.MethodGet, "/audit?action=test.number", nil)
+	if r.Status != http.StatusOK {
+		t.Fatalf("list: %d %s", r.Status, r.Body)
+	}
+	if !strings.Contains(string(r.Body), `"big":9007199254740993`) {
+		t.Fatalf("details lost digits: %s", r.Body)
 	}
 }
