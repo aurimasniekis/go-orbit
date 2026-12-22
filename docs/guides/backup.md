@@ -64,7 +64,8 @@ The user in the image is 65532, so the mounted directory must be writable by it.
 The restore refuses while a server is running. `orbit serve` (and `orbit demo`) holds an exclusive lock on
 `<database.path>.lock` for as long as it runs; `restore` and `migrate` take the same lock and fail when it is held.
 The lock goes away with the process, so a crash leaves nothing to clean up. Do not delete the file while Orbit
-runs. A server of an older release takes no such lock, so on Linux and macOS `restore` also asks the operating
+runs. A server of an older release takes no such lock (before an upgrade, `serve` and `migrate` look for one; see
+[upgrade.md](upgrade.md#upgrade)), so on Linux and macOS `restore` also asks the operating
 system whether another process holds SQLite's lock on the database file, without opening the database. Neither check
 reaches across machines, so stop a server on another host yourself when the database is on a network file system.
 

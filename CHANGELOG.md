@@ -90,6 +90,11 @@ the new version works.
 
 ### Fixes
 
+- Before an upgrade, `serve` and `migrate` now check on Linux and macOS whether another process has the database open,
+  such as a running server of 0.4.1 or older, which takes no lock. `serve` waits up to 30 seconds and then refuses;
+  `migrate` refuses at once. Windows has no such check: stop the old server yourself.
+- `orbit admin` says that a file which is not an Orbit database is not one, instead of that it needs an upgrade, and
+  names `orbit migrate` when it cannot read a database.
 - `orbit admin` no longer upgrades an existing database: with migrations pending, or secrets of 0.4 and older not yet
   sealed, it refuses and changes nothing, so a command from a newer version cannot break a server that still runs. It
   leaves re-sealing and the `VACUUM` to `serve` and `migrate`. Orbit 0.4.1 and older hold no database lock: stop them

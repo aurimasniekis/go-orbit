@@ -53,32 +53,42 @@ func setAside(_ context.Context, path, old string) (string, error) {
 	return old, nil
 }
 
-// assertUnlocked asks the operating system whether another process holds one of
-// SQLite's locks on the file. The query takes no lock and writes nothing. It
-// does not see locks of this process, and closing the file drops them, so the
-// caller must not have the database open.
+// assertUnlocked refuses a database that another process has open; see InUse.
 func assertUnlocked(path string) error {
+	held, err := InUse(path)
+	if err != nil {
+		return err
+	}
+	if held {
+		return fmt.Errorf("database %s is in use; stop the server before restoring", path)
+	}
+	return nil
+}
+
+// InUse asks the operating system whether another process holds one of SQLite's
+// locks on the database at path: it has it open. A missing database is not in
+// use. The query takes no lock and writes nothing. It does not see locks of
+// this process, and closing the file drops them, so the caller must not have
+// the database open. On Windows it cannot be asked and InUse reports false.
+func InUse(path string) (bool, error) {
 	fi, err := os.Stat(path)
 	if errors.Is(err, os.ErrNotExist) {
-		return nil
+		return false, nil
 	}
 	if err == nil && !fi.Mode().IsRegular() {
 		err = errors.New("not a regular file")
 	}
 	if err != nil {
-		return fmt.Errorf("check that database %s is not in use: %w", path, err)
+		return false, fmt.Errorf("check that database %s is not in use: %w", path, err)
 	}
 	f, err := os.Open(path) //nolint:gosec // data path
 	if err != nil {
-		return fmt.Errorf("check that database %s is not in use: %w", path, err)
+		return false, fmt.Errorf("check that database %s is not in use: %w", path, err)
 	}
 	defer f.Close()
 	lock := syscall.Flock_t{Type: syscall.F_WRLCK, Whence: io.SeekStart, Start: sqliteLockStart, Len: sqliteLockLen}
 	if err := syscall.FcntlFlock(f.Fd(), syscall.F_GETLK, &lock); err != nil {
-		return fmt.Errorf("check that database %s is not in use: %w", path, err)
+		return false, fmt.Errorf("check that database %s is not in use: %w", path, err)
 	}
-	if lock.Type != syscall.F_UNLCK {
-		return fmt.Errorf("database %s is in use; stop the server before restoring", path)
-	}
-	return nil
+	return lock.Type != syscall.F_UNLCK, nil
 }
