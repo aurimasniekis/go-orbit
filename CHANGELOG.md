@@ -23,6 +23,10 @@ generated from Conventional Commits by the release workflow.
   server still has open is not detected.
 - `orbit restore` keeps a `-wal` or `-shm` file left without its database, instead of applying the old `-wal` to
   the restored one, and checking whether the database is in use no longer deletes a `-wal`.
+- On Linux and macOS, `orbit restore` also refuses when an older server is running whose database file was moved or
+  deleted by hand.
+- A second `orbit restore` in the same second no longer overwrites the secret key the first one kept.
+- `orbit restore` refuses before anything is moved when the attachment folder's `.replaced-*` name is already taken, instead of failing after the database was replaced.
 - `orbit restore` no longer reports attachment files or a secret key as moved when the rename failed.
 - Offline cache: a quick reload after a change no longer keeps showing the old list (for example, an item restored
   from the Trash missing from Anytime). Restored lists show at once and are fetched again.
