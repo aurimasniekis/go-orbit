@@ -11,9 +11,11 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/aurimasniekis/go-x/auditchain"
 	"github.com/aurimasniekis/go-x/sqlitedb"
 
 	_ "modernc.org/sqlite" // pure-Go SQLite driver
@@ -41,6 +43,7 @@ type DB struct {
 	db *sqlitedb.DB
 	// backedUp is set once this Open has written a copy of the database.
 	backedUp bool
+	audit    *auditchain.Store
 }
 
 // Options configures Open.
@@ -86,6 +89,10 @@ func Open(ctx context.Context, o Options) (*DB, error) {
 		if err := db.migrate(ctx, o.Migrations, o.BackupBeforeMigrate, o.Log); err != nil {
 			db.Close()
 			return nil, err
+		}
+		if err := db.openAuditChain(ctx); err != nil {
+			db.Close()
+			return nil, fmt.Errorf("database %s: %w", filepath.Base(db.Path()), err)
 		}
 	}
 	return db, nil

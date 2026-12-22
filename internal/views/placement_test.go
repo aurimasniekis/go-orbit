@@ -74,7 +74,7 @@ func TestViewPlacementOwner(t *testing.T) {
 	if moved, err = e.svc.Update(e.ann, flights.ID, moved.Revision, up); err != nil || moved.FolderID != nil {
 		t.Fatalf("move to top: %+v %v", moved, err)
 	}
-	if n := e.scalar(t, `SELECT count(*) FROM audit_log WHERE action = 'view.update' AND target_id = ? AND details LIKE '%folder_id%'`, flights.ID); n != "3" {
+	if n := e.scalar(t, `SELECT count(*) FROM audit_events WHERE action = 'view.update' AND target_id = ? AND details LIKE '%folder_id%'`, flights.ID); n != "3" {
 		t.Fatalf("move audit rows: %s", n)
 	}
 }

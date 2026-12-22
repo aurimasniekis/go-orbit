@@ -47,13 +47,15 @@ the visual system in `docs/design/DESIGN.md`.
 - Shared building blocks come from `github.com/aurimasniekis/go-x` modules, tagged versions only (no `replace`, no
   pseudo-versions): clock, ulid, backoff, ratelimit, spa, cli, auth/password, auth/otp, logger, netpolicy, redact,
   sqlitedb, sqlmigrate, jobs, httpmw, httpserver, health, metrics, keyring, sqlkeystore, apperr, humakit, mcpserver,
-  outbox, changefeed (with pubsub and sse).
+  outbox, changefeed (with pubsub and sse), audit, auditchain.
 - A new column for a secret that must be read back needs a `Field` in `internal/platform/secretbox/fields.go`; seal and
   open it with `secretbox.Box`, never store it in the clear.
 - Go 1.27, stdlib first; tests with stdlib `testing`, table-driven `t.Run`, `httptest`, fake clock,
   `apptest.Start`. No testify, cobra, ORM or sqlc.
 - Migrations: append-only `migrations/main/<17-digit timestamp>_<snake>_up.sql`; never edit a shipped one.
   Tables are `STRICT`; timestamps are INTEGER unix milliseconds UTC; mutable rows carry `revision`.
+- The audit log is a go-x auditchain hash chain. `audit.Record` takes the change's `*store.Tx`; an entry that belongs
+  to no change gets a transaction of its own, never one nested in another (it would wait for the held writer).
 - Write transactions run through `store.DB.Tx` and take `*store.Tx` (or `store.Execer`); never `BeginTx` on the writer.
   The exception is go-x sqlmigrate (`Up`, `ImportLegacy`), which begins a plain transaction; that is harmless because
   its first statement writes, so it waits for the lock.

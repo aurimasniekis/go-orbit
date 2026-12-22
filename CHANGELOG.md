@@ -13,7 +13,16 @@ go-x jobs, and upgrades the SQLite driver to modernc.org/sqlite 1.64. Stage C mo
 listeners, the health endpoints and the metrics onto go-x httpmw, httpserver, health and metrics. Stage E seals stored
 secrets with go-x keyring. Stage D moves the API errors onto go-x apperr and humakit, and the MCP server onto go-x
 mcpserver: **the format of API errors changes** (below). Stage F moves the event outbox and the change feed behind live
-updates onto go-x outbox and changefeed. Stored passwords, authenticator secrets and recovery codes keep working.
+updates onto go-x outbox and changefeed. Stage G1 makes the audit log a hash chain on go-x auditchain: **the audit
+history starts anew** (below). Stored passwords, authenticator secrets and recovery codes keep working.
+
+**The audit history starts anew.** The upgrade creates an empty hash chain and drops the old audit log: entries written
+by the old version are not imported and are no longer listed by `GET /api/v1/audit`, the `list_audit` tool or the web
+UI. The `.pre-<version>.bak` copy written before the upgrade keeps them; with
+`database.backup_before_migrate: false` only a backup of your own does (see the upgrade guide). The new command
+`orbit admin audit verify` checks that no stored entry was edited, deleted or reordered, and prints the head of the
+chain; keep that head elsewhere and pass it as `--head` to notice removed or rewritten entries. The listing keeps its
+fields and filters; a page cursor from before the upgrade is refused.
 
 **The first start converts the migrations table** and, by default, writes a `.pre-<version>.bak` copy first. Going back
 to 0.4 or older after that is not supported: restore a backup made before the upgrade

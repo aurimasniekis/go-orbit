@@ -145,7 +145,7 @@ func (e *oauthEnv) grantExists(id string) bool {
 func (e *oauthEnv) auditCount(action string) int {
 	e.t.Helper()
 	var n int
-	if err := e.s.db.R.QueryRow(`SELECT count(*) FROM audit_log WHERE action = ?`, action).Scan(&n); err != nil {
+	if err := e.s.db.R.QueryRow(`SELECT count(*) FROM audit_events WHERE action = ?`, action).Scan(&n); err != nil {
 		e.t.Fatal(err)
 	}
 	return n
@@ -182,7 +182,7 @@ func TestOAuthFlow(t *testing.T) {
 	}
 	// Audit: the approval, and the token issue acting as the grant.
 	var kind, tokenID string
-	if err := e.s.db.R.QueryRow("SELECT actor_kind, token_id FROM audit_log WHERE action = 'oauth.token.issue'").Scan(&kind, &tokenID); err != nil {
+	if err := e.s.db.R.QueryRow("SELECT actor_kind, actor_run FROM audit_events WHERE action = 'oauth.token.issue'").Scan(&kind, &tokenID); err != nil {
 		t.Fatal(err)
 	}
 	if kind != "token" || tokenID != d.GrantID || e.auditCount("oauth.grant.approve") != 1 || e.auditCount("oauth.client.register") != 1 {
@@ -555,7 +555,7 @@ func TestOAuthStoresOnlyHashes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, table := range []string{"oauth_clients", "oauth_requests", "oauth_codes", "oauth_tokens", "oauth_grants", "oauth_consents", "audit_log"} {
+	for _, table := range []string{"oauth_clients", "oauth_requests", "oauth_codes", "oauth_tokens", "oauth_grants", "oauth_consents", "audit_events"} {
 		scan(table)
 	}
 	var hash string

@@ -25,7 +25,7 @@ func TestStdioMCPRecordsTheChannel(t *testing.T) {
 	itemVia := func(id string) string {
 		t.Helper()
 		var via string
-		if err := e.App.DB.R.QueryRow(`SELECT via FROM audit_log WHERE action = 'item.create' AND target_id = ?`, id).Scan(&via); err != nil {
+		if err := e.App.DB.R.QueryRow(`SELECT via FROM audit_events WHERE action = 'item.create' AND target_id = ?`, id).Scan(&via); err != nil {
 			t.Fatal(err)
 		}
 		return via

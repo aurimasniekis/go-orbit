@@ -55,7 +55,8 @@ func list(t *testing.T, db *sql.DB, q string, args ...any) []string {
 
 // dump returns every row of every table that Orbit 0.4.0 had, by table, but
 // for the two that have new columns since (internal/events and
-// migrations/changes_test.go check those).
+// migrations/changes_test.go check those) and the audit log, which the upgrade
+// drops.
 func dump(t *testing.T, db *sql.DB, cols map[string]string) map[string]string {
 	t.Helper()
 	out := map[string]string{}
@@ -70,7 +71,7 @@ func tableColumns(t *testing.T, db *sql.DB) map[string]string {
 	cols := map[string]string{}
 	for _, table := range list(t, db, `SELECT name FROM sqlite_master WHERE type = 'table' AND sql NOT LIKE 'CREATE VIRTUAL%'
 		AND name NOT LIKE 'items_fts%' AND name NOT LIKE 'sqlite_%'
-		AND name NOT IN ('schema_migrations', 'event_outbox', 'changes')`) {
+		AND name NOT IN ('schema_migrations', 'event_outbox', 'changes', 'audit_log')`) {
 		var c []string
 		for _, n := range list(t, db, `SELECT name FROM pragma_table_info(?)`, table) {
 			c = append(c, fmt.Sprintf(`CASE typeof(%[1]q) WHEN 'blob' THEN hex(%[1]q) ELSE %[1]q END`, n))
@@ -128,7 +129,7 @@ func TestUpgradeV040(t *testing.T) {
 			before, found := dump(t, raw, cols), search(t, raw, "tokyo")
 			history := list(t, raw, `SELECT version || ' ' || name || ' ' || applied_at FROM schema_migrations ORDER BY version`)
 			raw.Close()
-			if len(cols) < 40 || strings.Count(before["items"], "\n") != 66 || len(found) < 3 || len(history) != 29 {
+			if len(cols) < 39 || strings.Count(before["items"], "\n") != 66 || len(found) < 3 || len(history) != 29 {
 				t.Fatalf("fixture: %d tables, %d search results, %d migrations", len(cols), len(found), len(history))
 			}
 			rawExec(t, path, prepare...)
@@ -143,6 +144,12 @@ func TestUpgradeV040(t *testing.T) {
 						t.Errorf("table %s changed", table)
 					}
 				}
+			}
+			if n := list(t, db.R, `SELECT count(*) FROM sqlite_master WHERE name LIKE 'audit_log%'`)[0]; n != "0" {
+				t.Fatalf("the old audit log is still there (%s)", n)
+			}
+			if res, err := db.AuditChain().Verify(ctx); err != nil || !res.OK || res.Events != 0 {
+				t.Fatalf("new chain: %+v %v", res, err)
 			}
 			if got := search(t, db.R, "tokyo"); strings.Join(got, "|") != strings.Join(found, "|") {
 				t.Fatalf("search: %v, was %v", got, found)

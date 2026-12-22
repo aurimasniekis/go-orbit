@@ -236,7 +236,8 @@ func (a *App) auditTokenWrite(ctx context.Context, op api.Op, err error) {
 			}
 		}
 	}
-	if aerr := audit.Record(ctx, a.DB.W, a.Clock.Now(), e); aerr != nil {
+	aerr := a.DB.Tx(ctx, func(tx *store.Tx) error { return audit.Record(ctx, tx, a.Clock.Now(), e) })
+	if aerr != nil {
 		a.Log.WarnContext(ctx, "audit.write_failed", "err", aerr)
 	}
 }

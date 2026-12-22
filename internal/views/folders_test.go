@@ -346,7 +346,7 @@ func TestUpdateFolder(t *testing.T) {
 	if n := e.scalar(t, `SELECT count(*) FROM event_outbox WHERE type = 'orbit.view_folder.updated.v1'`); n != "4" {
 		t.Fatalf("%s updated events", n)
 	}
-	if n := e.scalar(t, `SELECT count(*) FROM audit_log WHERE action = 'view_folder.update'`); n != "4" {
+	if n := e.scalar(t, `SELECT count(*) FROM audit_events WHERE action = 'view_folder.update'`); n != "4" {
 		t.Fatalf("%s audit rows", n)
 	}
 	if p := e.scalar(t, `SELECT payload FROM event_outbox WHERE type = 'orbit.view_folder.created.v1' LIMIT 1`); strings.Contains(p, "name") {
@@ -410,7 +410,7 @@ func TestDeleteFolderMovesContentUp(t *testing.T) {
 			t.Errorf("%s [%s]: got %s, want %s", tc.q, tc.id, got, tc.want)
 		}
 	}
-	if got := e.scalar(t, `SELECT details FROM audit_log WHERE action = 'view_folder.delete'`); got != `{"deleted_folders":1,"deleted_views":0,"mode":"move","moved_folders":2,"moved_views":3}` {
+	if got := e.scalar(t, `SELECT details FROM audit_events WHERE action = 'view_folder.delete'`); got != `{"deleted_folders":1,"deleted_views":0,"mode":"move","moved_folders":2,"moved_views":3}` {
 		t.Errorf("audit %s", got)
 	}
 	for typ, want := range map[string]string{"orbit.view_folder.deleted.v1": "1", "orbit.view.updated.v1": "2"} {

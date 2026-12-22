@@ -109,7 +109,7 @@ func TestMCPCaptureFindAttachComplete(t *testing.T) {
 	// Every write is audited as an MCP call with the token as actor.
 	for _, op := range []string{"capture-item", "upload-attachment", "complete-item"} {
 		var via, token string
-		if err := e.App.DB.R.QueryRow(`SELECT via, coalesce(token_id, '') FROM audit_log WHERE action = 'api.write' AND target_id = ?`, op).Scan(&via, &token); err != nil {
+		if err := e.App.DB.R.QueryRow(`SELECT via, actor_run FROM audit_events WHERE action = 'api.write' AND target_id = ?`, op).Scan(&via, &token); err != nil {
 			t.Fatalf("%s: %v", op, err)
 		}
 		if via != "mcp" || !strings.HasPrefix(token, "tok_") {
@@ -117,7 +117,7 @@ func TestMCPCaptureFindAttachComplete(t *testing.T) {
 		}
 	}
 	var via, actor string
-	if err := e.App.DB.R.QueryRow(`SELECT via, actor_kind FROM audit_log WHERE action = 'item.create' AND target_id = ?`, it.ID).Scan(&via, &actor); err != nil {
+	if err := e.App.DB.R.QueryRow(`SELECT via, actor_kind FROM audit_events WHERE action = 'item.create' AND target_id = ?`, it.ID).Scan(&via, &actor); err != nil {
 		t.Fatal(err)
 	}
 	if via != "mcp" || actor != "token" {

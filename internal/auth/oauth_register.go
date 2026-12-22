@@ -136,10 +136,11 @@ const OAuthUnusedEvictAfter = 15 * time.Minute
 // no grant) fits under limit, counting only clients whose client_id matches
 // one of idLikes when given (LIKE patterns, escape \). At the limit the
 // oldest unused client older than OAuthUnusedEvictAfter, with no live
-// authorization request, makes room: with evict it is deleted (audited), and
+// authorization request, makes room: with evict, the caller's transaction, it
+// is deleted (audited), and
 // without it only its existence is checked. The count and the delete run in
 // the caller's transaction, so concurrent registrations cannot overshoot.
-func (s *Service) unusedClientRoom(ctx context.Context, q store.Execer, evict bool, kind string, idLikes []string, limit int, now time.Time) (bool, error) {
+func (s *Service) unusedClientRoom(ctx context.Context, q store.Execer, evict *store.Tx, kind string, idLikes []string, limit int, now time.Time) (bool, error) {
 	scope := `c.kind = ? AND NOT EXISTS (SELECT 1 FROM oauth_grants g WHERE g.client_ref = c.id)`
 	args := []any{kind}
 	if len(idLikes) > 0 {
@@ -165,13 +166,13 @@ func (s *Service) unusedClientRoom(ctx context.Context, q store.Execer, evict bo
 		if err != nil {
 			return false, err
 		}
-		if !evict {
+		if evict == nil {
 			return true, nil
 		}
-		if _, err := q.ExecContext(ctx, `DELETE FROM oauth_clients WHERE id = ?`, id); err != nil {
+		if _, err := evict.ExecContext(ctx, `DELETE FROM oauth_clients WHERE id = ?`, id); err != nil {
 			return false, err
 		}
-		if err := audit.Record(ctx, q, now, audit.Entry{Action: "oauth.client.evict", TargetKind: "oauth_client", TargetID: id,
+		if err := audit.Record(ctx, evict, now, audit.Entry{Action: "oauth.client.evict", TargetKind: "oauth_client", TargetID: id,
 			Details: map[string]any{"kind": kind, "client_id": truncate(clientID, 200), "reason": "unused client cap"}}); err != nil {
 			return false, err
 		}

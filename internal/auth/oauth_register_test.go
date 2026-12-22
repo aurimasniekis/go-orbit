@@ -187,7 +187,7 @@ func TestRegisterAuditCapsRedirectURIs(t *testing.T) {
 		t.Fatal(err)
 	}
 	var details string
-	if err := e.s.db.R.QueryRow(`SELECT details FROM audit_log WHERE action = 'oauth.client.register'`).Scan(&details); err != nil {
+	if err := e.s.db.R.QueryRow(`SELECT details FROM audit_events WHERE action = 'oauth.client.register'`).Scan(&details); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(details, strings.Repeat("a", 300)) || !strings.Contains(details, "https://app.example.com/cb?") {

@@ -439,7 +439,7 @@ func (s *Service) refreshMetadataClient(ctx context.Context, clientID string, fo
 	full := &ClientMetadataError{Reason: "too many apps are waiting for approval; try again later", Transient: true}
 	if !found {
 		// Look before fetching; the insert below checks again, atomically.
-		ok, err := s.cimdRoom(ctx, s.db.R, false, clientID, s.now())
+		ok, err := s.cimdRoom(ctx, s.db.R, nil, clientID, s.now())
 		if err != nil {
 			return nil, err
 		}
@@ -530,7 +530,7 @@ func (s *Service) refreshMetadataClient(ctx context.Context, clientID string, fo
 // cimdRoom reports whether another unused metadata document client of
 // clientID's host fits under the caps (see cimdMaxUnused), making room by
 // eviction when evict is set.
-func (s *Service) cimdRoom(ctx context.Context, q store.Execer, evict bool, clientID string, now time.Time) (bool, error) {
+func (s *Service) cimdRoom(ctx context.Context, q store.Execer, evict *store.Tx, clientID string, now time.Time) (bool, error) {
 	ok, err := s.unusedClientRoom(ctx, q, evict, OAuthKindCIMD, nil, cimdMaxUnused, now)
 	if err != nil || !ok {
 		return false, err
@@ -546,13 +546,13 @@ func (s *Service) cimdRoom(ctx context.Context, q store.Execer, evict bool, clie
 // admitUnusedClient makes room for a new dynamic or metadata document
 // client inside the transaction that inserts it, or fails with
 // ErrOAuthRegistrationFull.
-func (s *Service) admitUnusedClient(ctx context.Context, q store.Execer, kind, clientID string, now time.Time) error {
+func (s *Service) admitUnusedClient(ctx context.Context, tx *store.Tx, kind, clientID string, now time.Time) error {
 	var ok bool
 	var err error
 	if kind == OAuthKindCIMD {
-		ok, err = s.cimdRoom(ctx, q, true, clientID, now)
+		ok, err = s.cimdRoom(ctx, tx, tx, clientID, now)
 	} else {
-		ok, err = s.unusedClientRoom(ctx, q, true, kind, nil, OAuthMaxUnusedClients, now)
+		ok, err = s.unusedClientRoom(ctx, tx, tx, kind, nil, OAuthMaxUnusedClients, now)
 	}
 	if err != nil {
 		return err

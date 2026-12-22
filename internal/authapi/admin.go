@@ -2,15 +2,17 @@ package authapi
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/aurimasniekis/go-x/auditchain"
+
 	"github.com/aurimasniekis/go-orbit/internal/api"
 	"github.com/aurimasniekis/go-orbit/internal/auth"
-	"github.com/aurimasniekis/go-orbit/internal/store"
 )
 
 // TokenCreated is returned once when a token is created.
@@ -223,47 +225,52 @@ func (h *Handlers) registerAudit(a *api.API) {
 				return nil, err
 			}
 			limit := in.NormalizeLimit()
-			q := `SELECT id, at, actor_id, actor_kind, token_id, via, action, target_kind, target_id, outcome, interactive_skipped, ip, request_id, details FROM audit_log WHERE 1=1`
-			var args []any
-			if cur != "" {
-				q += ` AND id < ?`
-				args = append(args, cur)
+			o := auditchain.ListOptions{ActorID: in.ActorID, Via: in.Via, Limit: limit, Cursor: cur}
+			if strings.HasSuffix(in.Action, ".") {
+				o.ActionPrefix = in.Action
+			} else {
+				o.Action = in.Action
 			}
-			if in.Action != "" {
-				if strings.HasSuffix(in.Action, ".") {
-					q += ` AND action LIKE ? ESCAPE '\'`
-					args = append(args, strings.NewReplacer(`%`, `\%`, `_`, `\_`).Replace(in.Action)+"%")
-				} else {
-					q += ` AND action = ?`
-					args = append(args, in.Action)
-				}
+			page, err := h.AuditDB.AuditChain().List(ctx, o)
+			if errors.Is(err, auditchain.ErrInvalidCursor) {
+				return nil, api.Invalid("invalid cursor", api.Field("cursor", "malformed cursor"))
 			}
-			if in.ActorID != "" {
-				q += ` AND actor_id = ?`
-				args = append(args, in.ActorID)
-			}
-			if in.Via != "" {
-				q += ` AND via = ?`
-				args = append(args, in.Via)
-			}
-			q += ` ORDER BY id DESC LIMIT ?`
-			args = append(args, limit+1)
-			items, err := store.Query(ctx, h.AuditDB.R, func(r store.Scanner) (AuditEntry, error) {
-				var e AuditEntry
-				var at int64
-				var tok, tk, tid, ip, rid sql.NullString
-				var skipped int
-				var details string
-				err := r.Scan(&e.ID, &at, &e.ActorID, &e.ActorKind, &tok, &e.Via, &e.Action, &tk, &tid, &e.Outcome, &skipped, &ip, &rid, &details)
-				e.At = time.UnixMilli(at).UTC()
-				e.TokenID, e.TargetKind, e.TargetID, e.IP, e.RequestID = tok.String, tk.String, tid.String, ip.String, rid.String
-				e.InteractiveSkipped = skipped == 1
-				e.Details = json.RawMessage(details)
-				return e, err
-			}, q, args...)
 			if err != nil {
 				return nil, err
 			}
-			return &listOut{Body: api.Paginate(items, limit, func(e AuditEntry) string { return e.ID })}, nil
+			items := make([]AuditEntry, len(page.Records))
+			for i, r := range page.Records {
+				if items[i], err = auditEntry(r); err != nil {
+					return nil, err
+				}
+			}
+			return &listOut{Body: api.Page[AuditEntry]{Items: items, NextCursor: api.EncodeCursor(page.NextCursor)}}, nil
 		})
+}
+
+// auditEntry maps a chain record to the API's shape.
+func auditEntry(r auditchain.Record) (AuditEntry, error) {
+	if r.Err != nil {
+		return AuditEntry{}, fmt.Errorf("audit entry %d: %w", r.Seq, r.Err)
+	}
+	ev := r.Event
+	e := AuditEntry{
+		ID: ev.ID, At: ev.Time.UTC(), ActorID: ev.Actor.ID, ActorKind: ev.Actor.Kind, TokenID: ev.Actor.Run,
+		Via: ev.Meta.Via, Action: ev.Action, TargetKind: ev.Target.Kind, TargetID: ev.Target.ID, Outcome: string(ev.Outcome),
+		// A token ID means an API token or an OAuth grant acted.
+		InteractiveSkipped: ev.Actor.Run != "",
+		RequestID:          ev.Meta.RequestID,
+		Details:            json.RawMessage("{}"),
+	}
+	if ev.Meta.IP.IsValid() {
+		e.IP = ev.Meta.IP.String()
+	}
+	if len(ev.Details) > 0 {
+		b, err := json.Marshal(ev.Details)
+		if err != nil {
+			return AuditEntry{}, fmt.Errorf("audit entry %d: %w", r.Seq, err)
+		}
+		e.Details = b
+	}
+	return e, nil
 }
