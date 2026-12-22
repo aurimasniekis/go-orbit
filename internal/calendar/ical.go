@@ -24,7 +24,10 @@ func ICS(e Event) []byte {
 	w.line("DTSTAMP:" + utcStamp(e.Stamp))
 	if e.AllDay {
 		w.line("DTSTART;VALUE=DATE:" + e.Start.Format("20060102"))
-		w.line("DTEND;VALUE=DATE:" + e.End.Format("20060102"))
+		// Without DTEND an all-day event lasts one day (RFC 5545 3.6.1).
+		if !e.End.IsZero() {
+			w.line("DTEND;VALUE=DATE:" + e.End.Format("20060102"))
+		}
 		w.line("TRANSP:TRANSPARENT")
 	} else {
 		w.line("DTSTART:" + utcStamp(e.Start))

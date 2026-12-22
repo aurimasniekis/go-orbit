@@ -14,6 +14,7 @@ import (
 	"github.com/aurimasniekis/go-orbit/internal/auth"
 	"github.com/aurimasniekis/go-orbit/internal/changes"
 	"github.com/aurimasniekis/go-orbit/internal/events"
+	timerange "github.com/aurimasniekis/go-orbit/internal/platform/clock"
 	"github.com/aurimasniekis/go-orbit/internal/store"
 	"github.com/aurimasniekis/go-x/clock"
 )
@@ -179,8 +180,8 @@ func ValidColor(c string) bool {
 // MS converts a time to unix milliseconds.
 func MS(t time.Time) int64 { return t.UnixMilli() }
 
-// FromMS converts unix milliseconds to UTC time.
-func FromMS(v int64) time.Time { return time.UnixMilli(v).UTC() }
+// FromMS converts unix milliseconds to UTC time (see timerange.FromMS).
+func FromMS(v int64) time.Time { return timerange.FromMS(v) }
 
 // FromNullMS converts a nullable unix-milliseconds value.
 func FromNullMS(v sql.NullInt64) *time.Time {

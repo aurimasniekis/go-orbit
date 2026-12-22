@@ -21,10 +21,10 @@ To apply migrations as a separate step, for example in a deployment job, run `or
 pending and exits. It takes the same configuration as `serve` (`--config`, `--set`, `ORBIT_*`). Stop the server
 first: `orbit migrate` refuses while one is running on the database.
 
-**Orbit 0.4.1 and older hold no lock that says so. Stop such a server yourself before you run `serve` or `migrate` of
-the new version.** As a safeguard, on Linux and macOS both ask the operating system, when an upgrade is due, whether
+**Orbit 0.4.1 and older hold no lock that says so. Stop such a server yourself before you run `serve`, `migrate` or
+`demo` of the new version.** As a safeguard, on Linux and macOS both ask the operating system, when an upgrade is due, whether
 another process has the database open. Any open connection counts, also a running `orbit backup` or a `sqlite3` shell.
-`serve` waits up to 30 seconds for it to close and then refuses; `migrate` refuses at once. The refused database is
+`serve` and `demo` wait up to 30 seconds for it to close and then refuse; `migrate` refuses at once. The refused database is
 not changed. A database that needs no upgrade is not checked. This is a check, not a lock: an older server that starts
 right after it is not noticed, and it does not reach across machines on a network file system. **On Windows there is
 no check**: an old server that still runs has its database upgraded under it.

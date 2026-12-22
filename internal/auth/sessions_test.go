@@ -363,7 +363,6 @@ func TestPurgeKeepsEndedSessionsForAWhile(t *testing.T) {
 	}
 }
 
-// A session that cannot be looked up is not reported as refused.
 // A refused request is not a use: a session that is refused long enough goes
 // idle, and stays dead when the reason for the refusal is gone.
 func TestRefusedSessionIsNotUsed(t *testing.T) {
@@ -438,6 +437,7 @@ func TestSessionUseUnderAWriteLock(t *testing.T) {
 	}
 }
 
+// A session that cannot be looked up is not reported as refused.
 func TestSessionLookupFailure(t *testing.T) {
 	s, _, ctx, u := newTestService(t)
 	tok, info := signIn(t, s, ctx)

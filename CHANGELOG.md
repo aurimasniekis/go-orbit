@@ -23,11 +23,12 @@ authenticator secrets and recovery codes keep working.
 
 **The audit history starts anew.** The upgrade creates an empty hash chain and drops the old audit log: entries written
 by the old version are not imported and are no longer listed by `GET /api/v1/audit`, the `list_audit` tool or the web
-UI. The `.pre-<version>.bak` copy written before the upgrade keeps them; with
-`database.backup_before_migrate: false` only a backup of your own does (see the upgrade guide). The new command
-`orbit admin audit verify` checks that no stored entry was edited, deleted or reordered, and prints the head of the
-chain; keep that head elsewhere and pass it as `--head` to notice removed or rewritten entries. The listing keeps its
-fields and filters; a page cursor from before the upgrade is refused. The `action` filter is case-sensitive: `action=AUTH.` no longer matches `auth.` entries, and every stored action is lower case.
+UI. The `.pre-<version>.bak` copy written before the upgrade keeps them; with `database.backup_before_migrate: false`
+only a backup of your own does (see the upgrade guide). The new command `orbit admin audit verify` checks that no stored
+entry was edited, deleted or reordered, and prints the head of the chain; keep that head elsewhere and pass it as
+`--head` to notice removed or rewritten entries. The listing keeps its fields and filters; a page cursor from before the
+upgrade is refused. The `action` filter is case-sensitive: `action=AUTH.` no longer matches `auth.` entries, and every
+stored action is lower case.
 
 **OAuth for MCP apps.** Connections, tokens, clients and remembered permissions are copied at the upgrade. A connection
 request that is open at that moment has to be started again from the app. Going back to a backup brings ended connections
@@ -207,6 +208,13 @@ the new version works.
   sealed, it refuses and changes nothing, so a command from a newer version cannot break a server that still runs. It
   leaves re-sealing and the `VACUUM` to `serve` and `migrate`. Orbit 0.4.1 and older hold no database lock: stop them
   yourself before you run `serve` or `migrate`.
+- A date-time whose UTC value is outside years 0000-9999 (for example `9999-12-31T23:59:59-10:00`) is refused with
+  a validation error. It used to be saved, after which every response containing it failed. An item already stored
+  this way can be read again (its time shows clamped to the nearest end of the range), edited and deleted. Any
+  successful edit of such an item stores the clamped date.
+- A calendar event no longer ends in year 10000. For an item due in the last hour of 9999 the event ends at
+  9999-12-31T23:59:59Z; an all-day event on 9999-12-31 is written without an end (Google, which requires one, gets
+  the start date). Before, later edits of such items never reached the calendar.
 - `orbit restore` no longer replaces the database under a running server that happens to be idle. `serve` and
   `demo` now hold a lock on `<database.path>.lock`, and `restore` and `migrate` refuse while it is held. A second
   server on the same database refuses to start.
@@ -215,11 +223,24 @@ the new version works.
   server still has open is not detected.
 - `orbit restore` keeps a `-wal` or `-shm` file left without its database, instead of applying the old `-wal` to
   the restored one, and checking whether the database is in use no longer deletes a `-wal`.
+- On Linux and macOS, `orbit restore` also refuses when an older server is running whose database file was moved or
+  deleted by hand.
+- A second `orbit restore` in the same second no longer overwrites the secret key the first one kept.
+- `orbit restore` refuses before anything is moved when the attachment folder's `.replaced-*` name is already taken, instead of failing after the database was replaced.
 - `orbit restore` no longer reports attachment files or a secret key as moved when the rename failed.
 - Offline cache: a quick reload after a change no longer keeps showing the old list (for example, an item restored
   from the Trash missing from Anytime). Restored lists show at once and are fetched again.
 - Offline cache: a list whose refetch failed (the server cannot be reached) stays in the stored copy with its last
   loaded data, so it is still there after a reload.
+- `orbit demo` checks, as `serve` does, whether another process has the database open before it upgrades the database,
+  and refuses to change a database that another process holds.
+- A database whose audit log tables are missing, although its migrations are recorded as applied, refuses to start and
+  says to restore a backup. It used to say to run `orbit migrate`, which cannot help.
+- A client that hangs up while its API token is checked no longer logs an error for the request.
+- An upload link whose credential cannot be checked answers 500 instead of 403 `upload_link_revoked` and is not used
+  up, so the same request can be repeated. Only a revoked token, grant or session gets the revoked code.
+- Orbit tokens whose public id ends in `ghp`, `gho`, `ghu`, `ghs` or `ghr` are redacted whole in logs and audit details,
+  not only in part.
 
 ## 0.4.1 - 2026-12-20
 

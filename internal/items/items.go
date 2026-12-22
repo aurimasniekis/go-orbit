@@ -34,6 +34,7 @@ import (
 	"github.com/aurimasniekis/go-orbit/internal/labels"
 	"github.com/aurimasniekis/go-orbit/internal/links"
 	"github.com/aurimasniekis/go-orbit/internal/parse"
+	"github.com/aurimasniekis/go-orbit/internal/platform/clock"
 	"github.com/aurimasniekis/go-orbit/internal/platform/ids"
 	"github.com/aurimasniekis/go-orbit/internal/query"
 	"github.com/aurimasniekis/go-orbit/internal/reminders"
@@ -356,6 +357,14 @@ func (f *fields) validate() error {
 	for _, m := range f.mentions {
 		if !mentionRE.MatchString(m) {
 			v.Add("mentions", "%q is not a valid handle", m)
+		}
+	}
+	for _, x := range []struct {
+		name string
+		t    *time.Time
+	}{{"due_at", f.due}, {"start_at", f.start}, {"end_at", f.end}} {
+		if x.t != nil && !clock.InRange(*x.t) {
+			v.Add(x.name, clock.RangeMessage)
 		}
 	}
 	if f.start != nil && f.end != nil && f.end.Before(*f.start) {

@@ -269,7 +269,12 @@ type googleEvent struct {
 func toGoogle(id string, ev Event) googleEvent {
 	g := googleEvent{ID: id, ICalUID: ev.UID, Status: "confirmed", Summary: ev.Summary, Description: ev.Description, Location: ev.Location}
 	if ev.AllDay {
-		g.Start, g.End = googleTime{Date: ev.Start.Format(time.DateOnly)}, googleTime{Date: ev.End.Format(time.DateOnly)}
+		end := ev.End
+		if end.IsZero() {
+			// Google requires an end; the day after Start cannot be written.
+			end = ev.Start
+		}
+		g.Start, g.End = googleTime{Date: ev.Start.Format(time.DateOnly)}, googleTime{Date: end.Format(time.DateOnly)}
 	} else {
 		g.Start = googleTime{DateTime: ev.Start.UTC().Format(time.RFC3339), TimeZone: ev.TimeZone}
 		g.End = googleTime{DateTime: ev.End.UTC().Format(time.RFC3339), TimeZone: ev.TimeZone}

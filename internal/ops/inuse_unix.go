@@ -20,6 +20,10 @@ const (
 	sqliteLockLen   = 512
 )
 
+// shmLockByte is SQLite's "dead man switch" in the -shm file: every connection
+// in WAL mode holds a shared lock on it.
+const shmLockByte = 128
+
 // rename is os.Rename; a test replaces it to fail part way through setAside.
 var rename = os.Rename
 
@@ -66,12 +70,24 @@ func assertUnlocked(path string) error {
 }
 
 // InUse asks the operating system whether another process holds one of SQLite's
-// locks on the database at path: it has it open. A missing database is not in
-// use. The query takes no lock and writes nothing. It does not see locks of
-// this process, and closing the file drops them, so the caller must not have
-// the database open. On Windows it cannot be asked and InUse reports false.
+// locks on the database at path: it has it open. The -shm is asked too: its lock
+// is all there is to find when the main file was moved or deleted by hand under
+// a running server. Missing files are not in use. The query takes no lock and
+// writes nothing. It does not see locks of this process, and closing a file
+// drops them, so the caller must not have the database open. On Windows it
+// cannot be asked and InUse reports false.
 func InUse(path string) (bool, error) {
-	fi, err := os.Stat(path)
+	held, err := locked(path, path, sqliteLockStart, sqliteLockLen)
+	if err != nil || held {
+		return held, err
+	}
+	return locked(path, path+"-shm", shmLockByte, 1)
+}
+
+// locked reports whether another process holds a lock on the given bytes of
+// file, one of the files of the database at path.
+func locked(path, file string, start, length int64) (bool, error) {
+	fi, err := os.Stat(file)
 	if errors.Is(err, os.ErrNotExist) {
 		return false, nil
 	}
@@ -81,12 +97,12 @@ func InUse(path string) (bool, error) {
 	if err != nil {
 		return false, fmt.Errorf("check that database %s is not in use: %w", path, err)
 	}
-	f, err := os.Open(path) //nolint:gosec // data path
+	f, err := os.Open(file) //nolint:gosec // data path
 	if err != nil {
 		return false, fmt.Errorf("check that database %s is not in use: %w", path, err)
 	}
 	defer f.Close()
-	lock := syscall.Flock_t{Type: syscall.F_WRLCK, Whence: io.SeekStart, Start: sqliteLockStart, Len: sqliteLockLen}
+	lock := syscall.Flock_t{Type: syscall.F_WRLCK, Whence: io.SeekStart, Start: start, Len: length}
 	if err := syscall.FcntlFlock(f.Fd(), syscall.F_GETLK, &lock); err != nil {
 		return false, fmt.Errorf("check that database %s is not in use: %w", path, err)
 	}

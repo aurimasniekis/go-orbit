@@ -28,6 +28,7 @@ import (
 	"github.com/aurimasniekis/go-orbit/internal/changes"
 	"github.com/aurimasniekis/go-orbit/internal/domain"
 	"github.com/aurimasniekis/go-orbit/internal/events"
+	"github.com/aurimasniekis/go-orbit/internal/platform/clock"
 	"github.com/aurimasniekis/go-orbit/internal/platform/ids"
 	"github.com/aurimasniekis/go-orbit/internal/store"
 )
@@ -122,6 +123,9 @@ func (in ReminderInput) spec(field string, v *domain.Validator) spec {
 	case in.At != nil && in.Offset != "":
 		v.Add(field, "give either at or offset, not both")
 	case in.At != nil:
+		if !clock.InRange(*in.At) {
+			v.Add(field+".at", clock.RangeMessage)
+		}
 		ms := in.At.UnixMilli()
 		sp.at = &ms
 		if in.Anchor != "" {
@@ -295,6 +299,15 @@ func nullMS(v *int64) any {
 	return *v
 }
 
+// checkFire refuses a schedule whose offset takes it outside the times Orbit
+// can return (an absolute time is checked with the input).
+func checkFire(fire *int64) error {
+	if fire != nil && !clock.InRange(time.UnixMilli(*fire)) {
+		return domain.Invalid("offset", "the reminder time "+clock.RangeMessage)
+	}
+	return nil
+}
+
 // recordReminder appends a reminder row change to the change feed (the
 // item's owner, or everyone for household items).
 func recordReminder(ctx context.Context, tx *store.Tx, now time.Time, id, action string, it ItemTimes) error {
@@ -305,6 +318,9 @@ func recordReminder(ctx context.Context, tx *store.Tx, now time.Time, id, action
 func insertTx(ctx context.Context, tx *store.Tx, now time.Time, it ItemTimes, sp spec) (string, error) {
 	id := ids.NewAt(ids.Reminder, now)
 	fire := scheduleAt(sp.at, sp.anchor, sp.offset, it)
+	if err := checkFire(fire); err != nil {
+		return "", err
+	}
 	next := nextFire(fire, nil, nil, it.Status)
 	if _, err := tx.ExecContext(ctx, `INSERT INTO reminders(id, item_id, at, anchor, offset_ms, channels, fire_at, next_fire_at, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, it.ID, nullMS(sp.at), domain.NullString(sp.anchor), nullMS(sp.offset), jsonText(sp.channels),
@@ -328,6 +344,13 @@ func redefineTx(ctx context.Context, tx *store.Tx, now time.Time, it ItemTimes, 
 func writeSchedule(ctx context.Context, tx *store.Tx, now time.Time, it ItemTimes, r row, channels []string, force bool) error {
 	fire := scheduleAt(r.at, r.anchor, r.offset, it)
 	snoozed, fired := r.snoozed, r.fired
+	// A stored time already out of range (written before inputs were checked)
+	// must not block recomputing it from the item's clamped times.
+	if force || (!eqPtr(fire, r.fireAt) && (r.fireAt == nil || clock.InRange(time.UnixMilli(*r.fireAt)))) {
+		if err := checkFire(fire); err != nil {
+			return err
+		}
+	}
 	if !eqPtr(fire, r.fireAt) {
 		snoozed = nil
 		if fire != nil && *fire > domain.MS(now) {
