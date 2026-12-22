@@ -45,8 +45,13 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 			switch {
 			case !ok:
 			case strings.HasPrefix(tok, OAuthAccessPrefix):
-				if op, octx, err := s.authenticateOAuthBearer(ctx, r, tok); err == nil {
+				op, octx, err := s.authenticateOAuthBearer(ctx, r, tok)
+				switch {
+				case err == nil:
 					p, ctx = op, octx
+				case !errors.Is(err, ErrOAuthTokenInvalid) && !errors.Is(err, ErrOAuthAudience):
+					s.unavailable(w, r, err) // not a refusal, as below
+					return
 				}
 			default:
 				tp, err := s.AuthenticateToken(ctx, tok)

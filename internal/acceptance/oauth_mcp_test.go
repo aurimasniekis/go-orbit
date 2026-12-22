@@ -194,7 +194,7 @@ func TestOAuthTokenAudience(t *testing.T) {
 	}
 
 	// A grant bound to another resource is refused even on the MCP endpoint.
-	if _, err := e.App.DB.W.Exec(`UPDATE oauth_grants SET resource = 'https://other.example.com/api/v1/mcp' WHERE id = ?`, g.grantID); err != nil {
+	if _, err := e.App.DB.W.Exec(`UPDATE auth_oauth_grants SET resource = 'https://other.example.com/api/v1/mcp' WHERE id = ?`, g.grantID); err != nil {
 		t.Fatal(err)
 	}
 	if resp := mcpPost(t, e, g.access); resp.StatusCode != http.StatusUnauthorized ||

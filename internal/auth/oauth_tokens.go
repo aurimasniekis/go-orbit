@@ -4,12 +4,15 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
 
+	"github.com/aurimasniekis/go-x/auth/oauth"
+	"github.com/aurimasniekis/go-x/ratelimit"
+
 	"github.com/aurimasniekis/go-orbit/internal/audit"
-	"github.com/aurimasniekis/go-orbit/internal/platform/ids"
 	"github.com/aurimasniekis/go-orbit/internal/store"
 )
 
@@ -21,40 +24,6 @@ type OAuthTokenResponse struct {
 	RefreshToken string `json:"refresh_token"`
 	Scope        string `json:"scope"`
 	GrantID      string `json:"-"`
-}
-
-// oauthGrantRow is a grant as the token paths need it.
-type oauthGrantRow struct {
-	id, clientRef, userID, resource string
-	grants                          []Permission
-	expires                         *time.Time
-	revoked                         bool
-}
-
-func (g *oauthGrantRow) active(now time.Time) bool {
-	return !g.revoked && (g.expires == nil || now.Before(*g.expires))
-}
-
-func (s *Service) oauthGrant(ctx context.Context, q store.Execer, id string) (*oauthGrantRow, error) {
-	var g oauthGrantRow
-	var grants string
-	var exp, rev sql.NullInt64
-	err := q.QueryRowContext(ctx, `SELECT id, client_ref, user_id, grants, resource, expires_at, revoked_at FROM oauth_grants WHERE id = ?`, id).
-		Scan(&g.id, &g.clientRef, &g.userID, &grants, &g.resource, &exp, &rev)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	}
-	if err != nil {
-		return nil, err
-	}
-	g.grants, g.expires, g.revoked = permsFromJSON(grants), fromMS(exp), rev.Valid
-	return &g, nil
-}
-
-// grantActor makes audit entries written on the token endpoint name the
-// grant's user and the grant, as for an API token.
-func grantActor(ctx context.Context, g *oauthGrantRow) context.Context {
-	return audit.WithActor(ctx, audit.Actor{ID: g.userID, Kind: string(KindToken), TokenID: g.id})
 }
 
 // OAuthCodeExchange is an authorization_code token request.
@@ -69,97 +38,167 @@ type OAuthCodeExchange struct {
 // token. client is the authenticated client (AuthenticateOAuthClient). The
 // code must be unexpired, issued to this client for this redirect URI, and
 // the verifier must match its S256 challenge. A code presented a second
-// time revokes the grant it created (OAuth 2.1 §4.1.3). Errors are
-// *OAuthError.
+// time, with everything right, ends the grant it created (OAuth 2.1 §4.1.3).
+// Errors are *OAuthError.
 func (s *Service) ExchangeOAuthCode(ctx context.Context, client *OAuthClient, in OAuthCodeExchange) (*OAuthTokenResponse, error) {
 	if in.Code == "" || len(in.Code) > 256 {
 		return nil, oauthErr(OAuthInvalidGrant, "invalid authorization code")
 	}
+	if !codeVerifierRE.MatchString(in.CodeVerifier) {
+		return nil, oauthErr(OAuthInvalidGrant, "code_verifier does not match the code challenge")
+	}
+	if in.RedirectURI == "" {
+		return nil, oauthErr(OAuthInvalidGrant, "redirect_uri does not match the authorization request")
+	}
+	return s.oauthTokens(ctx, client, tokenCall{code: in.Code, resource: in.Resource, form: url.Values{
+		"grant_type": {"authorization_code"}, "code": {in.Code}, "redirect_uri": {in.RedirectURI}, "code_verifier": {in.CodeVerifier}}})
+}
+
+// tokenCall is a token request for go-x with what Orbit checks itself.
+type tokenCall struct {
+	form     url.Values
+	code     string // authorization_code only
+	resource string
+	scope    []Permission // refresh_token only
+}
+
+// oauthTokens answers a token request. go-x checks the code or refresh token,
+// spends it, issues the new tokens and ends the grant when it was used before;
+// Orbit then checks what the grant may still do. All of it is one
+// transaction, so that a refusal by Orbit leaves the code or refresh token
+// unused, and a failed audit entry leaves nothing at all. go-x's own refusals
+// are committed: they may have ended a grant.
+func (s *Service) oauthTokens(ctx context.Context, client *OAuthClient, in tokenCall) (*OAuthTokenResponse, error) {
+	srv, err := s.oauthServer()
+	if err != nil {
+		return nil, err
+	}
+	req, oe := srv.PrepareToken(ctx, clientIP(ctx), client.withCredentials(in.form), nil)
+	if oe != nil {
+		return nil, oauthRefusal(oe)
+	}
 	now := s.now()
 	var out *OAuthTokenResponse
-	var fail *OAuthError
-	err := s.tx(ctx, func(tx *store.Tx) error {
-		out, fail = nil, nil // the transaction may run again after a busy commit
-		var grantID, clientRef, redirect, challenge, resource string
-		var expires int64
-		var used sql.NullInt64
-		err := tx.QueryRowContext(ctx, `SELECT grant_id, client_ref, redirect_uri, code_challenge, resource, expires_at, used_at
-			FROM oauth_codes WHERE code_hash = ?`, sha256Hex(in.Code)).Scan(&grantID, &clientRef, &redirect, &challenge, &resource, &expires, &used)
-		if errors.Is(err, sql.ErrNoRows) {
-			return oauthErr(OAuthInvalidGrant, "invalid authorization code")
-		}
+	var refused error
+	err = s.tx(ctx, func(tx *store.Tx) error {
+		out, refused = nil, nil // the transaction may run again after a busy commit
+		ended, err := s.codeGrantEnded(ctx, tx, in.code)
 		if err != nil {
 			return err
 		}
-		g, err := s.oauthGrant(ctx, tx, grantID)
+		res, err := srv.TokenTx(ctx, tx, req)
 		if err != nil {
 			return err
 		}
-		reused := func() error {
-			fail = oauthErr(OAuthInvalidGrant, "authorization code already used")
-			if _, err := s.revokeGrant(grantActor(ctx, g), tx, g.id, "reuse", now); err != nil {
+		if res.Refused != nil {
+			refused = oauthRefusal(res.Refused)
+			if res.GrantID == "" {
+				return nil
+			}
+			refused = oauthErr(OAuthInvalidGrant, "already used; the app must be connected again")
+			return s.auditOAuthReuse(ctx, tx, client, res.GrantID, in.code != "", ended, now)
+		}
+		scope, err := s.checkTokenGrant(ctx, tx, res.GrantID, in)
+		if err != nil {
+			return err
+		}
+		details := map[string]any{"client_id": client.ClientID, "grant_type": in.form.Get("grant_type")}
+		if in.code != "" {
+			if err := s.oauthStore.MarkClientUsedTx(ctx, tx, client.ClientID, now); err != nil {
 				return err
 			}
-			return audit.Record(grantActor(ctx, g), tx, now, audit.Entry{Action: "oauth.code.reused", Outcome: audit.Denied,
-				TargetKind: "oauth_grant", TargetID: g.id, Details: map[string]any{"client_id": client.ClientID}})
+		} else {
+			details["scopes"] = scope
 		}
-		if used.Valid {
-			return reused()
-		}
-		switch {
-		case now.UnixMilli() >= expires:
-			return oauthErr(OAuthInvalidGrant, "authorization code expired")
-		case clientRef != client.ID:
-			return oauthErr(OAuthInvalidGrant, "authorization code was issued to another client")
-		case in.RedirectURI != redirect:
-			return oauthErr(OAuthInvalidGrant, "redirect_uri does not match the authorization request")
-		case !verifyPKCE(in.CodeVerifier, challenge):
-			return oauthErr(OAuthInvalidGrant, "code_verifier does not match the code challenge")
-		case in.Resource != "" && in.Resource != resource:
-			return oauthErr(OAuthInvalidTarget, "resource does not match the authorization request")
-		case !g.active(now):
-			return oauthErr(OAuthInvalidGrant, "the grant was revoked or has expired")
-		}
-		res, err := tx.ExecContext(ctx, `UPDATE oauth_codes SET used_at = ? WHERE code_hash = ? AND used_at IS NULL`, ms(now), sha256Hex(in.Code))
-		if err != nil {
-			return err
-		}
-		if n, _ := res.RowsAffected(); n != 1 {
-			return reused()
-		}
-		if err := s.checkGrantUser(ctx, tx, g); err != nil {
-			return err
-		}
-		out, err = s.issueOAuthTokens(ctx, tx, g, nil, now)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE oauth_clients SET last_used_at = ? WHERE id = ?`, ms(now), client.ID); err != nil {
-			return err
-		}
-		return audit.Record(grantActor(ctx, g), tx, now, audit.Entry{Action: "oauth.token.issue", TargetKind: "oauth_grant", TargetID: g.id,
-			Details: map[string]any{"client_id": client.ClientID, "grant_type": "authorization_code"}})
+		r := res.Response
+		out = &OAuthTokenResponse{AccessToken: r.AccessToken, TokenType: r.TokenType, ExpiresIn: r.ExpiresIn,
+			RefreshToken: r.RefreshToken, Scope: scope, GrantID: res.GrantID}
+		return audit.Record(grantActor(ctx, res.UserID, res.GrantID), tx, now, audit.Entry{Action: "oauth.token.issue",
+			TargetKind: "oauth_grant", TargetID: res.GrantID, Details: details})
 	})
 	if err != nil {
 		return nil, err
 	}
-	if fail != nil {
-		return nil, fail
+	if refused != nil {
+		return nil, refused
 	}
 	return out, nil
 }
 
-// liveGrantScopes returns the grant's permissions that can be used now.
-func (s *Service) liveGrantScopes(ctx context.Context, q store.Execer, g *oauthGrantRow) ([]Permission, error) {
-	c, err := s.oauthClient(ctx, q, `id = ?`, g.clientRef)
-	if err != nil {
-		return nil, err
+// codeGrantEnded reports whether the grant of a code has ended already. go-x
+// reports a replayed code also then, when there is nothing left to end.
+func (s *Service) codeGrantEnded(ctx context.Context, tx *store.Tx, code string) (bool, error) {
+	if code == "" {
+		return false, nil
 	}
-	u, err := s.userByID(ctx, q, g.userID)
-	if err != nil {
-		return nil, err
+	var revoked int64
+	err := tx.QueryRowContext(ctx, `SELECT g.revoked_at FROM auth_oauth_codes c JOIN auth_oauth_grants g ON g.id = c.grant_id WHERE c.digest = ?`,
+		oauthDigest(code)).Scan(&revoked)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
 	}
-	return s.liveScopes(g.grants, RolePermissions(u.Role), c.Scopes), nil
+	return revoked != 0, err
+}
+
+// auditOAuthReuse records a code or refresh token that was presented again,
+// and the end of its grant unless that had ended before. go-x has revoked the
+// grant in tx.
+func (s *Service) auditOAuthReuse(ctx context.Context, tx *store.Tx, client *OAuthClient, grantID string, code, ended bool, now time.Time) error {
+	g, err := s.oauthStore.GrantTx(ctx, tx, grantID)
+	if err != nil {
+		return err
+	}
+	ctx = grantActor(ctx, g.UserID, g.ID)
+	if !ended {
+		if err := auditGrantEnd(ctx, tx, g.ID, "reuse", now); err != nil {
+			return err
+		}
+	}
+	action := "oauth.refresh.reused"
+	if code {
+		action = "oauth.code.reused"
+	}
+	return audit.Record(ctx, tx, now, audit.Entry{Action: action, Outcome: audit.Denied, TargetKind: "oauth_grant", TargetID: g.ID,
+		Details: map[string]any{"client_id": client.ClientID}})
+}
+
+// checkTokenGrant applies Orbit's rules to a token request go-x granted, and
+// returns the scope of the answer: what the new access token can do now. The
+// user must be active, the resource the grant's, and at least one permission
+// left. A narrowed request may name only what the grant still allows now, not
+// what the client's scopes or the user's role have since lost.
+func (s *Service) checkTokenGrant(ctx context.Context, tx *store.Tx, grantID string, in tokenCall) (string, error) {
+	g, err := s.oauthStore.GrantTx(ctx, tx, grantID)
+	if err != nil {
+		return "", err
+	}
+	if in.resource != "" && canonicalResource(in.resource) != g.Resource {
+		return "", oauthErr(OAuthInvalidTarget, "resource does not match the grant")
+	}
+	u, err := s.userByID(ctx, tx, g.UserID)
+	if err != nil {
+		return "", err // the grant references the user
+	}
+	if u.Disabled {
+		return "", oauthErr(OAuthInvalidGrant, "the account is disabled")
+	}
+	c, err := s.oauthClientByClientID(ctx, tx, g.ClientID)
+	if err != nil {
+		return "", err
+	}
+	live := s.liveScopes(permissions(g.Scopes), RolePermissions(u.Role), c.Scopes)
+	for _, p := range in.scope {
+		if !slices.Contains(live, p) {
+			return "", oauthErr(OAuthInvalidScope, string(p)+" was not granted or is no longer available")
+		}
+	}
+	if len(in.scope) > 0 {
+		live = intersect(live, in.scope)
+	}
+	if len(live) == 0 {
+		return "", oauthErr(OAuthInvalidGrant, "none of the granted permissions is available any more")
+	}
+	return strings.Join(scopeNames(live), " "), nil
 }
 
 // liveScopes are the permissions of granted that may be used now: held by
@@ -176,15 +215,6 @@ func (s *Service) liveScopes(granted, rolePerms, own []Permission) []Permission 
 	return out
 }
 
-// checkGrantUser refuses a grant whose user is disabled or gone.
-func (s *Service) checkGrantUser(ctx context.Context, q store.Execer, g *oauthGrantRow) *OAuthError {
-	u, err := s.userByID(ctx, q, g.userID)
-	if err != nil || u.Disabled {
-		return oauthErr(OAuthInvalidGrant, "the account is disabled")
-	}
-	return nil
-}
-
 // OAuthRefresh is a refresh_token token request.
 type OAuthRefresh struct {
 	RefreshToken string
@@ -193,138 +223,40 @@ type OAuthRefresh struct {
 	Resource string // optional; must match the grant
 }
 
-// RefreshOAuthToken rotates a refresh token: the old one is marked rotated
-// with a conditional update and a new access and refresh token are issued.
-// Presenting a rotated refresh token again (reuse) revokes the whole grant.
-// Errors are *OAuthError.
+// RefreshOAuthToken rotates a refresh token: the old one is marked used and a
+// new access and refresh token are issued. Presenting a used refresh token
+// again (reuse) ends the whole grant. Errors are *OAuthError.
 func (s *Service) RefreshOAuthToken(ctx context.Context, client *OAuthClient, in OAuthRefresh) (*OAuthTokenResponse, error) {
-	if !oauthRefreshRE.MatchString(in.RefreshToken) {
+	if in.RefreshToken == "" {
 		return nil, oauthErr(OAuthInvalidGrant, "invalid refresh token")
 	}
-	now := s.now()
-	var out *OAuthTokenResponse
-	var fail *OAuthError
-	err := s.tx(ctx, func(tx *store.Tx) error {
-		out, fail = nil, nil // the transaction may run again after a busy commit
-		var tokID, grantID string
-		var expires int64
-		var rotated, revoked sql.NullInt64
-		err := tx.QueryRowContext(ctx, `SELECT id, grant_id, expires_at, rotated_at, revoked_at FROM oauth_tokens
-			WHERE token_hash = ? AND kind = 'refresh'`, sha256Hex(in.RefreshToken)).Scan(&tokID, &grantID, &expires, &rotated, &revoked)
-		if errors.Is(err, sql.ErrNoRows) {
-			return oauthErr(OAuthInvalidGrant, "invalid refresh token")
-		}
-		if err != nil {
-			return err
-		}
-		g, err := s.oauthGrant(ctx, tx, grantID)
-		if err != nil {
-			return err
-		}
-		reused := func() error {
-			fail = oauthErr(OAuthInvalidGrant, "refresh token already used; the app must be connected again")
-			if _, err := s.revokeGrant(grantActor(ctx, g), tx, g.id, "reuse", now); err != nil {
-				return err
-			}
-			return audit.Record(grantActor(ctx, g), tx, now, audit.Entry{Action: "oauth.refresh.reused", Outcome: audit.Denied,
-				TargetKind: "oauth_grant", TargetID: g.id, Details: map[string]any{"client_id": client.ClientID}})
-		}
-		switch {
-		case g.clientRef != client.ID:
-			return oauthErr(OAuthInvalidGrant, "refresh token was issued to another client")
-		case revoked.Valid || !g.active(now):
-			return oauthErr(OAuthInvalidGrant, "the grant was revoked or has expired")
-		case rotated.Valid:
-			return reused()
-		case now.UnixMilli() >= expires:
-			return oauthErr(OAuthInvalidGrant, "refresh token expired")
-		case in.Resource != "" && in.Resource != g.resource:
-			return oauthErr(OAuthInvalidTarget, "resource does not match the grant")
-		}
-		if err := s.checkGrantUser(ctx, tx, g); err != nil {
-			return err
-		}
-		// An empty scope parameter keeps the grant's scopes (RFC 6749 §6);
-		// a narrower one may name only what the grant still allows now:
-		// not what the client's scopes or the user's role have since lost.
-		var scope []Permission
-		if len(in.Scope) > 0 {
-			live, err := s.liveGrantScopes(ctx, tx, g)
-			if err != nil {
-				return err
-			}
-			for _, p := range in.Scope {
-				if !slices.Contains(live, p) {
-					return oauthErr(OAuthInvalidScope, string(p)+" was not granted or is no longer available")
-				}
-			}
-			if scope = intersect(live, in.Scope); len(scope) == len(live) {
-				scope = nil
-			}
-		}
-		// Race-safe rotation: of two concurrent uses of one refresh token
-		// exactly one updates the row; the other is reuse.
-		res, err := tx.ExecContext(ctx, `UPDATE oauth_tokens SET rotated_at = ? WHERE id = ? AND rotated_at IS NULL AND revoked_at IS NULL`, ms(now), tokID)
-		if err != nil {
-			return err
-		}
-		if n, _ := res.RowsAffected(); n != 1 {
-			return reused()
-		}
-		out, err = s.issueOAuthTokens(ctx, tx, g, scope, now)
-		if err != nil {
-			return err
-		}
-		return audit.Record(grantActor(ctx, g), tx, now, audit.Entry{Action: "oauth.token.issue", TargetKind: "oauth_grant", TargetID: g.id,
-			Details: map[string]any{"client_id": client.ClientID, "grant_type": "refresh_token", "scopes": out.Scope}})
-	})
-	if err != nil {
+	form := url.Values{"grant_type": {"refresh_token"}, "refresh_token": {in.RefreshToken}}
+	if ok, err := s.grantCovers(ctx, in.RefreshToken, in.Scope); err != nil {
 		return nil, err
+	} else if ok {
+		form.Set("scope", strings.Join(scopeNames(in.Scope), " "))
 	}
-	if fail != nil {
-		return nil, fail
-	}
-	return out, nil
+	return s.oauthTokens(ctx, client, tokenCall{form: form, resource: in.Resource, scope: in.Scope})
 }
 
-// issueOAuthTokens creates an access and a refresh token for a grant. Neither
-// outlives the grant. scope narrows the access token (nil = the grant's).
-func (s *Service) issueOAuthTokens(ctx context.Context, tx *store.Tx, g *oauthGrantRow, scope []Permission, now time.Time) (*OAuthTokenResponse, error) {
-	o := s.oauthOpts()
-	access := OAuthAccessPrefix + randomToken(32)
-	refresh := OAuthRefreshPrefix + randomToken(32)
-	accessExp := minExpiry(now, o.AccessTTL, g.expires)
-	refreshExp := minExpiry(now, o.RefreshTTL, g.expires)
-	// The response names what the token can do now: the grant narrowed by
-	// the allowlist, the client's own scopes and the user's current role.
-	live, err := s.liveGrantScopes(ctx, tx, g)
+// grantCovers reports whether scope is part of what the grant of a refresh
+// token was given. go-x refuses a scope beyond it before it looks whether the
+// token was used, so such a request is sent without one: reuse is noticed, and
+// checkTokenGrant refuses the scope.
+func (s *Service) grantCovers(ctx context.Context, refresh string, scope []Permission) (bool, error) {
+	if len(scope) == 0 {
+		return false, nil
+	}
+	t, err := s.oauthStore.TokenByDigest(ctx, oauthDigest(refresh))
 	if err != nil {
-		return nil, err
+		return false, ignoreOAuthNotFound(err)
 	}
-	var scopeJSON any
-	effective := live
-	if scope != nil {
-		scopeJSON, effective = jsonList(scope), intersect(live, scope)
+	g, err := s.oauthStore.Grant(ctx, t.GrantID)
+	if err != nil {
+		return false, ignoreOAuthNotFound(err)
 	}
-	if len(effective) == 0 {
-		return nil, oauthErr(OAuthInvalidGrant, "none of the granted permissions is available any more")
-	}
-	ins := `INSERT INTO oauth_tokens (id, grant_id, kind, token_hash, scopes, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)`
-	if _, err := tx.ExecContext(ctx, ins, ids.NewAt(ids.OAuthToken, now), g.id, "access", sha256Hex(access), scopeJSON, ms(now), ms(accessExp)); err != nil {
-		return nil, err
-	}
-	if _, err := tx.ExecContext(ctx, ins, ids.NewAt(ids.OAuthToken, now), g.id, "refresh", sha256Hex(refresh), nil, ms(now), ms(refreshExp)); err != nil {
-		return nil, err
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE oauth_grants SET last_used_at = ? WHERE id = ?`, ms(now), g.id); err != nil {
-		return nil, err
-	}
-	names := make([]string, len(effective))
-	for i, p := range effective {
-		names[i] = string(p)
-	}
-	return &OAuthTokenResponse{AccessToken: access, TokenType: "Bearer", ExpiresIn: int64(accessExp.Sub(now) / time.Second),
-		RefreshToken: refresh, Scope: strings.Join(names, " "), GrantID: g.id}, nil
+	granted := permissions(g.Scopes)
+	return !slices.ContainsFunc(scope, func(p Permission) bool { return !slices.Contains(granted, p) }), nil
 }
 
 // ErrOAuthTokenInvalid is returned for unknown, expired or revoked OAuth
@@ -338,52 +270,35 @@ var ErrOAuthTokenInvalid = errors.New("invalid, expired or revoked OAuth access 
 // resource than the MCP resource (OAuthResource) is invalid. Which routes
 // accept the token is decided by the auth middleware alone (see
 // authenticateOAuthBearer); nothing else may accept an OAuth token.
+//
+// A refusal is ErrOAuthTokenInvalid; any other error means the token could
+// not be checked.
 func (s *Service) AuthenticateOAuthToken(ctx context.Context, raw string) (*Principal, error) {
-	if !oauthAccessRE.MatchString(raw) {
-		return nil, ErrOAuthTokenInvalid
-	}
-	var grantID, clientRef, clientID, userID, grants, resource string
-	var scopes, clientScopes sql.NullString
-	var expires int64
-	var tokRevoked, gExp, gRevoked, gUsed sql.NullInt64
-	err := s.db.R.QueryRowContext(ctx, `SELECT t.grant_id, t.scopes, t.expires_at, t.revoked_at, g.client_ref, c.client_id, c.scopes, g.user_id,
-		g.grants, g.resource, g.expires_at, g.revoked_at, g.last_used_at
-		FROM oauth_tokens t JOIN oauth_grants g ON g.id = t.grant_id JOIN oauth_clients c ON c.id = g.client_ref
-		WHERE t.token_hash = ? AND t.kind = 'access'`, sha256Hex(raw)).Scan(&grantID, &scopes, &expires, &tokRevoked, &clientRef, &clientID,
-		&clientScopes, &userID, &grants, &resource, &gExp, &gRevoked, &gUsed)
+	srv, err := s.oauthServer()
 	if err != nil {
+		return nil, err
+	}
+	g, err := srv.Authenticate(ctx, raw)
+	if errors.Is(err, oauth.ErrInvalidToken) {
 		return nil, ErrOAuthTokenInvalid
 	}
-	now := s.now()
-	if tokRevoked.Valid || gRevoked.Valid || now.UnixMilli() >= expires || (gExp.Valid && now.UnixMilli() >= gExp.Int64) {
+	if err != nil {
+		return nil, err
+	}
+	p, err := s.grantPrincipal(ctx, g)
+	if errors.Is(err, ErrNotFound) {
 		return nil, ErrOAuthTokenInvalid
 	}
-	if resource != s.OAuthResource() {
-		return nil, ErrOAuthTokenInvalid
+	if err != nil {
+		return nil, err
 	}
-	u, err := s.userByID(ctx, s.db.R, userID)
-	if err != nil || u.Disabled {
-		return nil, ErrOAuthTokenInvalid
+	// One attempt each, at most once a minute: a busy database must not hold
+	// up the request for this.
+	if now := s.now(); now.Sub(g.LastUsedAt) > time.Minute {
+		_, _ = s.db.W.ExecContext(ctx, `UPDATE auth_oauth_grants SET last_used_at = ? WHERE id = ?`, ms(now), g.ID)
+		_, _ = s.db.W.ExecContext(ctx, `UPDATE auth_oauth_clients SET last_used_at = ? WHERE id = ?`, ms(now), g.ClientID)
 	}
-	granted := permsFromJSON(grants)
-	if scopes.Valid {
-		granted = intersect(granted, permsFromJSON(scopes.String))
-	}
-	// A static client's scopes may have been narrowed since the grant.
-	var own []Permission
-	if clientScopes.Valid {
-		own = permsFromJSON(clientScopes.String)
-	}
-	perms := map[Permission]bool{}
-	for _, p := range s.liveScopes(granted, RolePermissions(u.Role), own) {
-		perms[p] = true
-	}
-	if !gUsed.Valid || now.Sub(time.UnixMilli(gUsed.Int64)) > time.Minute {
-		_, _ = s.db.W.ExecContext(ctx, `UPDATE oauth_grants SET last_used_at = ? WHERE id = ?`, ms(now), grantID)
-		_, _ = s.db.W.ExecContext(ctx, `UPDATE oauth_clients SET last_used_at = ? WHERE id = ?`, ms(now), clientRef)
-	}
-	return &Principal{Kind: KindToken, UserID: u.ID, Username: u.Username, Role: u.Role, Perms: perms,
-		AuthMethod: "oauth", TokenID: grantID, ClientID: clientID, Resource: resource}, nil
+	return p, nil
 }
 
 // RevokeOAuthToken implements RFC 7009 for an authenticated client: revoking
@@ -391,62 +306,32 @@ func (s *Service) AuthenticateOAuthToken(ctx context.Context, raw string) (*Prin
 // tokens, and tokens of another client, are ignored (the endpoint answers
 // 200 either way).
 func (s *Service) RevokeOAuthToken(ctx context.Context, client *OAuthClient, raw string) error {
-	if !oauthAccessRE.MatchString(raw) && !oauthRefreshRE.MatchString(raw) {
+	if raw == "" {
 		return nil
+	}
+	srv, err := s.oauthServer()
+	if err != nil {
+		return err
+	}
+	req, oe := srv.PrepareRevoke(ctx, clientIP(ctx), client.withCredentials(url.Values{"token": {raw}}), nil)
+	if oe != nil {
+		return oauthRefusal(oe)
 	}
 	now := s.now()
 	return s.tx(ctx, func(tx *store.Tx) error {
-		var grantID string
-		err := tx.QueryRowContext(ctx, `SELECT grant_id FROM oauth_tokens WHERE token_hash = ?`, sha256Hex(raw)).Scan(&grantID)
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil
-		}
-		if err != nil {
+		res, err := srv.RevokeTx(ctx, tx, req)
+		if err != nil || !res.Revoked {
 			return err
 		}
-		g, err := s.oauthGrant(ctx, tx, grantID)
-		if err != nil || g.clientRef != client.ID {
-			return err
-		}
-		_, err = s.revokeGrant(grantActor(ctx, g), tx, g.id, "client", now)
-		return err
+		return auditGrantEnd(grantActor(ctx, res.UserID, res.GrantID), tx, res.GrantID, "client", now)
 	})
-}
-
-// revokeGrant revokes a grant and every token it holds, with an audit entry.
-// It reports false when the grant was already revoked.
-func (s *Service) revokeGrant(ctx context.Context, tx *store.Tx, grantID, reason string, now time.Time) (bool, error) {
-	res, err := tx.ExecContext(ctx, `UPDATE oauth_grants SET revoked_at = ?, revoked_reason = ?, revision = revision + 1
-		WHERE id = ? AND revoked_at IS NULL`, ms(now), reason, grantID)
-	if err != nil {
-		return false, err
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return false, nil
-	}
-	if _, err := tx.ExecContext(ctx, `UPDATE oauth_tokens SET revoked_at = ? WHERE grant_id = ? AND revoked_at IS NULL`, ms(now), grantID); err != nil {
-		return false, err
-	}
-	return true, audit.Record(ctx, tx, now, audit.Entry{Action: "oauth.grant.revoke", TargetKind: "oauth_grant", TargetID: grantID,
-		Details: map[string]any{"reason": reason}})
 }
 
 // revokeUserOAuthGrants revokes every active grant of a user (admin password
 // reset and disabling an account, D13).
 func (s *Service) revokeUserOAuthGrants(ctx context.Context, tx *store.Tx, userID string, now time.Time) error {
-	gs, err := store.Query(ctx, tx, func(r store.Scanner) (string, error) {
-		var id string
-		return id, r.Scan(&id)
-	}, `SELECT id FROM oauth_grants WHERE user_id = ? AND revoked_at IS NULL`, userID)
-	if err != nil {
-		return err
-	}
-	for _, id := range gs {
-		if _, err := s.revokeGrant(ctx, tx, id, "admin", now); err != nil {
-			return err
-		}
-	}
-	return nil
+	_, err := s.endGrants(ctx, tx, oauth.GrantSelector{UserID: userID}, "admin", now)
+	return err
 }
 
 // OAuthGrant is one connected app.
@@ -467,10 +352,11 @@ type OAuthGrant struct {
 // ListOAuthGrants returns active grants, newest first: one user's, or every
 // user's when userID is "".
 func (s *Service) ListOAuthGrants(ctx context.Context, userID string) ([]OAuthGrant, error) {
-	q := `SELECT g.id, g.user_id, g.client_ref, c.client_id, c.client_name, c.kind, g.grants, g.resource, g.created_at, g.last_used_at, g.expires_at,
+	q := `SELECT g.id, g.user_id, d.id, c.id, c.name, d.kind, g.scopes, g.resource, g.created_at, g.last_used_at, g.expires_at,
 		c.scopes, u.role
-		FROM oauth_grants g JOIN oauth_clients c ON c.id = g.client_ref JOIN users u ON u.id = g.user_id
-		WHERE g.revoked_at IS NULL AND (g.expires_at IS NULL OR g.expires_at > ?)`
+		FROM auth_oauth_grants g JOIN auth_oauth_clients c ON c.id = g.client_id JOIN oauth_client_details d ON d.client_id = c.id
+		JOIN users u ON u.id = g.user_id
+		WHERE g.revoked_at = 0 AND (g.expires_at = 0 OR g.expires_at > ?)`
 	args := []any{ms(s.now())}
 	if userID != "" {
 		q += ` AND g.user_id = ?`
@@ -479,24 +365,17 @@ func (s *Service) ListOAuthGrants(ctx context.Context, userID string) ([]OAuthGr
 	q += ` ORDER BY g.created_at DESC, g.id DESC`
 	return store.Query(ctx, s.db.R, func(r store.Scanner) (OAuthGrant, error) {
 		var g OAuthGrant
-		var grants string
-		var created int64
-		var used, exp sql.NullInt64
-		var own sql.NullString
-		var role string
+		var grants, own, role string
+		var created, used, exp int64
 		if err := r.Scan(&g.ID, &g.UserID, &g.ClientRef, &g.ClientID, &g.ClientName, &g.ClientKind, &grants, &g.Resource, &created, &used, &exp, &own, &role); err != nil {
 			return g, err
 		}
 		// Not more than the user's role, the allowlist and the client may hold now.
-		var clientOwn []Permission
-		if own.Valid {
-			clientOwn = permsFromJSON(own.String)
-		}
-		g.Scopes = s.liveScopes(permsFromJSON(grants), RolePermissions(Role(role)), clientOwn)
+		g.Scopes = s.liveScopes(permsFromJSON(grants), RolePermissions(Role(role)), ownScopes(own))
 		if g.Scopes == nil {
 			g.Scopes = []Permission{}
 		}
-		g.CreatedAt, g.LastUsedAt, g.ExpiresAt = time.UnixMilli(created).UTC(), fromMS(used), fromMS(exp)
+		g.CreatedAt, g.LastUsedAt, g.ExpiresAt = time.UnixMilli(created).UTC(), fromMSZero(used), fromMSZero(exp)
 		return g, nil
 	}, q, args...)
 }
@@ -509,45 +388,41 @@ func (s *Service) RevokeOAuthGrant(ctx context.Context, id, ownerID string) erro
 	if ownerID != "" {
 		reason = "user"
 	}
+	if id == "" {
+		return ErrNotFound // an empty id would select every grant of the user
+	}
 	return s.tx(ctx, func(tx *store.Tx) error {
-		g, err := s.oauthGrant(ctx, tx, id)
-		if err != nil {
-			return err
-		}
-		if ownerID != "" && g.userID != ownerID {
-			return ErrNotFound
-		}
-		ok, err := s.revokeGrant(ctx, tx, id, reason, now)
-		if err == nil && !ok {
+		n, err := s.endGrants(ctx, tx, oauth.GrantSelector{GrantID: id, UserID: ownerID}, reason, now)
+		if err == nil && n == 0 {
 			return ErrNotFound
 		}
 		return err
 	})
 }
 
-// PurgeOAuth deletes expired authorization requests, codes and tokens,
-// grants revoked or expired more than 30 days ago, and dynamic or metadata
-// document clients nobody has used for mcp.oauth.unused_client_ttl and that
-// hold no grant. Static clients are kept.
+// PurgeOAuth deletes expired authorization requests, what go-x keeps for a
+// day after its end (codes, tokens and grants, so that a replay is still
+// noticed), and dynamic or metadata document clients nobody has used for
+// mcp.oauth.unused_client_ttl and that hold no grant. Static clients are kept.
+// It also runs while OAuth is off.
 func (s *Service) PurgeOAuth(ctx context.Context) error {
 	now := s.now()
-	day, month := ms(now.Add(-24*time.Hour)), ms(now.Add(-30*24*time.Hour))
-	unused := ms(now.Add(-s.oauthOpts().UnusedClientTTL))
-	for _, q := range []struct {
-		sql  string
-		args []any
-	}{
-		{`DELETE FROM oauth_requests WHERE expires_at <= ?`, []any{ms(now)}},
-		// Used codes are kept a day so a replay still revokes the grant.
-		{`DELETE FROM oauth_codes WHERE expires_at < ?`, []any{day}},
-		{`DELETE FROM oauth_tokens WHERE expires_at <= ?`, []any{ms(now)}},
-		{`DELETE FROM oauth_grants WHERE revoked_at < ? OR expires_at < ?`, []any{month, month}},
-		{`DELETE FROM oauth_clients WHERE kind IN ('dcr', 'cimd') AND coalesce(last_used_at, created_at) < ?
-			AND NOT EXISTS (SELECT 1 FROM oauth_grants g WHERE g.client_ref = oauth_clients.id)`, []any{unused}},
-	} {
-		if _, err := s.db.W.ExecContext(ctx, q.sql, q.args...); err != nil {
+	if err := s.oauthStore.PurgeRequests(ctx, now); err != nil {
+		return err
+	}
+	if err := s.oauthStore.Purge(ctx, now.Add(-24*time.Hour)); err != nil {
+		return err
+	}
+	s.oauthBackoff.Prune(now.Add(-ratelimit.DefaultDecay))
+	return s.tx(ctx, func(tx *store.Tx) error {
+		if _, err := tx.ExecContext(ctx, `DELETE FROM oauth_request_bindings WHERE expires_at <= ?`, ms(now)); err != nil {
 			return err
 		}
-	}
-	return nil
+		_, err := tx.ExecContext(ctx, `DELETE FROM auth_oauth_clients
+			WHERE CASE last_used_at WHEN 0 THEN created_at ELSE last_used_at END < ?
+			AND EXISTS (SELECT 1 FROM oauth_client_details d WHERE d.client_id = auth_oauth_clients.id AND d.kind IN ('dcr', 'cimd'))
+			AND NOT EXISTS (SELECT 1 FROM auth_oauth_grants g WHERE g.client_id = auth_oauth_clients.id)`,
+			ms(now.Add(-s.oauthOpts().UnusedClientTTL)))
+		return err
+	})
 }

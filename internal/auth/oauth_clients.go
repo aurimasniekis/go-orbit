@@ -6,9 +6,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"slices"
-	"strings"
 	"time"
+
+	"github.com/aurimasniekis/go-x/auth/oauth"
 
 	"github.com/aurimasniekis/go-orbit/internal/audit"
 	"github.com/aurimasniekis/go-orbit/internal/platform/ids"
@@ -37,31 +39,42 @@ type OAuthClient struct {
 	Revision        int64        `json:"revision"`
 	// HasPendingRequest is set by ListOAuthClients when an app's consent request is open. Such a client is not unused: eviction spares it too.
 	HasPendingRequest bool `json:"has_pending_request,omitempty" doc:"A connection request for this client is waiting for a decision. Listing only."`
+
+	// secret returns what AuthenticateOAuthClient accepted, for go-x to check
+	// again with the token request; nil for a public client. It is a function
+	// so that printing a client never shows it.
+	secret func() string
 }
 
 // Confidential reports whether the client authenticates with a secret.
 func (c *OAuthClient) Confidential() bool { return c.AuthMethod != OAuthAuthNone }
 
-const oauthClientCols = `id, client_id, kind, client_name, client_uri, redirect_uris, grant_types, auth_method, created_by,
-	secret_rotated_at, created_at, updated_at, last_used_at, revision, scopes, secret_last4`
+// A client is go-x's record (auth_oauth_clients, whose id is the client_id)
+// with Orbit's details.
+const (
+	oauthClientCols = `d.id, c.id, d.kind, c.name, c.uri, c.redirect_uris, c.auth_method, d.created_by, d.secret_rotated_at, c.created_at,
+	d.updated_at, c.last_used_at, d.revision, c.scopes, d.secret_last4`
+	oauthClientFrom = ` FROM auth_oauth_clients c JOIN oauth_client_details d ON d.client_id = c.id `
+)
 
 func scanOAuthClient(sc store.Scanner) (*OAuthClient, error) {
 	var c OAuthClient
-	var redirects, grants string
-	var by, scopes, last4 sql.NullString
-	var rotated, used sql.NullInt64
-	var created, updated int64
-	if err := sc.Scan(&c.ID, &c.ClientID, &c.Kind, &c.Name, &c.ClientURI, &redirects, &grants, &c.AuthMethod, &by,
-		&rotated, &created, &updated, &used, &c.Revision, &scopes, &last4); err != nil {
+	var redirects, scopes string
+	var by, last4 sql.NullString
+	var rotated sql.NullInt64
+	var created, updated, used int64
+	if err := sc.Scan(&c.ID, &c.ClientID, &c.Kind, &c.Name, &c.ClientURI, &redirects, &c.AuthMethod, &by, &rotated,
+		&created, &updated, &used, &c.Revision, &scopes, &last4); err != nil {
 		return nil, err
 	}
 	_ = json.Unmarshal([]byte(redirects), &c.RedirectURIs)
-	_ = json.Unmarshal([]byte(grants), &c.GrantTypes)
-	c.CreatedBy, c.SecretLast4 = by.String, last4.String
-	if scopes.Valid {
-		c.Scopes = permsFromJSON(scopes.String)
+	c.GrantTypes = slices.Clone(oauthGrantTypes)
+	if c.AuthMethod == "" {
+		c.AuthMethod = OAuthAuthNone
 	}
-	c.SecretRotatedAt, c.LastUsedAt = fromMS(rotated), fromMS(used)
+	c.CreatedBy, c.SecretLast4 = by.String, last4.String
+	c.Scopes = ownScopes(scopes)
+	c.SecretRotatedAt, c.LastUsedAt = fromMS(rotated), fromMSZero(used)
 	c.CreatedAt, c.UpdatedAt = time.UnixMilli(created).UTC(), time.UnixMilli(updated).UTC()
 	return &c, nil
 }
@@ -117,7 +130,7 @@ func (s *Service) CreateOAuthClient(ctx context.Context, in OAuthClientInput) (*
 		return nil, "", ValidationError{"kind", "must be dcr, cimd or static"}
 	}
 	if in.Kind == OAuthKindCIMD {
-		if !strings.HasPrefix(in.ClientID, "https://") || len(in.ClientID) > 2048 {
+		if !IsMetadataClientID(in.ClientID) || len(in.ClientID) > maxOAuthClientID {
 			return nil, "", ValidationError{"client_id", "a metadata document client id must be an https URL"}
 		}
 	} else if in.ClientID != "" {
@@ -127,13 +140,11 @@ func (s *Service) CreateOAuthClient(ctx context.Context, in OAuthClientInput) (*
 	if err != nil {
 		return nil, "", err
 	}
-	var scopes any
 	var clientScopes []Permission
 	if in.Kind == OAuthKindStatic {
 		if clientScopes, err = s.cleanClientScopes(in.Scopes, true); err != nil {
 			return nil, "", err
 		}
-		scopes = jsonList(clientScopes)
 	} else if in.Scopes != nil {
 		return nil, "", ValidationError{"scopes", "only static clients have their own scopes"}
 	}
@@ -158,11 +169,14 @@ func (s *Service) CreateOAuthClient(ctx context.Context, in OAuthClientInput) (*
 		createdBy, c.CreatedBy = p.UserID, p.UserID
 	}
 	var secret string
-	var secretHash, last4 any
+	var last4 any
+	rec := oauth.Client{ID: c.ClientID, Name: c.Name, URI: c.ClientURI, RedirectURIs: redirects, Scopes: scopeNames(clientScopes),
+		CreatedAt: now, Managed: in.Kind == OAuthKindStatic}
 	if c.Confidential() {
 		secret = newClientSecret()
-		secretHash, c.SecretLast4 = sha256Hex(secret), secretLast4(secret)
+		c.SecretLast4 = secretLast4(secret)
 		last4 = c.SecretLast4
+		rec.AuthMethod, rec.SecretDigest = c.AuthMethod, oauthDigest(secret)
 	}
 	var fetched, cache, ip any
 	if in.FetchedAt != nil {
@@ -180,14 +194,14 @@ func (s *Service) CreateOAuthClient(ctx context.Context, in OAuthClientInput) (*
 				return err
 			}
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO oauth_clients (id, client_id, kind, client_name, client_uri, redirect_uris, grant_types,
-			auth_method, client_secret_hash, secret_last4, scopes, created_by, metadata, fetched_at, cache_until, registered_ip, created_at,
-			updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			c.ID, c.ClientID, c.Kind, c.Name, c.ClientURI, jsonList(c.RedirectURIs), jsonList(c.GrantTypes), c.AuthMethod,
-			secretHash, last4, scopes, createdBy, meta, fetched, cache, ip, ms(now), ms(now)); err != nil {
-			if strings.Contains(err.Error(), "UNIQUE") {
-				return ValidationError{"client_id", "a client with this id is already registered"}
-			}
+		if err := s.oauthStore.InsertClientTx(ctx, tx, rec); errors.Is(err, oauth.ErrClientExists) {
+			return ValidationError{"client_id", "a client with this id is already registered"}
+		} else if err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO oauth_client_details (client_id, id, kind, secret_last4, created_by, metadata, fetched_at,
+			cache_until, registered_ip, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			c.ClientID, c.ID, c.Kind, last4, createdBy, meta, fetched, cache, ip, ms(now)); err != nil {
 			return err
 		}
 		details := map[string]any{"kind": c.Kind, "client_id": truncate(c.ClientID, 200), "client_name": c.Name, "auth_method": c.AuthMethod,
@@ -206,16 +220,24 @@ func (s *Service) CreateOAuthClient(ctx context.Context, in OAuthClientInput) (*
 
 // OAuthClientByID returns a client by its ocl_ id.
 func (s *Service) OAuthClientByID(ctx context.Context, id string) (*OAuthClient, error) {
-	return s.oauthClient(ctx, s.db.R, `id = ?`, id)
+	return s.oauthClient(ctx, s.db.R, id)
 }
 
 // OAuthClientByClientID returns a client by its OAuth client_id.
 func (s *Service) OAuthClientByClientID(ctx context.Context, clientID string) (*OAuthClient, error) {
-	return s.oauthClient(ctx, s.db.R, `client_id = ?`, clientID)
+	return s.oauthClientByClientID(ctx, s.db.R, clientID)
 }
 
-func (s *Service) oauthClient(ctx context.Context, q store.Execer, where string, arg any) (*OAuthClient, error) {
-	c, err := scanOAuthClient(q.QueryRowContext(ctx, `SELECT `+oauthClientCols+` FROM oauth_clients WHERE `+where, arg))
+func (s *Service) oauthClient(ctx context.Context, q store.Execer, id string) (*OAuthClient, error) {
+	return oneOAuthClient(ctx, q, `d.id = ?`, id)
+}
+
+func (s *Service) oauthClientByClientID(ctx context.Context, q store.Execer, clientID string) (*OAuthClient, error) {
+	return oneOAuthClient(ctx, q, `c.id = ?`, clientID)
+}
+
+func oneOAuthClient(ctx context.Context, q store.Execer, where, arg string) (*OAuthClient, error) {
+	c, err := scanOAuthClient(q.QueryRowContext(ctx, `SELECT `+oauthClientCols+oauthClientFrom+`WHERE `+where, arg))
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -230,19 +252,19 @@ func (s *Service) ListOAuthClients(ctx context.Context) ([]OAuthClient, error) {
 			return OAuthClient{}, err
 		}
 		return *c, nil
-	}, `SELECT `+oauthClientCols+` FROM oauth_clients ORDER BY created_at DESC, id DESC`)
+	}, `SELECT `+oauthClientCols+oauthClientFrom+`ORDER BY c.created_at DESC, d.id DESC`)
 	if err != nil {
 		return nil, err
 	}
 	pending, err := store.Query(ctx, s.db.R, func(r store.Scanner) (string, error) {
-		var ref string
-		return ref, r.Scan(&ref)
-	}, `SELECT DISTINCT client_ref FROM oauth_requests WHERE expires_at > ?`, ms(s.now()))
+		var id string
+		return id, r.Scan(&id)
+	}, `SELECT DISTINCT client_id FROM auth_oauth_requests WHERE expires_at > ?`, ms(s.now()))
 	if err != nil {
 		return nil, err
 	}
 	for i := range out {
-		out[i].HasPendingRequest = slices.Contains(pending, out[i].ID)
+		out[i].HasPendingRequest = slices.Contains(pending, out[i].ClientID)
 	}
 	return out, nil
 }
@@ -252,15 +274,15 @@ func (s *Service) ListOAuthClients(ctx context.Context) ([]OAuthClient, error) {
 func (s *Service) DeleteOAuthClient(ctx context.Context, id string) error {
 	now := s.now()
 	return s.tx(ctx, func(tx *store.Tx) error {
-		c, err := s.oauthClient(ctx, tx, `id = ?`, id)
+		c, err := s.oauthClient(ctx, tx, id)
 		if err != nil {
 			return err
 		}
 		var grants int
-		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM oauth_grants WHERE client_ref = ? AND revoked_at IS NULL`, id).Scan(&grants); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM auth_oauth_grants WHERE client_id = ? AND revoked_at = 0`, c.ClientID).Scan(&grants); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `DELETE FROM oauth_clients WHERE id = ?`, id); err != nil {
+		if err := s.oauthStore.DeleteClientTx(ctx, tx, c.ClientID); err != nil {
 			return err
 		}
 		return audit.Record(ctx, tx, now, audit.Entry{Action: "oauth.client.delete", TargetKind: "oauth_client", TargetID: id,
@@ -276,7 +298,7 @@ func (s *Service) RotateOAuthClientSecret(ctx context.Context, id string, revisi
 	secret := newClientSecret()
 	var out *OAuthClient
 	err := s.tx(ctx, func(tx *store.Tx) error {
-		c, err := s.oauthClient(ctx, tx, `id = ?`, id)
+		c, err := s.oauthClient(ctx, tx, id)
 		if err != nil {
 			return err
 		}
@@ -286,15 +308,19 @@ func (s *Service) RotateOAuthClientSecret(ctx context.Context, id string, revisi
 		if revision != 0 && revision != c.Revision {
 			return ErrRevisionMismatch
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE oauth_clients SET client_secret_hash = ?, secret_last4 = ?, secret_rotated_at = ?,
-			updated_at = ?, revision = revision + 1 WHERE id = ?`, sha256Hex(secret), secretLast4(secret), ms(now), ms(now), id); err != nil {
+		// No grace period: the old secret ends here.
+		if err := s.oauthStore.RotateClientSecretTx(ctx, tx, c.ClientID, oauthDigest(secret), time.Time{}); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE oauth_client_details SET secret_last4 = ?, secret_rotated_at = ?, updated_at = ?,
+			revision = revision + 1 WHERE id = ?`, secretLast4(secret), ms(now), ms(now), id); err != nil {
 			return err
 		}
 		if err := audit.Record(ctx, tx, now, audit.Entry{Action: "oauth.client.secret_rotate", TargetKind: "oauth_client", TargetID: id,
 			Details: map[string]any{"client_id": c.ClientID}}); err != nil {
 			return err
 		}
-		out, err = s.oauthClient(ctx, tx, `id = ?`, id)
+		out, err = s.oauthClient(ctx, tx, id)
 		return err
 	})
 	if err != nil {
@@ -321,7 +347,7 @@ func (s *Service) UpdateOAuthClient(ctx context.Context, id string, in OAuthClie
 	now := s.now()
 	var out *OAuthClient
 	err := s.tx(ctx, func(tx *store.Tx) error {
-		c, err := s.oauthClient(ctx, tx, `id = ?`, id)
+		c, err := s.oauthClient(ctx, tx, id)
 		if err != nil {
 			return err
 		}
@@ -372,17 +398,15 @@ func (s *Service) UpdateOAuthClient(ctx context.Context, id string, in OAuthClie
 			out = c
 			return nil
 		}
-		var scopes any // NULL stays NULL: any allowed scope
-		if c.Scopes != nil {
-			scopes = jsonList(c.Scopes)
+		if err := s.oauthStore.UpdateClientTx(ctx, tx, oauth.Client{ID: c.ClientID, Name: c.Name, URI: c.ClientURI,
+			RedirectURIs: c.RedirectURIs, Scopes: scopeNames(c.Scopes)}); err != nil {
+			return err
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE oauth_clients SET client_name = ?, client_uri = ?, redirect_uris = ?, scopes = ?,
-			updated_at = ?, revision = revision + 1 WHERE id = ?`, c.Name, c.ClientURI, jsonList(c.RedirectURIs), scopes,
-			ms(now), id); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE oauth_client_details SET updated_at = ?, revision = revision + 1 WHERE id = ?`, ms(now), id); err != nil {
 			return err
 		}
 		if rules {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM oauth_requests WHERE client_ref = ? AND decided_at IS NULL`, id); err != nil {
+			if err := dropOAuthRequests(ctx, tx, c.ClientID); err != nil {
 				return err
 			}
 		}
@@ -390,7 +414,7 @@ func (s *Service) UpdateOAuthClient(ctx context.Context, id string, in OAuthClie
 			Details: updateAuditDetails(c.ClientID, c.Name, changed, c.RedirectURIs, c.Scopes)}); err != nil {
 			return err
 		}
-		out, err = s.oauthClient(ctx, tx, `id = ?`, id)
+		out, err = s.oauthClient(ctx, tx, id)
 		return err
 	})
 	if err != nil {
@@ -510,18 +534,14 @@ type OAuthClientCredentials struct {
 // time. Every failure is invalid_client.
 func (s *Service) AuthenticateOAuthClient(ctx context.Context, cr OAuthClientCredentials) (*OAuthClient, error) {
 	fail := oauthErr(OAuthInvalidClient, "client authentication failed")
-	if cr.ClientID == "" || len(cr.ClientID) > 2048 {
+	if cr.ClientID == "" || len(cr.ClientID) > maxOAuthClientID {
 		return nil, fail
 	}
-	var hash sql.NullString
-	c, err := scanOAuthClient(s.db.R.QueryRowContext(ctx, `SELECT `+oauthClientCols+` FROM oauth_clients WHERE client_id = ?`, cr.ClientID))
-	if errors.Is(err, sql.ErrNoRows) {
+	c, err := s.OAuthClientByClientID(ctx, cr.ClientID)
+	if errors.Is(err, ErrNotFound) {
 		return nil, fail
 	}
 	if err != nil {
-		return nil, err
-	}
-	if err := s.db.R.QueryRowContext(ctx, `SELECT client_secret_hash FROM oauth_clients WHERE id = ?`, c.ID).Scan(&hash); err != nil {
 		return nil, err
 	}
 	if !c.Confidential() {
@@ -530,12 +550,27 @@ func (s *Service) AuthenticateOAuthClient(ctx context.Context, cr OAuthClientCre
 		}
 		return c, nil
 	}
-	ok := cr.Method == c.AuthMethod && cr.Secret != "" && hash.Valid &&
-		subtle.ConstantTimeCompare([]byte(sha256Hex(cr.Secret)), []byte(hash.String)) == 1
-	if !ok {
+	var digest []byte
+	if err := s.db.R.QueryRowContext(ctx, `SELECT secret_digest FROM auth_oauth_clients WHERE id = ?`, c.ClientID).Scan(&digest); errors.Is(err, sql.ErrNoRows) {
+		return nil, fail // deleted since
+	} else if err != nil {
+		return nil, err
+	}
+	if cr.Method != c.AuthMethod || cr.Secret == "" || subtle.ConstantTimeCompare(oauthDigest(cr.Secret), digest) != 1 {
 		s.auditDirect(ctx, audit.Entry{Action: "oauth.client.authenticate", Outcome: audit.Failed, TargetKind: "oauth_client",
 			TargetID: c.ID, Details: map[string]any{"client_id": c.ClientID, "method": cr.Method}})
 		return nil, fail
 	}
+	c.secret = func() string { return cr.Secret }
 	return c, nil
+}
+
+// withCredentials adds the client's authentication to a token or revocation
+// request for go-x. The registered method was checked before.
+func (c *OAuthClient) withCredentials(form url.Values) url.Values {
+	form.Set("client_id", c.ClientID)
+	if c.secret != nil {
+		form.Set("client_secret", c.secret())
+	}
+	return form
 }

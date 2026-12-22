@@ -2,9 +2,9 @@ package auth
 
 import (
 	"context"
-	"database/sql"
 	"errors"
 
+	"github.com/aurimasniekis/go-x/auth/oauth"
 	"github.com/aurimasniekis/go-x/auth/session"
 	"github.com/aurimasniekis/go-x/auth/token"
 )
@@ -59,29 +59,21 @@ func (s *Service) PrincipalFor(ctx context.Context, c Credential) (*Principal, e
 		if s.o.OAuth == nil || !s.o.OAuth.Enabled {
 			return nil, ErrCredentialInvalid
 		}
-		var userID, grants, resource, clientID string
-		var clientScopes sql.NullString
-		var exp, rev sql.NullInt64
-		err := s.db.R.QueryRowContext(ctx, `SELECT g.user_id, g.grants, g.resource, g.expires_at, g.revoked_at, c.client_id, c.scopes
-			FROM oauth_grants g JOIN oauth_clients c ON c.id = g.client_ref WHERE g.id = ?`, c.TokenID).
-			Scan(&userID, &grants, &resource, &exp, &rev, &clientID, &clientScopes)
-		if err != nil || userID != c.UserID || rev.Valid || (exp.Valid && now.UnixMilli() >= exp.Int64) || resource != s.OAuthResource() {
+		g, err := s.oauthStore.Grant(ctx, c.TokenID)
+		if errors.Is(err, oauth.ErrNotFound) {
 			return nil, ErrCredentialInvalid
 		}
-		u, err := s.userByID(ctx, s.db.R, userID)
-		if err != nil || u.Disabled {
+		if err != nil {
+			return nil, err
+		}
+		if g.UserID != c.UserID || !g.Active(now) {
 			return nil, ErrCredentialInvalid
 		}
-		var own []Permission
-		if clientScopes.Valid {
-			own = permsFromJSON(clientScopes.String)
+		p, err := s.grantPrincipal(ctx, &g)
+		if errors.Is(err, ErrNotFound) {
+			return nil, ErrCredentialInvalid
 		}
-		perms := map[Permission]bool{}
-		for _, p := range s.liveScopes(permsFromJSON(grants), RolePermissions(u.Role), own) {
-			perms[p] = true
-		}
-		return &Principal{Kind: KindToken, UserID: u.ID, Username: u.Username, Role: u.Role, Perms: perms,
-			AuthMethod: "oauth", TokenID: c.TokenID, ClientID: clientID, Resource: resource}, nil
+		return p, err
 	case c.SessionID != "":
 		sess, err := s.sessions.ValidateID(ctx, c.SessionID)
 		if errors.Is(err, session.ErrUnauthorized) || (err == nil && sess.UserID != c.UserID) {

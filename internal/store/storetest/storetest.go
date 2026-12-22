@@ -14,9 +14,10 @@ import (
 )
 
 // BusyCommits makes the first commit of every write transaction fail as busy
-// while armed, so that each transaction runs twice. The session store's
-// own transactions are left alone: they look up the session of every request,
-// and would use up the failure meant for the write it makes.
+// while armed, so that each transaction runs twice. The own transactions of
+// go-x's session and OAuth stores are left alone: they look up the session,
+// client or token of a request, and would use up the failure meant for the
+// write it makes.
 type BusyCommits struct {
 	mu      sync.Mutex
 	armed   bool
@@ -47,7 +48,7 @@ func (b *BusyCommits) Disarm() int {
 }
 
 func (b *BusyCommits) commit(name string) error {
-	if strings.HasPrefix(name, "session.") {
+	if strings.HasPrefix(name, "session.") || strings.HasPrefix(name, "oauth.") {
 		return nil
 	}
 	b.mu.Lock()

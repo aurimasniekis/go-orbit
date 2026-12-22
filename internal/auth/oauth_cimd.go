@@ -17,6 +17,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/aurimasniekis/go-x/auth/oauth"
+
 	"github.com/aurimasniekis/go-orbit/internal/audit"
 	"github.com/aurimasniekis/go-orbit/internal/platform/netpolicy"
 	"github.com/aurimasniekis/go-orbit/internal/store"
@@ -28,7 +30,7 @@ import (
 // https://chatgpt.com/oauth/client.json. Orbit fetches the document when the
 // client starts an authorization request, through netpolicy (public
 // addresses only, https only, no redirects, time and size caps), validates
-// it and keeps it in oauth_clients as a cimd client. The copy is reused until
+// it and keeps it as a stored client of kind cimd. The copy is reused until
 // its HTTP cache lifetime ends, clamped to [CIMDMinCache, CIMDMaxCache]; a
 // refetch that fails for a transient reason (network, timeout, 5xx) still
 // uses a copy fetched less than CIMDMaxCache ago. logo_uri, client_uri and
@@ -78,10 +80,10 @@ func IsMetadataClientID(clientID string) bool { return strings.HasPrefix(clientI
 
 // checkMetadataURL applies the draft's rules for a client_id URL: https,
 // a host, a path, no fragment, no user information, no dot segments, at
-// most 2 KiB.
+// most 1024 characters (go-x's limit for a client_id).
 func checkMetadataURL(raw string) error {
-	if len(raw) > 2048 {
-		return cimdErr("the client_id URL is longer than 2048 characters")
+	if len(raw) > maxOAuthClientID {
+		return cimdErr("the client_id URL is longer than 1024 characters")
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.Opaque != "" {
@@ -409,7 +411,7 @@ func (s *Service) ResolveOAuthClient(ctx context.Context, clientID string) (*OAu
 // (stale) copy exists and when it was fetched.
 func (s *Service) cachedMetadataClient(ctx context.Context, clientID string) (c *OAuthClient, found bool, fetched sql.NullInt64, err error) {
 	var until sql.NullInt64
-	err = s.db.R.QueryRowContext(ctx, `SELECT fetched_at, cache_until FROM oauth_clients WHERE client_id = ? AND kind = 'cimd'`, clientID).Scan(&fetched, &until)
+	err = s.db.R.QueryRowContext(ctx, `SELECT fetched_at, cache_until FROM oauth_client_details WHERE client_id = ? AND kind = 'cimd'`, clientID).Scan(&fetched, &until)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		return nil, false, sql.NullInt64{}, nil
@@ -482,7 +484,7 @@ func (s *Service) refreshMetadataClient(ctx context.Context, clientID string, fo
 		return c, err
 	}
 	err = s.tx(ctx, func(tx *store.Tx) error {
-		old, err := s.oauthClient(ctx, tx, `client_id = ?`, clientID)
+		old, err := s.oauthClientByClientID(ctx, tx, clientID)
 		if err != nil {
 			return err
 		}
@@ -502,10 +504,15 @@ func (s *Service) refreshMetadataClient(ctx context.Context, clientID string, fo
 		if changed {
 			bump = 1
 		}
-		if _, err := tx.ExecContext(ctx, `UPDATE oauth_clients SET client_name = ?, client_uri = ?, redirect_uris = ?, metadata = ?,
-			fetched_at = ?, cache_until = ?, updated_at = CASE WHEN ? = 1 THEN ? ELSE updated_at END, revision = revision + ?
-			WHERE id = ?`, in.Name, in.ClientURI, jsonList(in.RedirectURIs), string(in.Metadata), ms(now), ms(until),
-			bump, ms(now), bump, old.ID); err != nil {
+		if changed {
+			if err := s.oauthStore.UpdateClientTx(ctx, tx, oauth.Client{ID: old.ClientID, Name: in.Name, URI: in.ClientURI,
+				RedirectURIs: in.RedirectURIs}); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE oauth_client_details SET metadata = ?, fetched_at = ?, cache_until = ?,
+			updated_at = CASE WHEN ? = 1 THEN ? ELSE updated_at END, revision = revision + ? WHERE id = ?`,
+			string(in.Metadata), ms(now), ms(until), bump, ms(now), bump, old.ID); err != nil {
 			return err
 		}
 		if !changed {
@@ -514,7 +521,7 @@ func (s *Service) refreshMetadataClient(ctx context.Context, clientID string, fo
 		if redirectsChanged {
 			// Requests started under the old redirect URIs are dropped, as when
 			// an administrator changes a static client's.
-			if _, err := tx.ExecContext(ctx, `DELETE FROM oauth_requests WHERE client_ref = ? AND decided_at IS NULL`, old.ID); err != nil {
+			if err := dropOAuthRequests(ctx, tx, old.ClientID); err != nil {
 				return err
 			}
 		}

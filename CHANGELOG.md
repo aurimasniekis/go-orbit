@@ -15,7 +15,8 @@ secrets with go-x keyring. Stage D moves the API errors onto go-x apperr and hum
 mcpserver: **the format of API errors changes** (below). Stage F moves the event outbox and the change feed behind live
 updates onto go-x outbox and changefeed. Stage G3 moves browser sessions onto go-x auth/session: **signed-in browsers stay
 signed in**. Stage G4 moves API tokens onto go-x auth/token; **existing tokens keep
-working**, with the same ids and expiry. Stage G1 makes the audit log a hash chain on go-x auditchain: **the audit
+working**, with the same ids and expiry. Stage G5 moves the OAuth server for MCP apps onto go-x auth/oauth: **connected apps stay
+connected** and clients keep their ID and secret (below). Stage G1 makes the audit log a hash chain on go-x auditchain: **the audit
 history starts anew** (below). Stage G2 moves single sign-on onto go-x auth/oidc: **check your provider and
 `http.public_url` before the upgrade** (see the upgrade guide). Linked identities keep working. Stored passwords,
 authenticator secrets and recovery codes keep working.
@@ -27,6 +28,15 @@ UI. The `.pre-<version>.bak` copy written before the upgrade keeps them; with
 `orbit admin audit verify` checks that no stored entry was edited, deleted or reordered, and prints the head of the
 chain; keep that head elsewhere and pass it as `--head` to notice removed or rewritten entries. The listing keeps its
 fields and filters; a page cursor from before the upgrade is refused. The `action` filter is case-sensitive: `action=AUTH.` no longer matches `auth.` entries, and every stored action is lower case.
+
+**OAuth for MCP apps.** Connections, tokens, clients and remembered permissions are copied at the upgrade. A connection
+request that is open at that moment has to be started again from the app. Going back to a backup brings ended connections
+and changed client secrets back (see the upgrade guide). What changes:
+
+- Revoked and expired connections are removed after a day instead of 30 days; the audit log keeps the record.
+- Redirect URIs must be plain ASCII without spaces or backslashes, and http is accepted only for exactly `localhost`,
+  `127.0.0.1` and `[::1]`. The URL of a client metadata document may have at most 1024 characters.
+- Authorization codes (`orb_ac_`) and request ids (`orb_rq_`) have a prefix now, and are redacted from logs.
 
 **The first start converts the migrations table** and, by default, writes a `.pre-<version>.bak` copy first. Going back
 to 0.4 or older after that is not supported: restore a backup made before the upgrade

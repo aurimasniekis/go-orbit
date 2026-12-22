@@ -11,14 +11,17 @@ import (
 	"github.com/aurimasniekis/go-orbit/internal/config"
 )
 
-// A start stops when the table of pending sign-ins is not the one go-x reads.
-func TestStartVerifiesOIDCStates(t *testing.T) {
+// A start stops when the tables of pending sign-ins or of OAuth are not the
+// ones go-x reads.
+func TestStartVerifiesAuthTables(t *testing.T) {
 	for name, tc := range map[string]struct {
 		change string
 		want   error
 	}{
 		"missing column": {"ALTER TABLE auth_oidc_states DROP COLUMN reauth", sqlitedb.ErrSchemaMismatch},
 		"missing table":  {"DROP TABLE auth_oidc_states", sqlitedb.ErrTableMissing},
+		"OAuth column":   {"ALTER TABLE auth_oauth_grants DROP COLUMN revoke_reason", sqlitedb.ErrSchemaMismatch},
+		"OAuth table":    {"DROP TABLE auth_oauth_codes", sqlitedb.ErrTableMissing},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir := t.TempDir()

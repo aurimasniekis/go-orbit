@@ -66,6 +66,11 @@ type Service struct {
 	// API tokens; tokenStore reads inside a transaction.
 	tokens     *token.Manager[tokenScope]
 	tokenStore sqlstore.TokenStore[tokenScope]
+	// The OAuth authorization server, built on first use. Its store also
+	// works while OAuth is off.
+	oauthServer  func() (*oauthServer, error)
+	oauthStore   *sqlstore.OAuthStore[oauthPayload]
+	oauthBackoff *oauthBackoffStore
 	// userCreated runs inside the transaction that creates a user.
 	userCreated []func(ctx context.Context, tx *store.Tx, now time.Time, u User) error
 	// Client metadata document resolutions in flight, and the fetcher used
@@ -130,6 +135,8 @@ func New(db *store.DB, clk clock.Clock, o Options, log *slog.Logger, m *obs.Metr
 	}
 	s.sessions = s.newSessions()
 	s.tokens, s.tokenStore = s.newTokens()
+	s.oauthStore, s.oauthBackoff = newOAuthStores(db)
+	s.oauthServer = sync.OnceValues(s.newOAuthServer)
 	if o.OIDC != nil {
 		s.oidc = s.newOIDCClient(*o.OIDC)
 	}
@@ -159,6 +166,9 @@ func fromMS(v sql.NullInt64) *time.Time {
 	t := time.UnixMilli(v.Int64).UTC()
 	return &t
 }
+
+// fromMSZero is fromMS for go-x columns, where 0 means not set.
+func fromMSZero(v int64) *time.Time { return fromMS(sql.NullInt64{Int64: v, Valid: v != 0}) }
 
 func sha256Hex(s string) string {
 	h := sha256.Sum256([]byte(s))
