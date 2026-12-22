@@ -53,9 +53,10 @@ func (a *App) secretKey(inUse bool) ([]byte, error) {
 // openSecrets loads the keyring that seals secrets stored in the database,
 // and seals again what Orbit 0.4 and older stored.
 //
-// That happens once, after a backup, in one transaction. A start that is
-// interrupted anywhere leaves the old values, or the new ones, and the next
-// start does what is left. Before anything is written, the key must open at
+// That happens once, after a backup, in one transaction; the database file is
+// then rewritten (vacuumIfDue). A start that is interrupted anywhere leaves the
+// old values, or the new ones, and the next start does what is left. Before
+// anything is written, the key must open at
 // least one of the old sealed values: with a wrong key the keyring would be
 // bound to it and the old values lost to the right one.
 func (a *App) openSecrets(ctx context.Context) (*secretbox.Box, error) {
@@ -106,6 +107,9 @@ func (a *App) openSecrets(ctx context.Context) (*secretbox.Box, error) {
 			return nil, fmt.Errorf("seal stored secrets with the keyring: %w", err)
 		}
 	}
+	if err := a.vacuumIfDue(ctx); err != nil {
+		return nil, err
+	}
 	return box, nil
 }
 
@@ -140,6 +144,13 @@ func (a *App) reseal(ctx context.Context, legacy *secretbox.Legacy, box *secretb
 			}
 			done++
 		}
+		if done > 0 {
+			// Recorded with the new values, so that a start stopped before
+			// the VACUUM leaves it to the next one.
+			if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO vacuum_due(id) VALUES (1)`); err != nil {
+				return err
+			}
+		}
 		return nil
 	})
 	if err != nil {
@@ -149,10 +160,6 @@ func (a *App) reseal(ctx context.Context, legacy *secretbox.Legacy, box *secretb
 		return err
 	}
 	if done > 0 {
-		// The old pages stay in the database file until a checkpoint.
-		if _, err := a.DB.W.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
-			a.Log.WarnContext(ctx, "secrets.checkpoint_failed", "err", err)
-		}
 		a.Log.InfoContext(ctx, "secrets.resealed", "values", done)
 	}
 	for f, n := range unreadable {
@@ -160,6 +167,48 @@ func (a *App) reseal(ctx context.Context, legacy *secretbox.Legacy, box *secretb
 			"hint", "sealed with another key; rotate the persona's secret or reconnect the calendar account")
 	}
 	return nil
+}
+
+// vacuumIfDue rewrites the database file after a re-seal. Text that 0.4 and
+// older deleted or replaced, authenticator secrets among it, is still in the
+// file's free space, where only a VACUUM removes it. A failure does not stop
+// the start: the VACUUM stays due, and the next start tries again.
+func (a *App) vacuumIfDue(ctx context.Context) error {
+	var due int
+	if err := a.DB.R.QueryRowContext(ctx, `SELECT count(*) FROM vacuum_due`).Scan(&due); err != nil {
+		return err
+	}
+	if due == 0 {
+		return nil
+	}
+	if a.beforeVacuum != nil {
+		if err := a.beforeVacuum(); err != nil {
+			return err
+		}
+	}
+	if err := a.vacuum(ctx); err != nil {
+		a.Log.WarnContext(ctx, "secrets.vacuum_failed", "err", err,
+			"hint", "old secrets can still be read in the database file. Free disk space (twice the size of the database, "+
+				"beside it and in TMPDIR), stop other processes that use the database, and restart Orbit to try again")
+	}
+	return nil
+}
+
+func (a *App) vacuum(ctx context.Context) error {
+	if _, err := a.DB.W.ExecContext(ctx, `VACUUM`); err != nil {
+		return err
+	}
+	// The old pages stay in the database file and its WAL until a checkpoint,
+	// which reports a reader in its way as a result, not as an error.
+	var busy, frames, moved int
+	if err := a.DB.W.QueryRowContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &frames, &moved); err != nil {
+		return err
+	}
+	if busy != 0 {
+		return errors.New("the checkpoint was blocked by another process")
+	}
+	_, err := a.DB.W.ExecContext(ctx, `DELETE FROM vacuum_due`)
+	return err
 }
 
 func opensAny(l *secretbox.Legacy, old []storedSecret) bool {

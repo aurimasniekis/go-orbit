@@ -324,9 +324,13 @@ widening what a calendar account can reach.
 `keyring`: one data key per purpose, stored in the database and wrapped by `secrets.key`. Secrets it only verifies
 are hashed. Operator secrets come from the environment or a file, never the YAML file or the command line. When no
 key is configured, one is generated beside the database. A start with another key than the stored secrets' is refused.
+After the values of 0.4 and older are sealed, the database file is rewritten with `VACUUM`, which needs up to twice
+its size in free disk space. A failed `VACUUM` is warned about and tried again at the next start; it does not stop the
+server.
 **Why.** A database copy alone does not reveal third-party credentials or authenticators, and a first start needs no
 setup. Refusing a wrong key keeps new values from being sealed with a key that the old ones do not have.
-**Rejected.** Plain storage, and refusing to start without a configured key.
+**Rejected.** Plain storage, refusing to start without a configured key, and relying on `secure_delete` during the
+conversion, which leaves what was deleted or replaced before it in the file.
 
 ## Front end
 

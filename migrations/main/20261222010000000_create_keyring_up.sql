@@ -17,3 +17,8 @@ CREATE TABLE keyring_canary (
     wrapper_id TEXT    NOT NULL,
     wrapped    BLOB    NOT NULL
 ) STRICT;
+-- A row says that the file still has to be rewritten (VACUUM) after values were
+-- sealed again: their old text stays in free space until then.
+CREATE TABLE vacuum_due (
+    id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1)
+) STRICT;

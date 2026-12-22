@@ -53,6 +53,10 @@ type Options struct {
 	OAuthMetadataRootCAs *x509.CertPool
 	// SQLite adds options for the database handle (tests inject busy commits).
 	SQLite []sqlitedb.Option
+
+	// beforeVacuum, if set, runs before a due VACUUM; an error stops the
+	// start there (tests only).
+	beforeVacuum func() error
 }
 
 // App holds the running application.
@@ -75,6 +79,8 @@ type App struct {
 
 	// box seals the secrets stored in the database.
 	box *secretbox.Box
+	// beforeVacuum is Options.beforeVacuum.
+	beforeVacuum func() error
 
 	ready     atomic.Bool
 	readiness []ReadinessCheck
@@ -112,7 +118,7 @@ func New(ctx context.Context, cfg config.Config, o Options) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	a := &App{Cfg: cfg, Log: o.Log, Metrics: obs.NewMetrics(o.Version), DB: db, Clock: o.Clock, Version: o.Version, outbound: newOutboundPolicies(o.FetchPolicy, &cfg)}
+	a := &App{Cfg: cfg, Log: o.Log, Metrics: obs.NewMetrics(o.Version), DB: db, Clock: o.Clock, Version: o.Version, outbound: newOutboundPolicies(o.FetchPolicy, &cfg), beforeVacuum: o.beforeVacuum}
 	a.readiness = append(a.readiness, ReadinessCheck{Name: "database", Required: true, Check: db.Ping})
 	if a.box, err = a.openSecrets(ctx); err != nil {
 		db.Close()

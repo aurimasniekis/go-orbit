@@ -1,10 +1,12 @@
 package secretbox
 
 import (
+	"encoding/base64"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -60,13 +62,35 @@ func TestParseKey(t *testing.T) {
 		in string
 		ok bool
 	}{
-		{GenerateKey(), true},
+		{base64.StdEncoding.EncodeToString(Random(KeySize)), true},
 		{strings.Repeat("ab", 32), true},
 		{"short", false},
 		{strings.Repeat("ab", 31), false},
 	} {
 		if _, err := ParseKey(tc.in); (err == nil) != tc.ok {
 			t.Errorf("ParseKey(%q) err=%v", tc.in, err)
+		}
+	}
+}
+
+// Simultaneous first starts end up with one key.
+func TestLoadOrCreateConcurrent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "orbit.secret-key")
+	keys := make([]string, 8)
+	var wg sync.WaitGroup
+	for i := range keys {
+		wg.Go(func() {
+			k, _, err := LoadOrCreate(path)
+			if err != nil {
+				t.Error(err)
+			}
+			keys[i] = string(k)
+		})
+	}
+	wg.Wait()
+	for _, k := range keys {
+		if k != keys[0] {
+			t.Fatal("two keys")
 		}
 	}
 }
@@ -80,6 +104,13 @@ func TestLoadOrCreate(t *testing.T) {
 	st, err := os.Stat(path)
 	if err != nil || st.Mode().Perm() != 0o600 {
 		t.Fatalf("mode %v %v", st.Mode(), err)
+	}
+	// The format 0.4 wrote and reads: base64 and a newline.
+	if b, err := os.ReadFile(path); err != nil || string(b) != base64.StdEncoding.EncodeToString(k1)+"\n" {
+		t.Fatalf("file: %d bytes, %v", len(b), err)
+	}
+	if e, err := os.ReadDir(filepath.Dir(path)); err != nil || len(e) != 1 {
+		t.Fatalf("files beside the key: %v, %v", e, err)
 	}
 	k2, created, err := LoadOrCreate(path)
 	if err != nil || created || string(k1) != string(k2) {

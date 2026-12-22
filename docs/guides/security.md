@@ -294,8 +294,8 @@ setting cannot do damage: put the original key back.
 ### A lost secrets key
 
 Without the key, the sealed secrets are gone; items, attachments and everything else are not affected. To start with
-a new key, remove the sealed secrets. This also **turns two-factor sign-in off** for every user. With Orbit stopped,
-and after a copy of the database file, run in `sqlite3 <database.path>`:
+a new key, remove the sealed secrets. This also **turns two-factor sign-in off** for every user (except in the case
+below the statements). With Orbit stopped, and after a copy of the database file, run in `sqlite3 <database.path>`:
 
 ```sql
 DELETE FROM keyring_keys;
@@ -307,6 +307,10 @@ UPDATE people SET secret_enc = '', prev_secret_enc = NULL, headers_enc = NULL, h
 UPDATE calendar_accounts SET credentials_enc = '';
 UPDATE users SET totp_secret = NULL, totp_enabled_at = NULL;
 ```
+
+If the key was already lost at the first start after an upgrade from 0.4 or older, authenticator secrets are not
+sealed yet: leave out the `DELETE FROM totp_enrollments` and `UPDATE users` statements, and two-factor sign-in keeps
+working. That is the case when `SELECT count(*) FROM keyring_keys;` gives 0 before you run the statements.
 
 Start Orbit, then rotate the secret of each webhook persona and set its `headers` again, enter the password of CalDAV
 accounts again, reconnect Google accounts, enable push in every browser and add the authenticators again.

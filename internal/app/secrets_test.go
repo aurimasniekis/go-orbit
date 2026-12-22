@@ -5,10 +5,12 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -240,7 +242,12 @@ func TestResealInterrupted(t *testing.T) {
 		if !errors.Is(err, crash) {
 			t.Fatalf("commit %d: %v", n, err)
 		}
-		mustStart(t, cfg, func(a *App) { checkSecrets(t, a) })
+		mustStart(t, cfg, func(a *App) {
+			checkSecrets(t, a)
+			if vacuumDue(t, a.DB.Path()) {
+				t.Errorf("commit %d: the VACUUM is still due", n)
+			}
+		})
 		baks := backups(t, cfg.Database.Path)
 		if len(baks) == 0 {
 			t.Fatalf("commit %d: no backup", n)
@@ -350,6 +357,216 @@ func TestResealWithoutBackup(t *testing.T) {
 	}
 }
 
+// deletedSeed is the text of authenticator secrets that 0.4.0 deleted before
+// the upgrade: no value holds it, only the free space of the file.
+const deletedSeed = "DELETEDSEEDAAAAAAAAAAAAAAAAAAAAA"
+
+// deletedConfig is v040Config after an enrolment was removed, as confirming
+// one does, without secure_delete.
+func deletedConfig(t *testing.T) config.Config {
+	t.Helper()
+	cfg := v040Config(t, v040.Key)
+	execSQL(t, cfg.Database.Path, `INSERT INTO totp_enrollments(user_id, secret, created_at) VALUES (?, ?, 0)`,
+		v040.UserID, strings.Repeat(deletedSeed, 4))
+	execSQL(t, cfg.Database.Path, `DELETE FROM totp_enrollments WHERE user_id = ?`, v040.UserID)
+	if !inFile(t, cfg.Database.Path, deletedSeed) {
+		t.Fatal("the deleted secret is not in the file: the test shows nothing")
+	}
+	return cfg
+}
+
+// inFile reports whether the database file or its WAL holds text.
+func inFile(t *testing.T, path, text string) bool {
+	t.Helper()
+	for _, p := range []string{path, path + "-wal"} {
+		b, err := os.ReadFile(p)
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			t.Fatal(err)
+		}
+		if bytes.Contains(b, []byte(text)) {
+			return true
+		}
+	}
+	return false
+}
+
+func vacuumDue(t *testing.T, path string) bool {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var n int
+	if err := db.QueryRowContext(context.Background(), `SELECT count(*) FROM vacuum_due`).Scan(&n); err != nil {
+		t.Fatal(err)
+	}
+	return n > 0
+}
+
+// checkWiped fails if an old authenticator secret is left in the database, or
+// the VACUUM is still due.
+func checkWiped(t *testing.T, path string) {
+	t.Helper()
+	for _, text := range []string{deletedSeed, v040.TOTPSeed, v040.EnrollSeed} {
+		if inFile(t, path, text) {
+			t.Errorf("%s is still in the database file", text)
+		}
+	}
+	if vacuumDue(t, path) {
+		t.Error("the VACUUM is still due")
+	}
+}
+
+// The first start also removes what 0.4.0 had deleted, and later starts do
+// not rewrite the file again.
+func TestVacuumDeletedSecret(t *testing.T) {
+	cfg := deletedConfig(t)
+	mustStart(t, cfg, func(a *App) {
+		checkWiped(t, a.DB.Path())
+		checkSecrets(t, a)
+	})
+	checkWiped(t, cfg.Database.Path)
+	again := func() error { return errors.New("VACUUM again") }
+	if _, err := start(t, cfg, Options{beforeVacuum: again}, nil); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// stoppedBeforeVacuum is deletedConfig after a start that stopped between the
+// commit of the new values and the VACUUM.
+func stoppedBeforeVacuum(t *testing.T) config.Config {
+	t.Helper()
+	cfg := deletedConfig(t)
+	crash := errors.New("crash")
+	if _, err := start(t, cfg, Options{beforeVacuum: func() error { return crash }}, nil); !errors.Is(err, crash) {
+		t.Fatal(err)
+	}
+	if !vacuumDue(t, cfg.Database.Path) || !inFile(t, cfg.Database.Path, deletedSeed) {
+		t.Fatal("no VACUUM is left to do")
+	}
+	return cfg
+}
+
+func TestVacuumAfterStop(t *testing.T) {
+	cfg := stoppedBeforeVacuum(t)
+	mustStart(t, cfg, func(a *App) {
+		checkWiped(t, a.DB.Path())
+		checkSecrets(t, a)
+	})
+}
+
+// A VACUUM or checkpoint that another process is in the way of does not stop
+// the start: it is warned about, and the next start does it.
+func TestVacuumFails(t *testing.T) {
+	for name, hold := range map[string][]string{
+		"VACUUM finds the database busy": {`BEGIN IMMEDIATE`},
+		"a reader blocks the checkpoint": {`BEGIN`, `SELECT count(*) FROM users`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			cfg := deletedConfig(t)
+			ctx := context.Background()
+			other, err := sql.Open("sqlite", "file:"+cfg.Database.Path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer other.Close()
+			var conn *sql.Conn
+			block := func() error {
+				if conn, err = other.Conn(ctx); err != nil {
+					return err
+				}
+				for _, q := range hold {
+					if _, err := conn.ExecContext(ctx, q); err != nil {
+						return err
+					}
+				}
+				return nil
+			}
+			// The other process lets go once the warning is out: what follows
+			// in the start writes too.
+			var out bytes.Buffer
+			release := func() {
+				if _, err := conn.ExecContext(ctx, `ROLLBACK`); err != nil {
+					t.Error(err)
+				}
+				conn.Close()
+			}
+			a, err := New(ctx, cfg, Options{beforeVacuum: block,
+				Log: slog.New(onWarning{slog.NewTextHandler(&out, nil), "secrets.vacuum_failed", release})})
+			if err != nil {
+				t.Fatal(err)
+			}
+			checkSecrets(t, a)
+			if err := a.Close(); err != nil {
+				t.Fatal(err)
+			}
+			logs := out.String()
+			if !strings.Contains(logs, "secrets.vacuum_failed") || !strings.Contains(logs, "restart Orbit") {
+				t.Fatalf("no warning: %s", logs)
+			}
+			if !vacuumDue(t, cfg.Database.Path) {
+				t.Fatal("the VACUUM is not due any more")
+			}
+			if logs := mustStart(t, cfg, nil); strings.Contains(logs, "secrets.vacuum_failed") {
+				t.Fatal(logs)
+			}
+			checkWiped(t, cfg.Database.Path)
+		})
+	}
+}
+
+// onWarning calls do when the message is logged.
+type onWarning struct {
+	slog.Handler
+	message string
+	do      func()
+}
+
+func (h onWarning) Handle(ctx context.Context, r slog.Record) error {
+	if r.Message == h.message {
+		h.do()
+	}
+	return h.Handler.Handle(ctx, r)
+}
+
+// Several starts that find the VACUUM due all succeed.
+func TestVacuumConcurrentStarts(t *testing.T) {
+	cfg := stoppedBeforeVacuum(t)
+	var wg sync.WaitGroup
+	for range 3 {
+		wg.Go(func() {
+			a, err := New(context.Background(), cfg, Options{})
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			if err := a.Close(); err != nil {
+				t.Error(err)
+			}
+		})
+	}
+	wg.Wait()
+	mustStart(t, cfg, func(a *App) { checkSecrets(t, a) })
+	checkWiped(t, cfg.Database.Path)
+}
+
+// value returns one text column of the database at path.
+func value(t *testing.T, path, q, id string) string {
+	t.Helper()
+	db, err := sql.Open("sqlite", "file:"+path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var v string
+	if err := db.QueryRowContext(context.Background(), q, id).Scan(&v); err != nil {
+		t.Fatal(err)
+	}
+	return v
+}
+
 // The statements in the security guide let Orbit start with a new key, before
 // and after the secrets were sealed with the keyring.
 func TestLostKeyProcedure(t *testing.T) {
@@ -372,8 +589,31 @@ func TestLostKeyProcedure(t *testing.T) {
 		if _, err := start(t, cfg, Options{}, nil); err == nil {
 			t.Fatal("started with another key")
 		}
-		execSQL(t, cfg.Database.Path, stmts)
+		// Before the upgrade, the authenticator statements can be left out.
+		run := stmts
+		if !upgraded {
+			var kept []string
+			for _, line := range strings.Split(stmts, "\n") {
+				if !strings.HasPrefix(line, "DELETE FROM totp_enrollments") && !strings.HasPrefix(line, "UPDATE users") {
+					kept = append(kept, line)
+				}
+			}
+			if run = strings.Join(kept, "\n"); strings.Contains(run, "totp") {
+				t.Fatal("the statements to leave out have changed")
+			}
+		}
+		execSQL(t, cfg.Database.Path, run)
 		mustStart(t, cfg, func(a *App) {
+			if !upgraded {
+				for _, s := range v040.Secrets() {
+					if s.Name != "authenticator" {
+						continue
+					}
+					if got, err := a.box.Open(secretbox.TOTPSecret, s.ID, value(t, a.DB.Path(), s.Query, s.ID)); err != nil || got != s.Plain {
+						t.Errorf("the authenticator: %q, %v", got, err)
+					}
+				}
+			}
 			if old, err := unsealed(t.Context(), a.DB.R); err != nil || len(old) != 0 {
 				t.Fatalf("%d old values left, %v", len(old), err)
 			}

@@ -53,6 +53,12 @@ Authenticators, webhooks, calendars and push keep working.
 - The `.pre-<version>.bak` copy is written first. If the migrations ran in an earlier start that made none, a
   `.pre-keyring.bak` copy is written instead. `database.backup_before_migrate: false` switches both off.
 - An interrupted start is finished by the next one.
+- After sealing, Orbit rewrites the database file (`VACUUM`): 0.4 and older left replaced and removed text, such as
+  authenticator secrets, in the file's free space. **This needs free disk space of up to twice the size of the
+  database**, for a temporary copy in the temporary directory (`TMPDIR`, by default `/var/tmp` or `/tmp`) and for the
+  new pages beside the database, in addition to the `.bak` copy. If it fails, for example because the disk is full or
+  another process uses the database, Orbit starts all the same, logs `secrets.vacuum_failed` and tries again at each
+  start until it succeeds. Until then the old secrets can still be read in the database file.
 - A value that the key cannot open stays as it is, with the warning `secrets.unreadable` in the log.
 - The `.bak` copies, and backups made by 0.4 and older, still hold authenticator secrets in the clear. Delete the
   copies once the new version works, and keep older backups private.

@@ -21,6 +21,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
@@ -106,11 +107,6 @@ func ParseKey(s string) ([]byte, error) {
 	return nil, ErrKeyMaterial
 }
 
-// GenerateKey returns a new random key encoded as base64.
-func GenerateKey() string {
-	return base64.StdEncoding.EncodeToString(Random(KeySize))
-}
-
 // Random returns n cryptographically random bytes.
 func Random(n int) []byte {
 	b := make([]byte, n)
@@ -129,23 +125,16 @@ func LoadOrCreate(path string) (key []byte, created bool, err error) {
 		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 			return nil, false, fmt.Errorf("secret key file: %w", err)
 		}
-		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600) //nolint:gosec // operator-chosen data directory
-		if err != nil {
-			if errors.Is(err, os.ErrExist) { // created concurrently
+		key = keyring.GenerateKEK()
+		// Synced, with its directory, before anything is sealed with it, and
+		// never seen half written.
+		if err := keyring.WriteKEKFile(path, key); err != nil {
+			if errors.Is(err, fs.ErrExist) { // created concurrently
 				return LoadOrCreate(path)
 			}
 			return nil, false, fmt.Errorf("secret key file: %w", err)
 		}
-		enc := GenerateKey()
-		if _, err := f.WriteString(enc + "\n"); err != nil {
-			_ = f.Close()
-			return nil, false, fmt.Errorf("secret key file: %w", err)
-		}
-		if err := f.Close(); err != nil {
-			return nil, false, fmt.Errorf("secret key file: %w", err)
-		}
-		k, err := ParseKey(enc)
-		return k, true, err
+		return key, true, nil
 	}
 	if err != nil {
 		return nil, false, fmt.Errorf("secret key file: %w", err)

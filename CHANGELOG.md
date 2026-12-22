@@ -17,7 +17,9 @@ to 0.4 or older after that is not supported: restore a backup made before the up
 (see the upgrade guide).
 
 **The first start also seals stored secrets again**, after the backup copy, and seals authenticator (TOTP) secrets,
-which were stored in the clear. Start with the same `secrets.key`, `secrets.key_file` or `orbit.secret-key` as before.
+which were stored in the clear. It then rewrites the database file (`VACUUM`) so that old secrets do not stay in its free
+space; this needs free disk space of up to twice the size of the database. If it fails, Orbit starts, warns and tries
+again at the next start. Start with the same `secrets.key`, `secrets.key_file` or `orbit.secret-key` as before.
 Backup copies made before the upgrade still hold authenticator secrets in the clear: delete the `.pre-*.bak` files once
 the new version works.
 
