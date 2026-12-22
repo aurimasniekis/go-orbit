@@ -125,7 +125,11 @@ the new version works.
 - Sign-in uses go-x auth/oidc. Identities linked before keep working; a sign-in in progress during the upgrade has to be
   started again.
 - A client registered as post-only at a provider that advertises `client_secret_basic` and `client_secret_post` is
-  refused: Orbit no longer tries both.
+  refused: Orbit no longer tries both. The same applies to a post-only client at a provider that advertises no method,
+  and a provider that does not form-decode the Basic header refuses a client ID or secret with special characters: allow
+  `client_secret_basic` and use a secret of letters, digits, `-`, `_` and `.`.
+- After a failed discovery, sign-in stays unavailable for up to 10 seconds after the provider is back. Discovery is
+  refetched hourly.
 - `orbit serve` does not start, and `orbit config check` fails, with OIDC enabled and an http `http.public_url` that is
   not a loopback address. Other commands and `serve --break-glass-admin` still run;
   `--set auth.oidc.enabled=false` (with `--set auth.password_login=true` if password sign-in is off) is the way round.

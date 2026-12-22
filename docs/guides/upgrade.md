@@ -101,6 +101,13 @@ with a password, if that account has one (`orbit admin set-password`).
 - **Client authentication.** Orbit uses `client_secret_basic`, and `client_secret_post` only when the provider's
   discovery document offers post and not basic. 0.4 tried both. A client registered as post-only at a provider that
   advertises both is now refused: allow `client_secret_basic` for it.
+- **Post-only client, no method advertised.** If the discovery document has no
+  `token_endpoint_auth_methods_supported`, Orbit uses `client_secret_basic`. A client registered as post-only is then
+  refused: allow `client_secret_basic` for it.
+- **Special characters in the client ID or secret.** With `client_secret_basic` Orbit form-encodes both before it puts
+  them in the header, as the OAuth 2.0 specification says. A provider that does not decode them refuses a value with
+  other characters: allow `client_secret_basic` and use a secret made only of letters, digits, `-`, `_` and `.` (the
+  client ID too, if it has special characters).
 - **`http.public_url`** must be https, or http on `localhost`, `127.0.0.1` or `[::1]`. With OIDC enabled and another
   http address, `orbit serve` does not start and `orbit config check` reports it; `migrate`, `backup`, `restore`,
   `admin` and `serve --break-glass-admin` still run. To get in before the address is fixed, start with
@@ -113,6 +120,8 @@ with a password, if that account has one (`orbit admin set-password`).
 - **Addresses.** Link-local and cloud metadata addresses are refused. Private and loopback addresses work, and so do
   endpoints on another site than the issuer's. With an https issuer every endpoint must be https; with an http issuer,
   plain http is allowed to the issuer's host only.
+- **Provider outages.** After a failed discovery, sign-in stays unavailable for up to 10 seconds after the provider is
+  back. A discovery document that was read is fetched again after an hour.
 
 ### From 0.4 and older: `?`, `#` or `%` in `database.path`
 
