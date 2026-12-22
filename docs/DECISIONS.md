@@ -122,9 +122,9 @@ user's apps; the user's own password change does not. Existing `orb_` API tokens
 default.
 **Why.** ChatGPT and other assistants connect with a sign-in and consent, not a pasted token. Opaque hashed tokens in
 the same database keep revocation immediate with no signing keys. Refusing `tokens.manage` stops an app from minting
-long-lived tokens that escape OAuth revocation. The tables (`oauth_clients`, `oauth_grants`, `oauth_consents`,
-`oauth_requests`, `oauth_codes`, `oauth_tokens`), id prefixes `ocl`, `oag`, `oat` and the secret prefixes `orb_at_`,
-`orb_rt_`, `orb_cs_` (redacted from logs) are public contract.
+long-lived tokens that escape OAuth revocation. The id prefixes `ocl`, `oag`, `oat` and the secret prefixes `orb_at_`,
+`orb_rt_`, `orb_cs_` (redacted from logs) are public contract. The storage is described in
+[The OAuth server is go-x auth/oauth](#the-oauth-server-is-go-x-authoauth).
 **Rejected.** JWT access tokens; skipping consent for a known client; letting an app hold `tokens.manage`; leaving
 the audience check to each caller of the token lookup.
 
@@ -365,6 +365,28 @@ creator's permissions and the owner's current role stay Orbit's, as the token's 
 **Why.** Every issued token keeps working. The secret is 256 random bits, so domain separation or a key would add
 nothing, and a token without expiry would keep the old hasher needed forever.
 **Rejected.** go-x's default hasher, which refuses every existing token, and a second hasher for new tokens only.
+
+### The OAuth server is go-x auth/oauth
+**Decision.** Clients, authorization requests, codes, connections and tokens are go-x `auth/oauth` records in go-x's own
+tables (`auth_oauth_*`, from `auth/sqlstore`), with foreign keys added so that a deleted user or client takes its
+connections along. go-x checks codes, PKCE, refresh rotation and reuse. Orbit keeps the consent page and its browser
+binding (`oauth_request_bindings`), remembered consents, the kinds and details of clients (`oauth_client_details`), what a
+connection may do now, and the audit entries. Every change is one transaction with its audit entry; a refusal by go-x
+is committed, because it may have ended a connection, and only an error or a refusal by Orbit rolls back.
+
+Dynamic registration and metadata documents stay Orbit's code. go-x gives clients that register themselves ids of its own
+format and does not store metadata document clients, while Orbit lists both, with `ocl_` ids, caps and evicts them, and
+drops a client's open requests when its document changes.
+
+Accepted differences: go-x keeps ended connections for a day, not 30. A used code that is presented again with the wrong
+verifier, client or redirect URI is refused but does not end the connection; with the right ones it does. The stored
+reasons are `code_reuse` and `refresh_reuse`; the audit entry still says `reuse`. Client secrets are checked by Orbit
+first, which knows the registered method and audits failures, and again by go-x with the token request, so go-x never
+answers 429 where Orbit answers 401; Orbit's own limit of failed authentications does.
+**Why.** The protocol rules are reviewed and tested once, for every application that uses go-x. The upgrade can copy
+every row because the tokens' format and digest are the same.
+**Rejected.** Importing open requests and codes (they live for minutes and have another format); a layer that translates
+between go-x's client ids and Orbit's.
 
 ### Rate limits count before they check
 **Decision.** A password or TOTP attempt consumes the budget before the secret is verified; a success gives it back.

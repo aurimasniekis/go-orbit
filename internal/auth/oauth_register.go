@@ -141,25 +141,25 @@ const OAuthUnusedEvictAfter = 15 * time.Minute
 // without it only its existence is checked. The count and the delete run in
 // the caller's transaction, so concurrent registrations cannot overshoot.
 func (s *Service) unusedClientRoom(ctx context.Context, q store.Execer, evict *store.Tx, kind string, idLikes []string, limit int, now time.Time) (bool, error) {
-	scope := `c.kind = ? AND NOT EXISTS (SELECT 1 FROM oauth_grants g WHERE g.client_ref = c.id)`
+	scope := `d.kind = ? AND NOT EXISTS (SELECT 1 FROM auth_oauth_grants g WHERE g.client_id = c.id)`
 	args := []any{kind}
 	if len(idLikes) > 0 {
 		parts := make([]string, len(idLikes))
 		for i, l := range idLikes {
-			parts[i] = `lower(c.client_id) LIKE ? ESCAPE '\'`
+			parts[i] = `lower(c.id) LIKE ? ESCAPE '\'`
 			args = append(args, l)
 		}
 		scope += " AND (" + strings.Join(parts, " OR ") + ")"
 	}
 	var n int
-	if err := q.QueryRowContext(ctx, `SELECT count(*) FROM oauth_clients c WHERE `+scope, args...).Scan(&n); err != nil {
+	if err := q.QueryRowContext(ctx, `SELECT count(*)`+oauthClientFrom+`WHERE `+scope, args...).Scan(&n); err != nil {
 		return false, err
 	}
 	for n >= limit {
 		var id, clientID string
-		err := q.QueryRowContext(ctx, `SELECT c.id, c.client_id FROM oauth_clients c WHERE `+scope+`
-			AND c.created_at < ? AND NOT EXISTS (SELECT 1 FROM oauth_requests r WHERE r.client_ref = c.id AND r.expires_at > ?)
-			ORDER BY c.created_at, c.id LIMIT 1`, append(slices.Clone(args), ms(now.Add(-OAuthUnusedEvictAfter)), ms(now))...).Scan(&id, &clientID)
+		err := q.QueryRowContext(ctx, `SELECT d.id, c.id`+oauthClientFrom+`WHERE `+scope+`
+			AND c.created_at < ? AND NOT EXISTS (SELECT 1 FROM auth_oauth_requests r WHERE r.client_id = c.id AND r.expires_at > ?)
+			ORDER BY c.created_at, d.id LIMIT 1`, append(slices.Clone(args), ms(now.Add(-OAuthUnusedEvictAfter)), ms(now))...).Scan(&id, &clientID)
 		if errors.Is(err, sql.ErrNoRows) {
 			return false, nil
 		}
@@ -169,7 +169,7 @@ func (s *Service) unusedClientRoom(ctx context.Context, q store.Execer, evict *s
 		if evict == nil {
 			return true, nil
 		}
-		if _, err := evict.ExecContext(ctx, `DELETE FROM oauth_clients WHERE id = ?`, id); err != nil {
+		if err := s.oauthStore.DeleteClientTx(ctx, evict, clientID); err != nil {
 			return false, err
 		}
 		if err := audit.Record(ctx, evict, now, audit.Entry{Action: "oauth.client.evict", TargetKind: "oauth_client", TargetID: id,

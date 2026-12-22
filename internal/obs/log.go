@@ -50,8 +50,8 @@ var redactor = redact.New(
 		// Orbit API tokens: keeps orb_<public id>_, which names the token,
 		// and masks whatever follows, also a cut-off secret.
 		token.MustPublicIDFormat("orb", "").Pattern(),
-		regexp.MustCompile(`orb_(?:at|rt|cs|up)_[A-Za-z0-9_-]{16,}`), // Orbit OAuth access/refresh tokens, client secrets, upload links
-		regexp.MustCompile(`whsec_[A-Za-z0-9_-]{16,}`),               // Orbit webhook signing secrets
+		regexp.MustCompile(`orb_(?:at|rt|cs|ac|rq|up)_[A-Za-z0-9_-]{16,}`), // Orbit OAuth access/refresh tokens, client secrets, codes, request ids, upload links
+		regexp.MustCompile(`whsec_[A-Za-z0-9_-]{16,}`),                     // Orbit webhook signing secrets
 		// After Orbit's own rules: an Orbit token whose public id ends in ghp, gho, ...
 		// would otherwise lose its secret's first run of letters and digits here.
 		regexp.MustCompile(`gh[pousr]_[A-Za-z0-9]{20,}`),

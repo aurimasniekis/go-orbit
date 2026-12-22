@@ -132,6 +132,17 @@ reload the page. Changes queued offline are retried on their own.
 If you go back to a backup made before the upgrade, sessions ended since then work again until they expire: **end them
 again** under Settings → Security.
 
+### From 0.4 and older: connected apps
+
+Apps connected with OAuth stay connected, and administrator-created clients keep their client ID and secret. You don't
+have to reconnect anything.
+
+- A connection request that is open during the upgrade has to be started again from the app.
+- Keep `http.public_url` as it is. Connections belong to that address.
+- Revoked and expired connections are now removed after a day instead of 30 days. The audit log keeps the record.
+
+If you go back later, read [what that does to connected apps](#going-back).
+
 ### From 0.4 and older: single sign-on
 
 Versions after 0.4 sign in through go-x `auth/oidc`. Linked identities keep working: they are still looked up by the
@@ -187,6 +198,15 @@ with a migration it does not know. Version 0.4 and older cannot use a database w
 Changes made after that backup are lost, so take it immediately before the upgrade. That includes revocations: an API
 token revoked after the backup works again, so revoke it again, and so does a session that was signed out or ended and has
 not expired.
+
+Restoring the backup also restores the connected apps as they were at that moment:
+
+- An app that has renewed its access since the upgrade has to be connected again. With the default one-hour access
+  tokens that is nearly every app used since then.
+- **Connections you ended after the upgrade are live again. End them again.**
+- **Client secrets changed after the upgrade go back to the old ones.** If you changed a secret because it leaked, change
+  it again at once.
+- Apps connected and clients created after the upgrade are gone.
 
 ## After the upgrade
 

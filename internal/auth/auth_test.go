@@ -3,6 +3,8 @@ package auth
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -19,27 +21,72 @@ import (
 
 const testPassword = "correct horse battery"
 
+// newTestService returns a service on a database of its own with the
+// administrator ann. Migrating a database and hashing a password take about a
+// second under -race, so that is done once and every test gets a copy.
 func newTestService(t *testing.T, opts ...sqlitedb.Option) (*Service, *clock.Fake, context.Context, *User) {
 	t.Helper()
-	ctx := context.Background()
-	db, err := store.Open(ctx, store.Options{Path: t.TempDir() + "/orbit.db", Migrations: migrations.Main(), SQLite: opts})
+	seed, err := seedDatabase()
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { db.Close() })
-	clk := clock.NewFake(time.Date(2026, 11, 15, 9, 0, 0, 0, time.UTC))
-	box, err := secretbox.Load(ctx, keyring.NewMemoryStore(), secretbox.Random(secretbox.KeySize), clk.Now)
+	path := t.TempDir() + "/orbit.db"
+	if err := os.WriteFile(path, seed.file, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, clk, err := openTestService(path, opts...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := New(db, clk, Options{Box: box, PasswordMinBytes: 8, PasswordLogin: true, IdleTimeout: 24 * time.Hour, AbsoluteTimeout: 720 * time.Hour,
-		ReauthWindow: 10 * time.Minute, RateLimit: 5, RateWindow: 15 * time.Minute}, nil, nil)
-	sys := WithPrincipal(ctx, System)
-	u, err := s.CreateUser(sys, CreateUserInput{Username: "ann", DisplayName: "Ann", Role: RoleAdmin, Password: testPassword})
+	t.Cleanup(func() { s.db.Close() })
+	sys := WithPrincipal(context.Background(), System)
+	u, err := s.GetUser(sys, seed.userID)
 	if err != nil {
 		t.Fatal(err)
 	}
 	return s, clk, sys, u
+}
+
+type seededDatabase struct {
+	file   []byte
+	userID string
+}
+
+var seedDatabase = sync.OnceValues(func() (seededDatabase, error) {
+	dir, err := os.MkdirTemp("", "orbit-auth-test")
+	if err != nil {
+		return seededDatabase{}, err
+	}
+	defer os.RemoveAll(dir)
+	path := filepath.Join(dir, "orbit.db")
+	s, _, err := openTestService(path)
+	if err != nil {
+		return seededDatabase{}, err
+	}
+	u, err := s.CreateUser(WithPrincipal(context.Background(), System),
+		CreateUserInput{Username: "ann", DisplayName: "Ann", Role: RoleAdmin, Password: testPassword})
+	// Closing also moves the write-ahead log into the file.
+	if err := errors.Join(err, s.db.Close()); err != nil {
+		return seededDatabase{}, err
+	}
+	b, err := os.ReadFile(path)
+	return seededDatabase{b, u.ID}, err
+})
+
+func openTestService(path string, opts ...sqlitedb.Option) (*Service, *clock.Fake, error) {
+	ctx := context.Background()
+	db, err := store.Open(ctx, store.Options{Path: path, Migrations: migrations.Main(), SQLite: opts})
+	if err != nil {
+		return nil, nil, err
+	}
+	clk := clock.NewFake(time.Date(2026, 11, 15, 9, 0, 0, 0, time.UTC))
+	box, err := secretbox.Load(ctx, keyring.NewMemoryStore(), secretbox.Random(secretbox.KeySize), clk.Now)
+	if err != nil {
+		db.Close()
+		return nil, nil, err
+	}
+	return New(db, clk, Options{Box: box, PasswordMinBytes: 8, PasswordLogin: true, IdleTimeout: 24 * time.Hour, AbsoluteTimeout: 720 * time.Hour,
+		ReauthWindow: 10 * time.Minute, RateLimit: 5, RateWindow: 15 * time.Minute}, nil, nil), clk, nil
 }
 
 // parallel runs n calls of f at once and counts the errors by kind.

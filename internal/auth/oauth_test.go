@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/aurimasniekis/go-x/auth/oauth"
 	"github.com/aurimasniekis/go-x/clock"
 	"github.com/aurimasniekis/go-x/sqlitedb"
 )
@@ -126,19 +127,20 @@ func oauthCode(err error) string {
 
 func (e *oauthEnv) grantRevoked(id string) string {
 	e.t.Helper()
-	var reason *string
-	if err := e.s.db.R.QueryRow(`SELECT revoked_reason FROM oauth_grants WHERE id = ?`, id).Scan(&reason); err != nil {
+	g, err := e.s.oauthStore.Grant(context.Background(), id)
+	if err != nil {
 		e.t.Fatal(err)
 	}
-	if reason == nil {
-		return ""
+	// The audit log and Orbit's documentation call both kinds "reuse".
+	if g.RevokeReason == oauth.RevokedCodeReuse || g.RevokeReason == oauth.RevokedTokenReuse {
+		return "reuse"
 	}
-	return *reason
+	return g.RevokeReason
 }
 
 func (e *oauthEnv) grantExists(id string) bool {
 	var n int
-	_ = e.s.db.R.QueryRow(`SELECT count(*) FROM oauth_grants WHERE id = ?`, id).Scan(&n)
+	_ = e.s.db.R.QueryRow(`SELECT count(*) FROM auth_oauth_grants WHERE id = ?`, id).Scan(&n)
 	return n == 1
 }
 
@@ -506,7 +508,7 @@ func TestOAuthDisabledUserTokenInvalid(t *testing.T) {
 // Secrets are stored only as SHA-256 hashes: no table holds a raw value.
 func TestOAuthStoresOnlyHashes(t *testing.T) {
 	e := newOAuthEnv(t)
-	sc, secret, err := e.s.CreateOAuthClient(e.sys, OAuthClientInput{Kind: OAuthKindStatic, Name: "Static", RedirectURIs: []string{testRedirect},
+	_, secret, err := e.s.CreateOAuthClient(e.sys, OAuthClientInput{Kind: OAuthKindStatic, Name: "Static", RedirectURIs: []string{testRedirect},
 		AuthMethod: OAuthAuthSecretBasic})
 	if err != nil {
 		t.Fatal(err)
@@ -519,7 +521,7 @@ func TestOAuthStoresOnlyHashes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	secrets := []string{secret, reqID, cn.decision.Code, pending.Code, cn.tokens.AccessToken, cn.tokens.RefreshToken}
+	secrets := []string{secret, reqID, testBrowser, cn.decision.Code, pending.Code, cn.tokens.AccessToken, cn.tokens.RefreshToken}
 	scan := func(table string) {
 		rows, err := e.s.db.R.Query("SELECT * FROM " + table)
 		if err != nil {
@@ -555,23 +557,26 @@ func TestOAuthStoresOnlyHashes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	for _, table := range []string{"oauth_clients", "oauth_requests", "oauth_codes", "oauth_tokens", "oauth_grants", "oauth_consents", "audit_events"} {
+	for _, table := range []string{"auth_oauth_clients", "auth_oauth_requests", "auth_oauth_codes", "auth_oauth_tokens", "auth_oauth_grants",
+		"oauth_client_details", "oauth_request_bindings", "oauth_consents", "audit_events"} {
 		scan(table)
 	}
-	var hash string
-	if err := e.s.db.R.QueryRow("SELECT client_secret_hash FROM oauth_clients WHERE id = ?", sc.ID).Scan(&hash); err != nil || hash != sha256Hex(secret) {
-		t.Fatalf("secret hash %v", err)
-	}
-	var n int
-	if err := e.s.db.R.QueryRow("SELECT count(*) FROM oauth_tokens WHERE token_hash IN (?, ?)", sha256Hex(cn.tokens.AccessToken),
-		sha256Hex(cn.tokens.RefreshToken)).Scan(&n); err != nil || n != 2 {
-		t.Fatalf("token hashes: %d %v", n, err)
-	}
-	if err := e.s.db.R.QueryRow("SELECT count(*) FROM oauth_requests WHERE id_hash = ?", sha256Hex(reqID)).Scan(&n); err != nil || n != 1 {
-		t.Fatalf("request hash: %d %v", n, err)
-	}
-	if err := e.s.db.R.QueryRow("SELECT count(*) FROM oauth_codes WHERE code_hash = ?", sha256Hex(pending.Code)).Scan(&n); err != nil || n != 1 {
-		t.Fatalf("code hash: %d %v", n, err)
+	for name, q := range map[string]struct {
+		sql string
+		raw []string
+	}{
+		"client secret":  {"SELECT count(*) FROM auth_oauth_clients WHERE secret_digest = ?", []string{secret}},
+		"token":          {"SELECT count(*) FROM auth_oauth_tokens WHERE digest = ?", []string{cn.tokens.AccessToken, cn.tokens.RefreshToken}},
+		"request":        {"SELECT count(*) FROM auth_oauth_requests WHERE digest = ?", []string{reqID}},
+		"request's bind": {"SELECT count(*) FROM oauth_request_bindings WHERE digest = ?", []string{reqID}},
+		"code":           {"SELECT count(*) FROM auth_oauth_codes WHERE digest = ?", []string{pending.Code}},
+	} {
+		for _, raw := range q.raw {
+			var n int
+			if err := e.s.db.R.QueryRow(q.sql, oauthDigest(raw)).Scan(&n); err != nil || n != 1 {
+				t.Errorf("%s: %d rows with its digest, %v", name, n, err)
+			}
+		}
 	}
 }
 
@@ -1047,10 +1052,19 @@ func TestOAuthPurge(t *testing.T) {
 	if err := e.s.PurgeOAuth(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if count("oauth_clients") != 4 || count("oauth_requests") != 3 || count("oauth_grants") != 2 || count("oauth_codes") != 2 {
+	if count("auth_oauth_clients") != 4 || count("auth_oauth_requests") != 1 || count("oauth_request_bindings") != 3 || count("auth_oauth_grants") != 2 ||
+		count("auth_oauth_codes") != 2 {
 		t.Fatal("purged too early")
 	}
-	e.clk.Advance(25 * time.Hour)
+	// Requests go when they expire; an ended grant and its client stay a day.
+	e.clk.Advance(23 * time.Hour)
+	if err := e.s.PurgeOAuth(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if count("auth_oauth_requests") != 0 || count("oauth_request_bindings") != 0 || !e.grantExists(revoked.decision.GrantID) {
+		t.Fatalf("after 23 hours: %d requests, %d bindings", count("auth_oauth_requests"), count("oauth_request_bindings"))
+	}
+	e.clk.Advance(2 * time.Hour)
 	next, err := e.s.RefreshOAuthToken(ctx, kept.client, OAuthRefresh{RefreshToken: kept.tokens.RefreshToken})
 	if err != nil {
 		t.Fatal(err)
@@ -1058,10 +1072,10 @@ func TestOAuthPurge(t *testing.T) {
 	if err := e.s.PurgeOAuth(ctx); err != nil {
 		t.Fatal(err)
 	}
-	// Requests and codes have expired; the unused client is gone; the
-	// static client and the clients with grants stay.
-	if count("oauth_requests") != 0 || count("oauth_codes") != 0 {
-		t.Fatalf("requests %d codes %d", count("oauth_requests"), count("oauth_codes"))
+	// The codes, the ended grant with its client, and the unused client are
+	// gone; the static client and the client with a grant stay.
+	if count("auth_oauth_codes") != 0 || e.grantExists(revoked.decision.GrantID) {
+		t.Fatalf("%d codes, ended grant kept: %v", count("auth_oauth_codes"), e.grantExists(revoked.decision.GrantID))
 	}
 	if _, err := e.s.OAuthClientByID(ctx, unused.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatal("unused client kept")
@@ -1069,28 +1083,21 @@ func TestOAuthPurge(t *testing.T) {
 	if _, err := e.s.OAuthClientByID(ctx, static.ID); err != nil {
 		t.Fatal("static client purged")
 	}
-	if _, err := e.s.OAuthClientByID(ctx, revoked.client.ID); err != nil {
-		t.Fatal("client with a revoked grant purged before the grant")
+	if _, err := e.s.OAuthClientByID(ctx, kept.client.ID); err != nil {
+		t.Fatal("client with a grant purged")
 	}
-	e.clk.Advance(30 * 24 * time.Hour)
+	if _, err := e.s.OAuthClientByID(ctx, revoked.client.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatal("client of a purged grant kept")
+	}
+	e.clk.Advance(31*24*time.Hour + time.Minute)
 	if _, err := e.s.RefreshOAuthToken(ctx, kept.client, OAuthRefresh{RefreshToken: next.RefreshToken}); err == nil {
 		t.Fatal("idle refresh accepted")
 	}
 	if err := e.s.PurgeOAuth(ctx); err != nil {
 		t.Fatal(err)
 	}
-	// 30 days after its revocation the grant goes, and with it its unused
-	// client; expired tokens are gone; the idle grant stays until its max age.
-	if e.grantExists(revoked.decision.GrantID) || !e.grantExists(kept.decision.GrantID) {
-		t.Fatal("grant purge")
-	}
-	if count("oauth_tokens") != 0 {
-		t.Fatalf("tokens left: %d", count("oauth_tokens"))
-	}
-	if err := e.s.PurgeOAuth(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.s.OAuthClientByID(ctx, revoked.client.ID); !errors.Is(err, ErrNotFound) {
-		t.Fatal("client of a purged grant kept")
+	// Expired tokens are gone after a day; the idle grant stays until its max age.
+	if !e.grantExists(kept.decision.GrantID) || count("auth_oauth_tokens") != 0 {
+		t.Fatalf("idle grant kept: %v, %d tokens", e.grantExists(kept.decision.GrantID), count("auth_oauth_tokens"))
 	}
 }

@@ -66,7 +66,7 @@ func TestRegisterOAuthClient(t *testing.T) {
 				t.Fatalf("client %+v", c)
 			}
 			var ip string
-			if err := e.s.db.R.QueryRow(`SELECT registered_ip FROM oauth_clients WHERE id = ?`, c.ID).Scan(&ip); err != nil || ip != "192.0.2.7" {
+			if err := e.s.db.R.QueryRow(`SELECT registered_ip FROM oauth_client_details WHERE id = ?`, c.ID).Scan(&ip); err != nil || ip != "192.0.2.7" {
 				t.Fatalf("registered_ip %q %v", ip, err)
 			}
 		})
@@ -156,7 +156,7 @@ func TestRegisterOAuthClientEvictsOldestUnused(t *testing.T) {
 	} else {
 		pending = pc
 	}
-	if _, err := e.s.db.W.Exec(`UPDATE oauth_clients SET redirect_uris = ?, created_at = created_at - 1000 WHERE id = ?`, jsonList([]string{testRedirect}), pending.ID); err != nil {
+	if _, err := e.s.db.W.Exec(`UPDATE auth_oauth_clients SET redirect_uris = ?, created_at = created_at - 1000 WHERE id = ?`, jsonList([]string{testRedirect}), pending.ID); err != nil {
 		t.Fatal(err)
 	}
 	_, challenge := pkce()

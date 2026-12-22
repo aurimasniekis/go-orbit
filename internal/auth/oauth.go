@@ -1,9 +1,6 @@
 package auth
 
 import (
-	"crypto/sha256"
-	"crypto/subtle"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"net/url"
@@ -14,11 +11,11 @@ import (
 	"unicode"
 )
 
-// OAuth 2.1 authorization server for the MCP resource. Orbit issues opaque
-// access and refresh tokens and stores only their SHA-256 hashes, like API
-// tokens and sessions. Every mutation runs in one transaction with its audit
-// entry. HTTP endpoints (authorize, token, revoke, registration) translate to
-// these methods.
+// OAuth 2.1 authorization server for the MCP resource, on go-x auth/oauth (see
+// oauth_server.go). Orbit issues opaque access and refresh tokens and stores
+// only their SHA-256 digests, like API tokens and sessions. Every mutation
+// runs in one transaction with its audit entry. HTTP endpoints (authorize,
+// token, revoke, registration) translate to these methods.
 
 // Token and secret prefixes: fixed and scanner-detectable, and redacted from
 // logs (internal/obs).
@@ -46,8 +43,6 @@ const (
 )
 
 var (
-	oauthAccessRE  = regexp.MustCompile(`^orb_at_[A-Za-z0-9_-]{43}$`)
-	oauthRefreshRE = regexp.MustCompile(`^orb_rt_[A-Za-z0-9_-]{43}$`)
 	// An S256 code challenge is a base64url SHA-256 digest: exactly 43 characters.
 	codeChallengeRE = regexp.MustCompile(`^[A-Za-z0-9_-]{43}$`)
 	// RFC 7636 §4.1: 43-128 unreserved characters.
@@ -196,9 +191,10 @@ func (s *Service) ParseOAuthScope(scope string) (requested []string, offered []P
 }
 
 // ValidRedirectURI checks a redirect URI a client registers or sends: an
-// absolute https URI, or http on a loopback host (RFC 8252), without a
-// fragment or user info, at most 2 KiB, on an allowed host when
-// mcp.oauth.redirect_hosts is set.
+// absolute https URI, or http on localhost, 127.0.0.1 or [::1] (RFC 8252),
+// without a fragment or user info, at most 2 KiB of printable ASCII, on an
+// allowed host when mcp.oauth.redirect_hosts is set. go-x applies the same
+// rules, so nothing may be accepted here that it refuses.
 func (s *Service) ValidRedirectURI(raw string) error {
 	bad := func(why string) error { return ValidationError{"redirect_uri", why} }
 	if raw == "" || len(raw) > 2048 {
@@ -206,6 +202,9 @@ func (s *Service) ValidRedirectURI(raw string) error {
 	}
 	if strings.Contains(raw, "#") {
 		return bad("must not contain a fragment")
+	}
+	if strings.ContainsFunc(raw, func(r rune) bool { return r <= ' ' || r >= 0x7f || r == '\\' }) {
+		return bad("must be printable ASCII without spaces or backslashes")
 	}
 	u, err := url.Parse(raw)
 	if err != nil || !u.IsAbs() || u.Opaque != "" || u.Hostname() == "" {
@@ -220,7 +219,7 @@ func (s *Service) ValidRedirectURI(raw string) error {
 	switch u.Scheme {
 	case "https":
 	case "http":
-		if !isLoopbackHost(u.Hostname()) {
+		if !isLoopbackRedirect(u.Hostname()) {
 			return bad("plain http is allowed only for localhost, 127.0.0.1 and [::1]")
 		}
 	default:
@@ -247,6 +246,11 @@ func hostAllowed(host string, allow []string) bool {
 	return false
 }
 
+// isLoopbackRedirect reports whether an http redirect URI may name host.
+func isLoopbackRedirect(host string) bool {
+	return host == "localhost" || host == "127.0.0.1" || host == "::1"
+}
+
 // IsLoopbackHost reports whether host is localhost or a loopback address.
 func IsLoopbackHost(host string) bool { return isLoopbackHost(host) }
 
@@ -258,12 +262,12 @@ func RedirectURIMatches(registered []string, given string) bool {
 		return true
 	}
 	g, err := url.Parse(given)
-	if err != nil || g.Scheme != "http" || !isLoopbackHost(g.Hostname()) || g.User != nil || strings.Contains(given, "#") {
+	if err != nil || g.Scheme != "http" || !isLoopbackRedirect(g.Hostname()) || g.User != nil || strings.Contains(given, "#") {
 		return false
 	}
 	for _, r := range registered {
 		u, err := url.Parse(r)
-		if err != nil || u.Scheme != "http" || !isLoopbackHost(u.Hostname()) {
+		if err != nil || u.Scheme != "http" || !isLoopbackRedirect(u.Hostname()) {
 			continue
 		}
 		if u.Hostname() == g.Hostname() && u.EscapedPath() == g.EscapedPath() && u.RawQuery == g.RawQuery {
@@ -271,16 +275,6 @@ func RedirectURIMatches(registered []string, given string) bool {
 		}
 	}
 	return false
-}
-
-// verifyPKCE checks an S256 code verifier against its challenge in constant time.
-func verifyPKCE(verifier, challenge string) bool {
-	if !codeVerifierRE.MatchString(verifier) {
-		return false
-	}
-	sum := sha256.Sum256([]byte(verifier))
-	got := base64.RawURLEncoding.EncodeToString(sum[:])
-	return subtle.ConstantTimeCompare([]byte(got), []byte(challenge)) == 1
 }
 
 // cleanName trims a client-supplied display name and drops control and
@@ -325,12 +319,4 @@ func intersect(a, b []Permission) []Permission {
 		}
 	}
 	return out
-}
-
-func minExpiry(now time.Time, ttl time.Duration, limit *time.Time) time.Time {
-	exp := now.Add(ttl)
-	if limit != nil && limit.Before(exp) {
-		return *limit
-	}
-	return exp
 }

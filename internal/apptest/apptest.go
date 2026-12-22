@@ -7,12 +7,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -20,6 +24,8 @@ import (
 	"github.com/aurimasniekis/go-orbit/internal/audit"
 	"github.com/aurimasniekis/go-orbit/internal/auth"
 	"github.com/aurimasniekis/go-orbit/internal/config"
+	"github.com/aurimasniekis/go-orbit/internal/store"
+	"github.com/aurimasniekis/go-orbit/migrations"
 	"github.com/aurimasniekis/go-x/clock"
 )
 
@@ -72,7 +78,8 @@ func StartExisting(t testing.TB, now time.Time, opts ...Option) *Env {
 	t.Helper()
 	clk := clock.NewFake(now)
 	cfg := config.Defaults()
-	cfg.Database.Path = filepath.Join(t.TempDir(), "orbit.db")
+	fresh := filepath.Join(t.TempDir(), "orbit.db")
+	cfg.Database.Path = fresh
 	cfg.Auth.CookieSecure = false
 	cfg.HTTP.ManagementListen = ""
 	cfg.Storage.Path = filepath.Join(t.TempDir(), "blobs")
@@ -81,6 +88,15 @@ func StartExisting(t testing.TB, now time.Time, opts ...Option) *Env {
 	cfg.HTTP.PublicURL = "http://" + srv.Listener.Addr().String()
 	for _, f := range opts {
 		f(&cfg, &o)
+	}
+	if _, err := os.Stat(fresh); cfg.Database.Path == fresh && errors.Is(err, fs.ErrNotExist) {
+		b, err := migrated()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(fresh, b, 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	a, err := app.New(context.Background(), cfg, o)
 	if err != nil {
@@ -91,6 +107,27 @@ func StartExisting(t testing.TB, now time.Time, opts ...Option) *Env {
 	t.Cleanup(func() { srv.Close(); a.Close() })
 	return &Env{T: t, App: a, Server: srv, Clock: clk, Cfg: cfg, breakGlass: o.BreakGlassAdmin != ""}
 }
+
+// migrated is the file of an empty, migrated database. Applying every
+// migration is a large part of a start under -race, so it is done once and
+// each instance starts on a copy.
+var migrated = sync.OnceValues(func() ([]byte, error) {
+	dir, err := os.MkdirTemp("", "orbit-apptest")
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	path := filepath.Join(dir, "orbit.db")
+	db, err := store.Open(context.Background(), store.Options{Path: path, Migrations: migrations.Main()})
+	if err != nil {
+		return nil, err
+	}
+	// Closing moves the write-ahead log into the file.
+	if err := db.Close(); err != nil {
+		return nil, err
+	}
+	return os.ReadFile(path)
+})
 
 // Client calls the API as one browser session or one API token.
 type Client struct {

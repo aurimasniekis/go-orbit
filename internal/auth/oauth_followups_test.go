@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"errors"
 	"slices"
 	"strings"
 	"sync"
@@ -93,18 +94,20 @@ func TestOAuthCodeExchangeRace(t *testing.T) {
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	ok, invalid := 0, 0
+	access := ""
 	start := make(chan struct{})
 	for range 8 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			<-start
-			_, err := e.s.ExchangeOAuthCode(context.Background(), c, OAuthCodeExchange{Code: d.Code, RedirectURI: testRedirect, CodeVerifier: verifier})
+			tok, err := e.s.ExchangeOAuthCode(context.Background(), c, OAuthCodeExchange{Code: d.Code, RedirectURI: testRedirect, CodeVerifier: verifier})
 			mu.Lock()
 			defer mu.Unlock()
 			switch {
 			case err == nil:
 				ok++
+				access = tok.AccessToken
 			case oauthCode(err) == OAuthInvalidGrant:
 				invalid++
 			default:
@@ -120,14 +123,15 @@ func TestOAuthCodeExchangeRace(t *testing.T) {
 	if r := e.grantRevoked(d.GrantID); r != "reuse" {
 		t.Fatalf("revoked_reason %q", r)
 	}
-	var live int
-	if err := e.s.db.R.QueryRow(`SELECT count(*) FROM oauth_tokens WHERE grant_id = ? AND revoked_at IS NULL`, d.GrantID).Scan(&live); err != nil || live != 0 {
-		t.Fatalf("%d live tokens after reuse (%v)", live, err)
+	if _, err := e.s.AuthenticateOAuthToken(context.Background(), access); !errors.Is(err, ErrOAuthTokenInvalid) {
+		t.Fatalf("access token after reuse: %v", err)
 	}
 }
 
 // RFC 7636 §4.1: 43-128 characters of [A-Za-z0-9-._~].
 func TestCodeVerifierCharsetAndLength(t *testing.T) {
+	e := newOAuthEnv(t)
+	c := e.client()
 	for name, tc := range map[string]struct {
 		verifier string
 		want     bool
@@ -150,14 +154,14 @@ func TestCodeVerifierCharsetAndLength(t *testing.T) {
 		"43 with trailing nl": {strings.Repeat("a", 42) + "\n", false},
 	} {
 		sum := sha256.Sum256([]byte(tc.verifier))
-		if got := verifyPKCE(tc.verifier, base64.RawURLEncoding.EncodeToString(sum[:])); got != tc.want {
-			t.Errorf("%s: verifyPKCE = %v, want %v", name, got, tc.want)
+		d, err := e.s.ApproveOAuthRequest(e.session(e.admin), e.request(c, "items.read", base64.RawURLEncoding.EncodeToString(sum[:])), []Permission{PermItemsRead})
+		if err != nil {
+			t.Fatal(err)
 		}
-	}
-	// The challenge must match too.
-	v := strings.Repeat("a", 43)
-	if verifyPKCE(v, strings.Repeat("A", 43)) {
-		t.Error("wrong challenge accepted")
+		_, err = e.s.ExchangeOAuthCode(context.Background(), c, OAuthCodeExchange{Code: d.Code, RedirectURI: testRedirect, CodeVerifier: tc.verifier})
+		if (err == nil) != tc.want || (err != nil && oauthCode(err) != OAuthInvalidGrant) {
+			t.Errorf("%s: %v, want accepted %v", name, err, tc.want)
+		}
 	}
 }
 

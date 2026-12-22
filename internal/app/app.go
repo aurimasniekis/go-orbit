@@ -136,6 +136,10 @@ func New(ctx context.Context, cfg config.Config, o Options) (*App, error) {
 		db.Close()
 		return nil, err
 	}
+	if err := sqlstore.VerifyOAuth(ctx, db.SQLite()); err != nil {
+		db.Close()
+		return nil, err
+	}
 	a.health = health.New(health.WithTimeout(3*time.Second), health.WithLogger(o.Log))
 	a.AddReadiness(ReadinessCheck{Name: "database", Required: true, Check: db.Ping})
 	if a.box, err = a.openSecrets(ctx, o.NoUpgrade); err != nil {

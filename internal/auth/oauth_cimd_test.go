@@ -514,16 +514,15 @@ func (e *oauthEnv) fillUnused(kind, host string, n int, created time.Time) {
 		if kind == OAuthKindCIMD {
 			cid = "https://" + host + "/c" + strconv.Itoa(i)
 		}
-		if _, err := e.s.db.W.Exec(`INSERT INTO oauth_clients (id, client_id, kind, client_name, redirect_uris, grant_types, created_at, updated_at)
-			VALUES (?, ?, ?, 'x', '[]', '[]', ?, ?)`, id, cid, kind, ms(created), ms(created)); err != nil {
-			e.t.Fatal(err)
-		}
+		e.exec(`INSERT INTO auth_oauth_clients (id, name, uri, redirect_uris, no_refresh, auth_method, old_secret_expires_at, created_at, last_used_at)
+			VALUES (?, 'x', '', '[]', 0, '', 0, ?, 0)`, cid, ms(created))
+		e.exec(`INSERT INTO oauth_client_details (client_id, id, kind, updated_at) VALUES (?, ?, ?, ?)`, cid, id, kind, ms(created))
 	}
 }
 
 func (e *oauthEnv) clientCount(kind string) int {
 	var n int
-	if err := e.s.db.R.QueryRow(`SELECT count(*) FROM oauth_clients WHERE kind = ?`, kind).Scan(&n); err != nil {
+	if err := e.s.db.R.QueryRow(`SELECT count(*) FROM oauth_client_details WHERE kind = ?`, kind).Scan(&n); err != nil {
 		e.t.Fatal(err)
 	}
 	return n

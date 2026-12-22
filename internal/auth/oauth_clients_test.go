@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"slices"
@@ -77,7 +78,17 @@ func TestStaticOAuthClientScopes(t *testing.T) {
 	}
 }
 
-// connectStatic connects a public static client for the administrator.
+// authenticated is c as the token endpoint gets it: with the secret it sent.
+func (e *oauthEnv) authenticated(c *OAuthClient, secret string) *OAuthClient {
+	e.t.Helper()
+	out, err := e.s.AuthenticateOAuthClient(context.Background(), OAuthClientCredentials{ClientID: c.ClientID, Secret: secret, Method: c.AuthMethod})
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return out
+}
+
+// connectStatic connects an authenticated static client for the administrator.
 func (e *oauthEnv) connectStatic(c *OAuthClient, scopes ...Permission) *OAuthTokenResponse {
 	e.t.Helper()
 	verifier, challenge := pkce()
@@ -109,7 +120,7 @@ func TestUpdateStaticOAuthClient(t *testing.T) {
 	if !strings.HasPrefix(secret, OAuthSecretPrefix) || len(secret) < len(OAuthSecretPrefix)+43 || c.SecretLast4 != secret[len(secret)-4:] {
 		t.Fatalf("secret %d chars, last4 %q", len(secret), c.SecretLast4)
 	}
-	tok := e.connectStatic(c, PermItemsRead, PermItemsWrite)
+	tok := e.connectStatic(e.authenticated(c, secret), PermItemsRead, PermItemsWrite)
 
 	// A no-op update keeps the revision.
 	same, err := e.s.UpdateOAuthClient(admin, c.ID, OAuthClientUpdate{Name: &c.Name, Revision: c.Revision})
@@ -167,11 +178,12 @@ func TestUpdateStaticOAuthClient(t *testing.T) {
 		t.Fatalf("unknown: %v", err)
 	}
 	// Only a hash of the secret is stored.
-	var hash, last4 string
-	if err := e.s.db.R.QueryRow(`SELECT client_secret_hash, secret_last4 FROM oauth_clients WHERE id = ?`, c.ID).Scan(&hash, &last4); err != nil {
+	var hash []byte
+	var last4 string
+	if err := e.s.db.R.QueryRow(`SELECT c.secret_digest, d.secret_last4`+oauthClientFrom+`WHERE d.id = ?`, c.ID).Scan(&hash, &last4); err != nil {
 		t.Fatal(err)
 	}
-	if hash != sha256Hex(secret) || last4 != c.SecretLast4 {
+	if !bytes.Equal(hash, oauthDigest(secret)) || last4 != c.SecretLast4 {
 		t.Fatal("stored secret")
 	}
 }

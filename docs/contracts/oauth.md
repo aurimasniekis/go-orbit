@@ -24,7 +24,9 @@ configuration, never from the request's `Host`.
 | `GET /connect` | The consent page of the web UI. |
 
 Unauthenticated endpoints are rate limited per client address, and the token and revocation endpoints also per
-client. A failed client authentication is counted per client and address on its own.
+client. A failed client authentication is counted per client and address on its own. This includes a secret sent for an
+unknown client or for one that has none: it is answered with `401 invalid_client`, and with `429` once the limit is
+reached.
 
 ### Authorization request
 
@@ -40,7 +42,8 @@ The code verifier is 43 to 128 characters from `A-Z a-z 0-9 - . _ ~`.
 `access_token` (`orb_at_…`), `token_type: Bearer`, `expires_in`, `refresh_token` (`orb_rt_…`) and `scope`. `scope` is
 the connection's permissions narrowed by `mcp.oauth.scopes`, the client's own scopes and the user's current role. A
 refresh may ask for a subset of that; asking for a permission that was removed is `invalid_scope`, and an empty
-`scope` means "unchanged". A used code or a reused refresh token revokes the connection. Errors are the OAuth ones
+`scope` means "unchanged". A used code that is sent again by the same client with the right verifier and redirect URI, or
+a reused refresh token, revokes the connection. Errors are the OAuth ones
 (`invalid_request`, `invalid_client`, `invalid_grant`, `invalid_scope`, `unsupported_grant_type`) as JSON.
 
 ## Clients
@@ -52,10 +55,13 @@ refresh may ask for a subset of that; asking for a permission that was removed i
 | Metadata document | an https URL | no | `none` |
 
 A metadata document client is fetched when a connection starts, through the outbound policy (public addresses
-only, https, no redirects, 5 s, 16 KiB). The URL has a path, no fragment, no credentials and no dot segments (also
-not percent-encoded). The document must name itself as `client_id`, list `redirect_uris` and allow the public-client method `none`. It is cached as its headers say, clamped to 5 minutes to 24 hours. Redirect URIs must be https, or http on a
-loopback host (any port matches), without a fragment or user information, and inside `mcp.oauth.redirect_hosts`
-when that is set.
+only, https, no redirects, 5 s, 16 KiB). The URL has at most 1024 characters, a path, no fragment, no credentials and
+no dot segments (also not percent-encoded). The document must name itself as `client_id`, list `redirect_uris` and allow
+the public-client method `none`. It is cached as its headers say, clamped to 5 minutes to 24 hours.
+
+Redirect URIs must be https, or http on a loopback host (`localhost`, `127.0.0.1` or `[::1]`; any port matches), in
+ASCII without spaces or backslashes, without a fragment or user information, and inside `mcp.oauth.redirect_hosts` when
+that is set.
 
 At most 500 clients that nobody has connected are kept (5 per host for metadata documents). At the cap the oldest
 one older than 15 minutes is evicted (audit `oauth.client.evict`); when there is none, the new client is refused.
@@ -70,7 +76,8 @@ one older than 15 minutes is evicted (audit `oauth.client.evict`); when there is
   unticked, and answers with `redirect_to`. `POST …/deny` answers with an `access_denied` redirect. Both clear the
   browser binding cookie of the request.
 - `GET /api/v1/oauth/grants` lists the user's connected apps with their narrowed permissions and last use;
-  `DELETE /api/v1/oauth/grants/{id}` disconnects one.
+  `DELETE /api/v1/oauth/grants/{id}` disconnects one. An ended or expired connection is deleted after a day; the audit
+  log keeps the record.
 - These are browser-session operations (permission `tokens.manage` for the grants), not MCP tools.
 
 ## Static client administration

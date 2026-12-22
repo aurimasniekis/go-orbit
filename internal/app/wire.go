@@ -161,6 +161,11 @@ func (a *App) wire(o Options) error {
 	ao.OAuth = oauthOptions(c)
 	ao.OAuth.MetadataFetcher = &auth.MetadataFetcher{Policy: a.outbound.OAuthMetadata, RootCAs: o.OAuthMetadataRootCAs}
 	a.Auth = auth.New(a.DB, a.Clock, ao, a.Log, a.Metrics)
+	if ao.OAuth.Enabled {
+		if err := a.Auth.CheckOAuth(); err != nil {
+			return fmt.Errorf("mcp.oauth: %w", err)
+		}
+	}
 	loc, err := time.LoadLocation(c.Locale.Timezone)
 	if err != nil {
 		return err

@@ -6,11 +6,14 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"slices"
+	"strings"
 	"time"
 
+	"github.com/aurimasniekis/go-x/auth/oauth"
+
 	"github.com/aurimasniekis/go-orbit/internal/audit"
-	"github.com/aurimasniekis/go-orbit/internal/platform/ids"
 	"github.com/aurimasniekis/go-orbit/internal/store"
 )
 
@@ -52,7 +55,7 @@ func (s *Service) CreateOAuthRequest(ctx context.Context, in OAuthRequestInput) 
 		return "", oauthErr(OAuthInvalidRequest, "state must be at most 1024 characters")
 	}
 	res := s.OAuthResource()
-	if in.Resource != "" && in.Resource != res {
+	if in.Resource != "" && canonicalResource(in.Resource) != canonicalResource(res) {
 		return "", oauthErr(OAuthInvalidTarget, "resource must be "+res)
 	}
 	allow := s.clientScopes(c)
@@ -67,13 +70,24 @@ func (s *Service) CreateOAuthRequest(ctx context.Context, in OAuthRequestInput) 
 			return "", oauthErr(OAuthInvalidScope, string(p)+" cannot be granted to an app")
 		}
 	}
-	id := randomToken(32)
-	now := s.now()
-	_, err = s.db.W.ExecContext(ctx, `INSERT INTO oauth_requests (id_hash, client_ref, redirect_uri, state, code_challenge, resource,
-		requested_scopes, scopes, created_at, expires_at, browser_hash) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		sha256Hex(id), c.ID, in.RedirectURI, in.State, in.CodeChallenge, res, jsonList(in.RequestedScopes), jsonList(in.Scopes),
-		ms(now), ms(now.Add(OAuthRequestTTL)), sha256Hex(in.Browser))
+	srv, err := s.oauthServer()
 	if err != nil {
+		return "", err
+	}
+	// Only the offered scopes: go-x knows no others (openid, for one).
+	id, oe := srv.Authorize(ctx, clientIP(ctx), oauth.AuthorizeParams{ResponseType: "code", ClientID: c.ClientID, RedirectURI: in.RedirectURI,
+		Scope: strings.Join(scopeNames(in.Scopes), " "), State: in.State, CodeChallenge: in.CodeChallenge, CodeChallengeMethod: "S256"})
+	if oe != nil {
+		return "", oauthRefusal(oe)
+	}
+	// go-x stored the request in a transaction of its own. Without this row
+	// no one can view or decide it, so a failure here leaves nothing usable.
+	if err := s.tx(ctx, func(tx *store.Tx) error {
+		_, err := tx.ExecContext(ctx, `INSERT INTO oauth_request_bindings (digest, client_id, browser_digest, requested_scopes, expires_at)
+			VALUES (?, ?, ?, ?, ?)`, oauthDigest(id), c.ClientID, oauthDigest(in.Browser), jsonList(in.RequestedScopes),
+			ms(s.now().Add(OAuthRequestTTL)))
+		return err
+	}); err != nil {
 		return "", err
 	}
 	return id, nil
@@ -98,23 +112,13 @@ type OAuthRequest struct {
 	ExpiresAt   time.Time
 }
 
-type oauthRequestRow struct {
-	clientRef, redirectURI, state, challenge, resource, requested, scopes string
-	browserHash                                                           string
-	userID                                                                sql.NullString
-	expires                                                               int64
-	decided                                                               sql.NullInt64
-}
-
-func (s *Service) loadOAuthRequest(ctx context.Context, q store.Execer, idHash string) (*oauthRequestRow, error) {
-	var r oauthRequestRow
-	err := q.QueryRowContext(ctx, `SELECT client_ref, redirect_uri, state, code_challenge, resource, requested_scopes, scopes, user_id,
-		expires_at, decided_at, browser_hash FROM oauth_requests WHERE id_hash = ?`, idHash).Scan(&r.clientRef, &r.redirectURI, &r.state, &r.challenge,
-		&r.resource, &r.requested, &r.scopes, &r.userID, &r.expires, &r.decided, &r.browserHash)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	}
-	return &r, err
+// oauthRequestBinding is Orbit's part of an authorization request.
+type oauthRequestBinding struct {
+	browser   []byte
+	requested string
+	userID    sql.NullString
+	expires   int64
+	decided   sql.NullInt64
 }
 
 // NewOAuthBrowserNonce returns a random nonce for the cookie that binds an
@@ -142,32 +146,71 @@ func consentPrincipal(ctx context.Context) (*Principal, error) {
 
 // bindOAuthRequest checks a request is pending and binds it to the calling
 // user on first view; a request bound to someone else is not found.
-func (s *Service) bindOAuthRequest(ctx context.Context, tx *store.Tx, idHash, userID string, now time.Time) (*oauthRequestRow, error) {
-	r, err := s.loadOAuthRequest(ctx, tx, idHash)
+func (s *Service) bindOAuthRequest(ctx context.Context, tx *store.Tx, digest []byte, userID string, now time.Time) (*oauth.PendingRequest, *oauthRequestBinding, error) {
+	var b oauthRequestBinding
+	err := tx.QueryRowContext(ctx, `SELECT browser_digest, requested_scopes, user_id, expires_at, decided_at FROM oauth_request_bindings
+		WHERE digest = ?`, digest).Scan(&b.browser, &b.requested, &b.userID, &b.expires, &b.decided)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil, ErrNotFound
+	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	nonce, _ := ctx.Value(oauthBrowserKey{}).(string)
-	if r.browserHash == "" || nonce == "" || subtle.ConstantTimeCompare([]byte(sha256Hex(nonce)), []byte(r.browserHash)) != 1 {
+	if nonce == "" || subtle.ConstantTimeCompare(oauthDigest(nonce), b.browser) != 1 {
 		// Same answer as an expired request: nothing about it is revealed.
-		return nil, ErrOAuthRequestGone
+		return nil, nil, ErrOAuthRequestGone
 	}
-	if r.userID.Valid && r.userID.String != userID {
-		return nil, ErrNotFound
+	if b.userID.Valid && b.userID.String != userID {
+		return nil, nil, ErrNotFound
 	}
-	if r.decided.Valid || now.UnixMilli() >= r.expires {
-		return nil, ErrOAuthRequestGone
+	if b.decided.Valid || now.UnixMilli() >= b.expires {
+		return nil, nil, ErrOAuthRequestGone
 	}
-	if !r.userID.Valid {
-		res, err := tx.ExecContext(ctx, `UPDATE oauth_requests SET user_id = ? WHERE id_hash = ? AND user_id IS NULL`, userID, idHash)
-		if err != nil {
-			return nil, err
+	r, err := s.oauthStore.RequestTx(ctx, tx, digest)
+	if errors.Is(err, oauth.ErrNotFound) {
+		return nil, nil, ErrOAuthRequestGone
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+	if !b.userID.Valid {
+		if _, err := tx.ExecContext(ctx, `UPDATE oauth_request_bindings SET user_id = ? WHERE digest = ?`, userID, digest); err != nil {
+			return nil, nil, err
 		}
-		if n, _ := res.RowsAffected(); n != 1 {
-			return nil, ErrNotFound
-		}
 	}
-	return r, nil
+	return &r, &b, nil
+}
+
+// decideOAuthRequest records the decision on a pending request with go-x,
+// which deletes it, and marks its binding decided. d is filled from the result.
+func (s *Service) decideOAuthRequest(ctx context.Context, tx *store.Tx, id string, r *oauth.PendingRequest, in oauth.Decision[oauthPayload], d *OAuthDecision, now time.Time) error {
+	srv, err := s.oauthServer()
+	if err != nil {
+		return err
+	}
+	res, err := srv.DecideTx(ctx, tx, id, in)
+	if errors.Is(err, oauth.ErrUnknownRequest) {
+		return ErrOAuthRequestGone
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE oauth_request_bindings SET decided_at = ? WHERE digest = ?`, ms(now), oauthDigest(id)); err != nil {
+		return err
+	}
+	*d = OAuthDecision{ClientID: r.ClientID, RedirectURI: r.RedirectURI, State: r.State, GrantID: res.GrantID}
+	if !in.Approve {
+		return nil
+	}
+	// go-x returns the code only as part of the URL. Orbit builds its own,
+	// which keeps the redirect URI's query as registered.
+	u, err := url.Parse(res.RedirectURL)
+	if err != nil {
+		return errors.New("oauth: the redirect of a decision is not a URL")
+	}
+	d.Code = u.Query().Get("code")
+	return nil
 }
 
 // GetOAuthRequest returns a pending request for the consent page and binds
@@ -178,15 +221,20 @@ func (s *Service) GetOAuthRequest(ctx context.Context, id string) (*OAuthRequest
 		return nil, err
 	}
 	now := s.now()
-	var r *oauthRequestRow
+	var r *oauth.PendingRequest
+	var b *oauthRequestBinding
+	var c *OAuthClient
 	var remembered, declined sql.NullString
 	if err := s.tx(ctx, func(tx *store.Tx) error {
 		remembered, declined = sql.NullString{}, sql.NullString{} // the transaction may run again after a busy commit
 		var err error
-		if r, err = s.bindOAuthRequest(ctx, tx, sha256Hex(id), p.UserID, now); err != nil {
+		if r, b, err = s.bindOAuthRequest(ctx, tx, oauthDigest(id), p.UserID, now); err != nil {
 			return err
 		}
-		err = tx.QueryRowContext(ctx, `SELECT scopes, declined FROM oauth_consents WHERE user_id = ? AND client_ref = ?`, p.UserID, r.clientRef).Scan(&remembered, &declined)
+		if c, err = s.oauthClientByClientID(ctx, tx, r.ClientID); err != nil {
+			return err
+		}
+		err = tx.QueryRowContext(ctx, `SELECT scopes, declined FROM oauth_consents WHERE user_id = ? AND client_ref = ?`, p.UserID, c.ID).Scan(&remembered, &declined)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil
 		}
@@ -194,13 +242,9 @@ func (s *Service) GetOAuthRequest(ctx context.Context, id string) (*OAuthRequest
 	}); err != nil {
 		return nil, err
 	}
-	c, err := s.OAuthClientByID(ctx, r.clientRef)
-	if err != nil {
-		return nil, err
-	}
-	out := &OAuthRequest{Client: *c, RedirectURI: r.redirectURI, State: r.state, Resource: r.resource,
-		Scopes: permsFromJSON(r.scopes), ExpiresAt: time.UnixMilli(r.expires).UTC(), Unavailable: []Permission{}}
-	_ = json.Unmarshal([]byte(r.requested), &out.RequestedScopes)
+	out := &OAuthRequest{Client: *c, RedirectURI: r.RedirectURI, State: r.State, Resource: r.Resource,
+		Scopes: permissions(r.Scopes), ExpiresAt: r.ExpiresAt.UTC(), Unavailable: []Permission{}}
+	_ = json.Unmarshal([]byte(b.requested), &out.RequestedScopes)
 	available := []Permission{}
 	for _, sc := range out.Scopes {
 		if p.Perms[sc] {
@@ -250,11 +294,13 @@ func (s *Service) ApproveOAuthRequest(ctx context.Context, id string, scopes []P
 		return nil, ErrReauthRequired
 	}
 	o := s.oauthOpts()
-	code := randomToken(32)
-	d := &OAuthDecision{Code: code, GrantID: ids.NewAt(ids.OAuthGrant, now)}
+	ttl := o.GrantMaxAge
+	if ttl <= 0 {
+		ttl = oauth.NoExpiry
+	}
+	d := &OAuthDecision{}
 	err = s.tx(ctx, func(tx *store.Tx) error {
-		idHash := sha256Hex(id)
-		r, err := s.bindOAuthRequest(ctx, tx, idHash, p.UserID, now)
+		r, _, err := s.bindOAuthRequest(ctx, tx, oauthDigest(id), p.UserID, now)
 		if err != nil {
 			return err
 		}
@@ -262,11 +308,11 @@ func (s *Service) ApproveOAuthRequest(ctx context.Context, id string, scopes []P
 		if err != nil || u.Disabled {
 			return ForbiddenError{"your account cannot connect apps"}
 		}
-		c, err := s.oauthClient(ctx, tx, `id = ?`, r.clientRef)
+		c, err := s.oauthClientByClientID(ctx, tx, r.ClientID)
 		if err != nil {
 			return err
 		}
-		offered, role := permsFromJSON(r.scopes), RolePermissions(u.Role)
+		offered, role := permissions(r.Scopes), RolePermissions(u.Role)
 		allow := s.clientScopes(c)
 		var granted, declined []Permission
 		for _, sc := range scopes {
@@ -301,25 +347,8 @@ func (s *Service) ApproveOAuthRequest(ctx context.Context, id string, scopes []P
 			}
 		}
 		slices.Sort(declined)
-		d.ClientID, d.RedirectURI, d.State = c.ClientID, r.redirectURI, r.state
-		res, err := tx.ExecContext(ctx, `UPDATE oauth_requests SET decided_at = ? WHERE id_hash = ? AND decided_at IS NULL`, ms(now), idHash)
-		if err != nil {
-			return err
-		}
-		if n, _ := res.RowsAffected(); n != 1 {
-			return ErrOAuthRequestGone
-		}
-		var exp any
-		if o.GrantMaxAge > 0 {
-			exp = ms(now.Add(o.GrantMaxAge))
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO oauth_grants (id, client_ref, user_id, grants, resource, created_at, expires_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?)`, d.GrantID, c.ID, p.UserID, jsonList(granted), r.resource, ms(now), exp); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO oauth_codes (code_hash, grant_id, client_ref, redirect_uri, code_challenge, resource,
-			created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, sha256Hex(code), d.GrantID, c.ID, r.redirectURI, r.challenge,
-			r.resource, ms(now), ms(now.Add(OAuthCodeTTL))); err != nil {
+		if err := s.decideOAuthRequest(ctx, tx, id, r, oauth.Decision[oauthPayload]{UserID: p.UserID, Approve: true,
+			Scopes: oauth.OnlyScopes(scopeNames(granted)...), GrantTTL: ttl}, d, now); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO oauth_consents (user_id, client_ref, scopes, declined, updated_at) VALUES (?, ?, ?, ?, ?)
@@ -329,7 +358,7 @@ func (s *Service) ApproveOAuthRequest(ctx context.Context, id string, scopes []P
 		}
 		return audit.Record(ctx, tx, now, audit.Entry{Action: "oauth.grant.approve", TargetKind: "oauth_grant", TargetID: d.GrantID,
 			Details: map[string]any{"client_id": c.ClientID, "client_name": c.Name, "client_kind": c.Kind, "scopes": granted,
-				"redirect_uri": r.redirectURI}})
+				"redirect_uri": r.RedirectURI}})
 	})
 	if err != nil {
 		return nil, err
@@ -347,22 +376,16 @@ func (s *Service) DenyOAuthRequest(ctx context.Context, id string) (*OAuthDecisi
 	now := s.now()
 	d := &OAuthDecision{}
 	err = s.tx(ctx, func(tx *store.Tx) error {
-		idHash := sha256Hex(id)
-		r, err := s.bindOAuthRequest(ctx, tx, idHash, p.UserID, now)
+		r, _, err := s.bindOAuthRequest(ctx, tx, oauthDigest(id), p.UserID, now)
 		if err != nil {
 			return err
 		}
-		c, err := s.oauthClient(ctx, tx, `id = ?`, r.clientRef)
+		c, err := s.oauthClientByClientID(ctx, tx, r.ClientID)
 		if err != nil {
 			return err
 		}
-		d.ClientID, d.RedirectURI, d.State = c.ClientID, r.redirectURI, r.state
-		res, err := tx.ExecContext(ctx, `UPDATE oauth_requests SET decided_at = ? WHERE id_hash = ? AND decided_at IS NULL`, ms(now), idHash)
-		if err != nil {
+		if err := s.decideOAuthRequest(ctx, tx, id, r, oauth.Decision[oauthPayload]{UserID: p.UserID}, d, now); err != nil {
 			return err
-		}
-		if n, _ := res.RowsAffected(); n != 1 {
-			return ErrOAuthRequestGone
 		}
 		return audit.Record(ctx, tx, now, audit.Entry{Action: "oauth.grant.deny", TargetKind: "oauth_client", TargetID: c.ID,
 			Details: map[string]any{"client_id": c.ClientID, "client_name": c.Name}})

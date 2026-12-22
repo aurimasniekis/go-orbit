@@ -41,6 +41,8 @@ func credentialSamples() map[string]string {
 		"orbit access token":      "orb_at_" + b,
 		"orbit refresh token":     "orb_rt_" + b,
 		"orbit client secret":     "orb_cs_" + b,
+		"orbit OAuth code":        "orb_ac_" + b,
+		"orbit OAuth request":     "orb_rq_" + b,
 		"orbit upload link":       "https://orbit.example.com/api/v1/uploads/orb_up_" + b + "/a.jpg",
 		"webhook secret":          "whsec_" + b,
 		"private key":             "-----BEGIN EC PRIVATE KEY-----\n" + b + "\n-----END EC PRIVATE KEY-----",

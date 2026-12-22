@@ -22,7 +22,7 @@ func (e *oauthEnv) exec(q string, args ...any) {
 
 func (e *oauthEnv) tokenRows() (n int) {
 	e.t.Helper()
-	if err := e.s.db.R.QueryRow(`SELECT count(*) FROM oauth_tokens`).Scan(&n); err != nil {
+	if err := e.s.db.R.QueryRow(`SELECT count(*) FROM auth_oauth_tokens`).Scan(&n); err != nil {
 		e.t.Fatal(err)
 	}
 	return n
@@ -73,7 +73,7 @@ func TestOAuthReuseSeenOnlyBeforeABusyCommit(t *testing.T) {
 	t.Run("code", func(t *testing.T) {
 		e, busy := newBusyOAuthEnv(t)
 		cn := e.connect(e.admin)
-		busy.Arm(func() { e.exec(`UPDATE oauth_codes SET used_at = NULL`) })
+		busy.Arm(func() { e.exec(`UPDATE auth_oauth_codes SET used_at = 0`) })
 		tok, err := e.s.ExchangeOAuthCode(ctx, cn.client, OAuthCodeExchange{Code: cn.decision.Code, RedirectURI: testRedirect, CodeVerifier: cn.verifier})
 		if n := busy.Disarm(); n != 1 || err != nil || tok == nil {
 			t.Fatalf("%v %v, %d busy commits", tok, err, n)
@@ -89,7 +89,7 @@ func TestOAuthReuseSeenOnlyBeforeABusyCommit(t *testing.T) {
 		if _, err := e.s.RefreshOAuthToken(ctx, cn.client, in); err != nil {
 			t.Fatal(err)
 		}
-		busy.Arm(func() { e.exec(`UPDATE oauth_tokens SET rotated_at = NULL`) })
+		busy.Arm(func() { e.exec(`UPDATE auth_oauth_tokens SET used_at = 0`) })
 		tok, err := e.s.RefreshOAuthToken(ctx, cn.client, in)
 		if n := busy.Disarm(); n != 1 || err != nil || tok == nil {
 			t.Fatalf("%v %v, %d busy commits", tok, err, n)

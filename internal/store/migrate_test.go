@@ -137,6 +137,10 @@ func TestUpgradeV040(t *testing.T) {
 			delete(cols, "oidc_flows") // dropped: sign-ins in flight start again
 			delete(cols, "api_tokens") // moved: compared below
 			delete(cols, "sessions")   // the same
+			// OAuth's tables moved too; migrations/oauth_test.go compares them.
+			for _, table := range []string{"clients", "grants", "requests", "codes", "tokens"} {
+				delete(cols, "oauth_"+table)
+			}
 			sessions := list(t, raw, `SELECT concat_ws('|', id, token_hash, user_id, method, 1 - second_factor_ok, created_at, auth_at,
 				last_seen_at, absolute_expires, coalesce(ip, ''), coalesce(user_agent, ''), coalesce(revoked_at, 0)) FROM sessions ORDER BY id`)
 			tokens := list(t, raw, `SELECT concat_ws('|', id, token_hash, name, owner_id, prefix, last4, grants, root,
@@ -144,7 +148,7 @@ func TestUpgradeV040(t *testing.T) {
 			before, found := dump(t, raw, cols), search(t, raw, "tokyo")
 			history := list(t, raw, `SELECT version || ' ' || name || ' ' || applied_at FROM schema_migrations ORDER BY version`)
 			raw.Close()
-			if len(cols) < 39 || strings.Count(before["items"], "\n") != 66 || len(found) < 3 || len(history) != 29 {
+			if len(cols) < 34 || strings.Count(before["items"], "\n") != 66 || len(found) < 3 || len(history) != 29 {
 				t.Fatalf("fixture: %d tables, %d search results, %d migrations", len(cols), len(found), len(history))
 			}
 			rawExec(t, path, prepare...)
