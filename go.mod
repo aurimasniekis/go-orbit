@@ -11,6 +11,7 @@ require (
 	github.com/aurimasniekis/go-x/auth/password v0.1.2
 	github.com/aurimasniekis/go-x/auth/sqlstore v0.5.0
 	github.com/aurimasniekis/go-x/backoff v0.2.0
+	github.com/aurimasniekis/go-x/changefeed v0.2.1
 	github.com/aurimasniekis/go-x/cli v0.2.1
 	github.com/aurimasniekis/go-x/clock v0.1.1
 	github.com/aurimasniekis/go-x/health v0.2.0
@@ -23,12 +24,15 @@ require (
 	github.com/aurimasniekis/go-x/mcpserver v0.4.1
 	github.com/aurimasniekis/go-x/metrics v0.2.0
 	github.com/aurimasniekis/go-x/netpolicy v0.3.2
+	github.com/aurimasniekis/go-x/outbox v0.4.0
+	github.com/aurimasniekis/go-x/pubsub v0.1.0
 	github.com/aurimasniekis/go-x/ratelimit v0.3.0
 	github.com/aurimasniekis/go-x/redact v0.1.2
 	github.com/aurimasniekis/go-x/spa v0.2.1
 	github.com/aurimasniekis/go-x/sqlitedb v0.3.0
 	github.com/aurimasniekis/go-x/sqlkeystore v0.2.0
 	github.com/aurimasniekis/go-x/sqlmigrate v0.3.0
+	github.com/aurimasniekis/go-x/sse v0.1.0
 	github.com/aurimasniekis/go-x/ulid v0.3.0
 	github.com/danielgtaylor/huma/v2 v2.41.0
 	github.com/disintegration/imaging v1.6.2
