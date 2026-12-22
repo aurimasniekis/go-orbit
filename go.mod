@@ -6,8 +6,10 @@ require (
 	github.com/SherClockHolmes/webpush-go v1.4.0
 	github.com/aurimasniekis/go-pulse v0.1.9
 	github.com/aurimasniekis/go-x/apperr v0.3.0
+	github.com/aurimasniekis/go-x/auth/oidc v0.2.1
 	github.com/aurimasniekis/go-x/auth/otp v0.2.0
 	github.com/aurimasniekis/go-x/auth/password v0.1.2
+	github.com/aurimasniekis/go-x/auth/sqlstore v0.5.0
 	github.com/aurimasniekis/go-x/backoff v0.2.0
 	github.com/aurimasniekis/go-x/changefeed v0.2.1
 	github.com/aurimasniekis/go-x/cli v0.2.1
@@ -32,14 +34,13 @@ require (
 	github.com/aurimasniekis/go-x/sqlmigrate v0.3.0
 	github.com/aurimasniekis/go-x/sse v0.1.0
 	github.com/aurimasniekis/go-x/ulid v0.3.0
-	github.com/coreos/go-oidc/v3 v3.21.0
 	github.com/danielgtaylor/huma/v2 v2.41.0
 	github.com/disintegration/imaging v1.6.2
 	github.com/emersion/go-ical v0.0.0-20250609112844-439c63cef608
 	github.com/emersion/go-webdav v0.8.0
 	github.com/expr-lang/expr v1.18.1
 	github.com/go-chi/chi/v5 v5.5.0
-	github.com/go-jose/go-jose/v4 v4.1.6
+	github.com/go-jose/go-jose/v4 v4.1.9
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/nats-io/jwt/v2 v2.8.3
 	github.com/nats-io/nats-server/v2 v2.15.3
@@ -55,6 +56,9 @@ require (
 
 require (
 	github.com/antithesishq/antithesis-sdk-go v0.9.0-default-no-op // indirect
+	github.com/aurimasniekis/go-x/auth/oauth v0.3.0 // indirect
+	github.com/aurimasniekis/go-x/auth/session v0.4.0 // indirect
+	github.com/aurimasniekis/go-x/auth/token v0.5.0 // indirect
 	github.com/aurimasniekis/go-x/buildinfo v0.1.0 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect

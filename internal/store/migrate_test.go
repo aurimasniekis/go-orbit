@@ -125,6 +125,7 @@ func TestUpgradeV040(t *testing.T) {
 			v040.Write(t, path)
 			raw := rawOpen(t, path)
 			cols := tableColumns(t, raw)
+			delete(cols, "oidc_flows") // dropped: sign-ins in flight start again
 			before, found := dump(t, raw, cols), search(t, raw, "tokyo")
 			history := list(t, raw, `SELECT version || ' ' || name || ' ' || applied_at FROM schema_migrations ORDER BY version`)
 			raw.Close()

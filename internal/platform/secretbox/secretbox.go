@@ -55,7 +55,7 @@ func Load(ctx context.Context, st keyring.KeyStore, key []byte, now func() time.
 	if err != nil {
 		return nil, err
 	}
-	var purposes []keyring.Purpose
+	purposes := []keyring.Purpose{flowPurpose}
 	for _, f := range Fields() {
 		purposes = append(purposes, f.purpose)
 	}
@@ -90,6 +90,35 @@ func (b *Box) Open(f Field, id, sealed string) (string, error) {
 		return "", fmt.Errorf("open %s: %w", f, err)
 	}
 	return string(out), nil
+}
+
+// flowPurpose is the data key of values that live only as long as one flow and
+// have no Field.
+const flowPurpose keyring.Purpose = "oidc"
+
+// FlowSealer seals a value for the life of one sign-in flow, bound to the
+// caller's additional data. It implements go-x oidc.Sealer.
+type FlowSealer struct{ b *Box }
+
+// FlowSealer returns the sealer for in-flight sign-ins (the PKCE verifier).
+func (b *Box) FlowSealer() FlowSealer { return FlowSealer{b} }
+
+// Seal encrypts plaintext, authenticated with aad.
+func (s FlowSealer) Seal(aad, plaintext []byte) ([]byte, error) {
+	out, err := s.b.kr.Seal(flowPurpose, aad, plaintext)
+	if err != nil {
+		return nil, fmt.Errorf("seal a flow value: %w", err)
+	}
+	return out, nil
+}
+
+// Open reverses Seal; it fails for any other aad.
+func (s FlowSealer) Open(aad, sealed []byte) ([]byte, error) {
+	out, err := s.b.kr.Open(flowPurpose, aad, sealed)
+	if err != nil {
+		return nil, fmt.Errorf("open a flow value: %w", err)
+	}
+	return out, nil
 }
 
 // ParseKey decodes a 32-byte key from base64 (standard or URL, padded or not)

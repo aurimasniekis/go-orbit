@@ -25,6 +25,8 @@ type fakeIdP struct {
 	nonces  map[string]string // code -> nonce
 	// wrongAudience makes the next token unverifiable.
 	wrongAudience bool
+	// now dates the tokens; Orbit judges them by its own clock.
+	now func() time.Time
 }
 
 func newFakeIdP(t *testing.T) *fakeIdP {
@@ -33,7 +35,7 @@ func newFakeIdP(t *testing.T) *fakeIdP {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f := &fakeIdP{key: k, subject: "subject-123", nonces: map[string]string{}}
+	f := &fakeIdP{key: k, subject: "subject-123", nonces: map[string]string{}, now: time.Now}
 	mux := http.NewServeMux()
 	f.srv = httptest.NewServer(mux)
 	t.Cleanup(f.srv.Close)
@@ -61,7 +63,7 @@ func newFakeIdP(t *testing.T) *fakeIdP {
 		sub := f.subject
 		f.mu.Unlock()
 		sig, _ := jose.NewSigner(jose.SigningKey{Algorithm: jose.RS256, Key: k}, (&jose.SignerOptions{}).WithHeader("kid", "k1"))
-		now := time.Now()
+		now := f.now()
 		claims := map[string]any{"iss": f.srv.URL, "sub": sub, "aud": aud, "nonce": nonce, "email": "me@example.test",
 			"preferred_username": "sso.user", "iat": now.Unix(), "exp": now.Add(5 * time.Minute).Unix()}
 		raw, _ := jwt.Signed(sig).Claims(claims).Serialize()

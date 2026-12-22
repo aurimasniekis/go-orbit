@@ -21,6 +21,9 @@ type Options struct {
 	LookupEnv func(string) (string, bool)
 	// Overrides are command-line key=value settings (highest precedence).
 	Overrides map[string]string
+	// Serving adds the checks that apply only to serving requests: set it for
+	// a plain "orbit serve" and for "orbit config check".
+	Serving bool
 	// ReadFile reads secret files; nil uses os.ReadFile.
 	ReadFile func(string) ([]byte, error)
 }
@@ -130,6 +133,9 @@ func Load(o Options) (*Loaded, error) {
 		if errors.As(err, &ce) {
 			problems = append(problems, ce.Problems...)
 		}
+	}
+	if o.Serving {
+		problems = append(problems, l.Config.validateServing()...)
 	}
 	if len(problems) > 0 {
 		sortStrings(problems)

@@ -310,7 +310,9 @@ func oidcEnv(t *testing.T, idp *fakeIdP, f func(*config.Config), opts ...apptest
 			f(c)
 		}
 	})}, opts...)
-	return start(t, all...)
+	e := start(t, all...)
+	idp.now = e.Clock.Now
+	return e
 }
 
 // oidcLogin drives the browser through start -> provider -> callback.

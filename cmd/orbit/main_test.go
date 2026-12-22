@@ -116,6 +116,51 @@ func TestDatabasePathWithURICharactersIsRefused(t *testing.T) {
 	}
 }
 
+// OIDC with a plain http public address stops serving, not the commands that
+// repair an installation.
+func TestOIDCPublicURLDoesNotBlockRecovery(t *testing.T) {
+	dir := t.TempDir()
+	t.Chdir(dir)
+	for k, v := range map[string]string{
+		"ORBIT_DATABASE_PATH": "orbit.db", "ORBIT_STORAGE_PATH": "blobs", "ORBIT_HTTP_MANAGEMENT_LISTEN": "",
+		"ORBIT_HTTP_PUBLIC_URL": "http://orbit.example", "ORBIT_MCP_OAUTH_ENABLED": "false",
+		"ORBIT_AUTH_OIDC_ENABLED": "true", "ORBIT_AUTH_OIDC_ISSUER": "https://id.example",
+		"ORBIT_AUTH_OIDC_CLIENT_ID": "orbit", "ORBIT_AUTH_OIDC_CLIENT_SECRET": "x",
+		"ORBIT_AUTH_PASSWORD_LOGIN": "false",
+		"ORBIT_ADMIN_PASSWORD":      "correct horse battery staple",
+	} {
+		t.Setenv(k, v)
+	}
+	for _, args := range [][]string{
+		{"migrate"},
+		{"admin", "bootstrap", "--username", "owner"},
+		{"admin", "set-password", "--username", "owner"},
+		{"backup", "copy.db"},
+	} {
+		if _, errs, code := runCLI(t, args...); code != 0 {
+			t.Fatalf("%v: %d %s", args, code, errs)
+		}
+	}
+	const refusal = "auth.oidc.enabled: needs an https http.public_url"
+	for _, args := range [][]string{{"serve"}, {"config", "check"}} {
+		_, errs, code := runCLI(t, args...)
+		if code != 78 || !strings.Contains(errs, refusal) || !strings.Contains(errs, "--set auth.oidc.enabled=false") ||
+			!strings.Contains(errs, "--set auth.password_login=true") {
+			t.Fatalf("%v: %d %s", args, code, errs)
+		}
+	}
+	// Each way in gets past the configuration and fails only at the listener.
+	for _, args := range [][]string{
+		{"serve", "--break-glass-admin", "owner"},
+		{"serve", "--set", "auth.oidc.enabled=false", "--set", "auth.password_login=true"},
+	} {
+		_, errs, code := runCLI(t, append(args, "--listen", "127.0.0.1:99999")...)
+		if code != 1 || strings.Contains(errs, refusal) || !strings.Contains(errs, "99999") {
+			t.Fatalf("%v: %d %s", args, code, errs)
+		}
+	}
+}
+
 func TestUsageMistakesExit2(t *testing.T) {
 	for name, args := range map[string][]string{"no command": nil, "unknown command": {"frobnicate"}} {
 		t.Run(name, func(t *testing.T) {

@@ -100,6 +100,41 @@ done:
 - Open tabs reconnect and catch up on what changed during the upgrade. A tab still on the 0.4 web UI keeps getting live
   updates until it is reloaded.
 
+### From 0.4 and older: single sign-on
+
+Versions after 0.4 sign in through go-x `auth/oidc`. Linked identities keep working: they are still looked up by the
+provider's issuer and subject, so keep `auth.oidc.issuer` as it is. A sign-in that is in progress during the upgrade
+has to be started again.
+
+**If single sign-on is your only way in (`auth.password_login: false`), check these before you upgrade.** If one of
+them does not hold, nobody can sign in afterwards; [break-glass](security.md#break-glass) lets one administrator back in
+with a password, if that account has one (`orbit admin set-password`).
+
+- **Client authentication.** Orbit uses `client_secret_basic`, and `client_secret_post` only when the provider's
+  discovery document offers post and not basic. 0.4 tried both. A client registered as post-only at a provider that
+  advertises both is now refused: allow `client_secret_basic` for it.
+- **Post-only client, no method advertised.** If the discovery document has no
+  `token_endpoint_auth_methods_supported`, Orbit uses `client_secret_basic`. A client registered as post-only is then
+  refused: allow `client_secret_basic` for it.
+- **Special characters in the client ID or secret.** With `client_secret_basic` Orbit form-encodes both before it puts
+  them in the header, as the OAuth 2.0 specification says. A provider that does not decode them refuses a value with
+  other characters: allow `client_secret_basic` and use a secret made only of letters, digits, `-`, `_` and `.` (the
+  client ID too, if it has special characters).
+- **`http.public_url`** must be https, or http on `localhost`, `127.0.0.1` or `[::1]`. With OIDC enabled and another
+  http address, `orbit serve` does not start and `orbit config check` reports it; `migrate`, `backup`, `restore`,
+  `admin` and `serve --break-glass-admin` still run. To get in before the address is fixed, start with
+  `--set auth.oidc.enabled=false`, and add `--set auth.password_login=true` if password sign-in is off.
+- **Signatures.** ID tokens must be signed with RS256, ES256 or EdDSA.
+- **No proxy.** `HTTP_PROXY` and `HTTPS_PROXY` are not used for requests to the provider.
+- **No redirects.** The discovery, key set and token addresses must answer directly.
+- **Clocks.** Orbit's clock and the provider's may differ by 30 seconds at most. The ID token needs `iat`, and `azp`
+  when it names several audiences.
+- **Addresses.** Link-local and cloud metadata addresses are refused. Private and loopback addresses work, and so do
+  endpoints on another site than the issuer's. With an https issuer every endpoint must be https; with an http issuer,
+  plain http is allowed to the issuer's host only.
+- **Provider outages.** After a failed discovery, sign-in stays unavailable for up to 10 seconds after the provider is
+  back. A discovery document that was read is fetched again after an hour.
+
 ### From 0.4 and older: `?`, `#` or `%` in `database.path`
 
 Versions after 0.4 refuse such a path ([configuration.md](configuration.md#database-path)). If yours has one, your data

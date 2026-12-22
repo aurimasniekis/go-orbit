@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/aurimasniekis/go-x/auth/sqlstore"
+
 	"github.com/aurimasniekis/go-orbit/internal/audit"
 	"github.com/aurimasniekis/go-orbit/internal/platform/ids"
 	"github.com/aurimasniekis/go-orbit/internal/platform/reqmeta"
@@ -345,13 +347,13 @@ func (s *Service) revokeUserSessions(ctx context.Context, tx *store.Tx, userID, 
 	return err
 }
 
-// PurgeSessions deletes long-expired session rows and OIDC flows.
+// PurgeSessions deletes long-expired session rows and expired OIDC flows.
 func (s *Service) PurgeSessions(ctx context.Context) error {
 	cutoff := ms(s.now().Add(-7 * 24 * time.Hour))
 	if _, err := s.db.W.ExecContext(ctx, `DELETE FROM sessions WHERE absolute_expires < ? OR revoked_at < ?`, cutoff, cutoff); err != nil {
 		return err
 	}
-	_, err := s.db.W.ExecContext(ctx, `DELETE FROM oidc_flows WHERE expires_at < ?`, ms(s.now()))
+	_, err := sqlstore.Purge(ctx, s.db.SQLite(), s.now(), sqlstore.PurgeOptions{Stores: sqlstore.NewStoreSet(sqlstore.StoreOIDCStates)})
 	return err
 }
 

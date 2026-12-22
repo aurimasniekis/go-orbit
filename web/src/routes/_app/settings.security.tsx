@@ -31,7 +31,8 @@ function Security() {
   const { linked, link_error } = Route.useSearch()
   React.useEffect(() => {
     if (linked) announce('Single sign-on account linked.', 'success')
-    if (link_error) announce('That single sign-on account is already linked to another user.', 'error')
+    if (link_error)
+      announce(link_error === 'session' ? 'The account was not linked: you signed in as someone else in the meantime. Start again.' : 'That single sign-on account is already linked to another user.', 'error')
   }, [linked, link_error])
   return (
     <SettingsPage title="Security" description="Your password, authenticator app, active sessions and single sign-on.">

@@ -156,6 +156,34 @@ func TestMissingFile(t *testing.T) {
 	}
 }
 
+// OIDC sends the sign-in code back to http.public_url, so plain http is
+// refused there except on loopback.
+func TestOIDCNeedsHTTPSOrLoopback(t *testing.T) {
+	for u, ok := range map[string]bool{
+		"https://orbit.example": true, "http://localhost:8080": true, "http://127.0.0.1:8080": true, "http://[::1]:8080": true,
+		"http://orbit.example": false, "http://192.168.1.20:8080": false,
+	} {
+		t.Run(u, func(t *testing.T) {
+			env := envFrom(map[string]string{
+				"ORBIT_HTTP_PUBLIC_URL": u, "ORBIT_MCP_OAUTH_ENABLED": "false",
+				"ORBIT_AUTH_OIDC_ENABLED": "true", "ORBIT_AUTH_OIDC_ISSUER": "https://id.example",
+				"ORBIT_AUTH_OIDC_CLIENT_ID": "orbit", "ORBIT_AUTH_OIDC_CLIENT_SECRET": "x",
+			})
+			// Recovery commands load the same configuration without Serving.
+			if _, err := Load(Options{ReadFile: files(nil), LookupEnv: env}); err != nil {
+				t.Fatal(err)
+			}
+			_, err := Load(Options{ReadFile: files(nil), LookupEnv: env, Serving: true})
+			switch {
+			case ok && err != nil:
+				t.Fatal(err)
+			case !ok && !strings.Contains(strings.Join(problems(t, err), "\n"), "auth.oidc.enabled: needs an https http.public_url"):
+				t.Fatal(err)
+			}
+		})
+	}
+}
+
 func TestSecretFromFileAndEnv(t *testing.T) {
 	base := map[string]string{
 		"ORBIT_AUTH_OIDC_ENABLED":   "true",

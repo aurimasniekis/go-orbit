@@ -13,7 +13,8 @@ go-x jobs, and upgrades the SQLite driver to modernc.org/sqlite 1.64. Stage C mo
 listeners, the health endpoints and the metrics onto go-x httpmw, httpserver, health and metrics. Stage E seals stored
 secrets with go-x keyring. Stage D moves the API errors onto go-x apperr and humakit, and the MCP server onto go-x
 mcpserver: **the format of API errors changes** (below). Stage F moves the event outbox and the change feed behind live
-updates onto go-x outbox and changefeed. Stored passwords, authenticator secrets and recovery codes keep working.
+updates onto go-x outbox and changefeed. Stage G2 moves single sign-on onto go-x auth/oidc: **check your provider and
+`http.public_url` before the upgrade** (see the upgrade guide). Linked identities keep working. Stored passwords, authenticator secrets and recovery codes keep working.
 
 **The first start converts the migrations table** and, by default, writes a `.pre-<version>.bak` copy first. Going back
 to 0.4 or older after that is not supported: restore a backup made before the upgrade
@@ -129,6 +130,24 @@ the new version works.
   interval, instead of stopping Orbit.
 - Local-use NAT64 addresses (`64:ff9b:1::/48`) are read in every RFC 6052 layout and open only when
   `allowed_cidrs` IPv4 ranges hold every reading; a listed IPv6 range such as `::/0` no longer opens them.
+
+### Changes to single sign-on
+
+- Sign-in uses go-x auth/oidc. Identities linked before keep working; a sign-in in progress during the upgrade has to be
+  started again.
+- A client registered as post-only at a provider that advertises `client_secret_basic` and `client_secret_post` is
+  refused: Orbit no longer tries both. The same applies to a post-only client at a provider that advertises no method,
+  and a provider that does not form-decode the Basic header refuses a client ID or secret with special characters: allow
+  `client_secret_basic` and use a secret of letters, digits, `-`, `_` and `.`.
+- After a failed discovery, sign-in stays unavailable for up to 10 seconds after the provider is back. Discovery is
+  refetched hourly.
+- `orbit serve` does not start, and `orbit config check` fails, with OIDC enabled and an http `http.public_url` that is
+  not a loopback address. Other commands and `serve --break-glass-admin` still run;
+  `--set auth.oidc.enabled=false` (with `--set auth.password_login=true` if password sign-in is off) is the way round.
+- Only RS256, ES256 and EdDSA signatures are accepted, ID tokens need `iat`, clocks may differ by 30 seconds, requests
+  to the provider use no proxy and follow no redirects, and link-local and metadata addresses are refused. The upgrade
+  guide has the list.
+- Linking is refused when the user who started it is no longer the one signed in.
 
 ### Fixes
 
