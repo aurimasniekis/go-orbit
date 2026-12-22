@@ -244,7 +244,7 @@ func TestOIDCBadTokensRefused(t *testing.T) {
 			if loc := e.flow(t, c, "login"); loc != "/sign-in?error=oidc_failed" || authenticated(c) {
 				t.Fatalf("accepted: %s", loc)
 			}
-			if got := e.column(t, `SELECT details FROM audit_log WHERE action = 'auth.oidc'`); len(got) != 1 || !strings.Contains(got[0], "verify") {
+			if got := e.column(t, `SELECT details FROM audit_events WHERE action = 'auth.oidc'`); len(got) != 1 || !strings.Contains(got[0], "verify") {
 				t.Fatalf("audit %q", got)
 			}
 		})
@@ -378,7 +378,7 @@ func TestOIDCNothingInTheClear(t *testing.T) {
 	e.idp.ModifyClaims(func(m map[string]any) { m["aud"] = "someone-else" })
 	q2, binding2 := e.authorize(t, c, "login")
 	oidcCallback(c, q2)
-	out := e.logs.String() + strings.Join(e.column(t, `SELECT details FROM audit_log`), "\n")
+	out := e.logs.String() + strings.Join(e.column(t, `SELECT details FROM audit_events`), "\n")
 	if !strings.Contains(out, "auth.oidc.callback_failed") {
 		t.Fatalf("failures are not logged: %s", out)
 	}
