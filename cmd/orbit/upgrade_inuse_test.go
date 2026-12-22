@@ -16,6 +16,9 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/aurimasniekis/go-orbit/internal/app"
+	"github.com/aurimasniekis/go-orbit/internal/store/storetest/v040"
 )
 
 // holdDatabase starts a process that has the database open; stop ends it.
@@ -143,6 +146,38 @@ func TestDemoRefusesDatabaseInUse(t *testing.T) {
 		t.Fatal("demo changed the database")
 	}
 	stop()
+}
+
+// TestMigrateRefusesSecretsUnsealedInUse: a start that applied the migrations
+// but did not seal the 0.4 secrets (here, with a key that cannot open them)
+// leaves only the secrets to upgrade. migrate then refuses while another
+// process has the database open, and changes nothing, even with the right key.
+func TestMigrateRefusesSecretsUnsealedInUse(t *testing.T) {
+	db := v040Env(t)
+	t.Setenv("ORBIT_SECRETS_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+	if _, _, code := runCLI(t, "migrate"); code != 1 {
+		t.Fatalf("migrate with a wrong key: %d", code)
+	}
+	// The migrations ran, so only the secrets are due.
+	if due, err := app.UpgradeDue(context.Background(), db); err != nil || !due {
+		t.Fatalf("upgrade due %v: %v", due, err)
+	}
+	if n := query(t, db, `SELECT count(*) FROM sqlite_master WHERE name = 'audit_events'`); n != "1" {
+		t.Fatalf("the migrations did not run: %s tables", n)
+	}
+	stop := holdDatabase(t, db)
+	want := readFile(t, db)
+	t.Setenv("ORBIT_SECRETS_KEY", v040.Key)
+	if _, errs, code := runCLI(t, "migrate"); code != 1 || !strings.Contains(errs, "another process has it open") {
+		t.Fatalf("migrate: %d %s", code, errs)
+	}
+	if !bytes.Equal(readFile(t, db), want) {
+		t.Fatal("migrate changed the database")
+	}
+	stop()
+	if _, errs, code := runCLI(t, "migrate"); code != 0 {
+		t.Fatalf("migrate after the holder left: %d %s", code, errs)
+	}
 }
 
 // TestServeUpgradesOnceReleased: serve goes on when the other process closes
