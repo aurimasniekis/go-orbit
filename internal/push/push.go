@@ -108,7 +108,8 @@ func New(ctx context.Context, d domain.Deps, o Options) (*Service, error) {
 	return s, nil
 }
 
-const vapidAAD = "push_vapid.private_enc"
+// vapidID is the id of the only row of push_vapid.
+const vapidID = "1"
 
 func (s *Service) ensureKeys(ctx context.Context) error {
 	var pub, enc string
@@ -118,7 +119,10 @@ func (s *Service) ensureKeys(ctx context.Context) error {
 		if gerr != nil {
 			return gerr
 		}
-		sealed := s.o.Box.Seal([]byte(priv), vapidAAD)
+		sealed, serr := s.o.Box.Seal(secretbox.PushPrivateKey, vapidID, priv)
+		if serr != nil {
+			return serr
+		}
 		// INSERT OR IGNORE: a concurrent first start keeps one pair.
 		if _, err := s.DB.W.ExecContext(ctx, `INSERT OR IGNORE INTO push_vapid(id, public_key, private_enc, created_at) VALUES (1, ?, ?, ?)`,
 			public, sealed, domain.MS(s.Clock.Now())); err != nil {
@@ -130,11 +134,11 @@ func (s *Service) ensureKeys(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	priv, err := s.o.Box.Open(enc, vapidAAD)
+	priv, err := s.o.Box.Open(secretbox.PushPrivateKey, vapidID, enc)
 	if err != nil {
 		return errors.New("push: cannot open the stored VAPID private key; was secrets.key changed?")
 	}
-	s.public, s.private = pub, string(priv)
+	s.public, s.private = pub, priv
 	return nil
 }
 

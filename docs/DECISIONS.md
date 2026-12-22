@@ -320,10 +320,12 @@ widening what a calendar account can reach.
 **Rejected.** Validating the URL once when it is saved, and one global allow-list.
 
 ### Secrets are sealed, hashed or kept out
-**Decision.** Secrets Orbit must read back are sealed with AES-256-GCM under `secrets.key`. Secrets it only verifies
+**Decision.** Secrets Orbit must read back, authenticator secrets included, are sealed with AES-256-GCM by go-x
+`keyring`: one data key per purpose, stored in the database and wrapped by `secrets.key`. Secrets it only verifies
 are hashed. Operator secrets come from the environment or a file, never the YAML file or the command line. When no
-key is configured, one is generated beside the database.
-**Why.** A database copy alone does not reveal third-party credentials, and a first start needs no setup.
+key is configured, one is generated beside the database. A start with another key than the stored secrets' is refused.
+**Why.** A database copy alone does not reveal third-party credentials or authenticators, and a first start needs no
+setup. Refusing a wrong key keeps new values from being sealed with a key that the old ones do not have.
 **Rejected.** Plain storage, and refusing to start without a configured key.
 
 ## Front end

@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 
 	"github.com/aurimasniekis/go-x/sqlmigrate"
@@ -45,7 +46,7 @@ func (db *DB) migrate(ctx context.Context, fsys fs.FS, backup bool, log *slog.Lo
 	}
 	if backup && len(st.Applied) > 0 && len(st.Pending) > 0 {
 		// A copy from an earlier attempt, or from the adoption, is kept.
-		dst := backupPath(db.Path(), st.Pending[0].Version)
+		dst := backupPath(db.Path(), strconv.FormatInt(st.Pending[0].Version, 10))
 		if _, err := os.Stat(dst); errors.Is(err, fs.ErrNotExist) {
 			if err := db.snapshot(ctx, dst, log); err != nil {
 				return err
@@ -87,7 +88,7 @@ func (db *DB) adoptLegacy(ctx context.Context, m *sqlmigrate.Migrator, migs []sq
 			}
 			// Going back needs this copy, and one with the same name may be
 			// left from an earlier upgrade: never settle for that one.
-			dst, err := freeBackupPath(db.Path(), version)
+			dst, err := freeBackupPath(db.Path(), strconv.FormatInt(version, 10))
 			if err != nil {
 				return err
 			}
@@ -240,23 +241,35 @@ func (db *DB) snapshot(ctx context.Context, dst string, log *slog.Logger) error 
 	if err := db.db.Snapshot(ctx, dst); err != nil {
 		return fmt.Errorf("pre-migration backup: %w", err)
 	}
+	db.backedUp = true
 	log.InfoContext(ctx, "db.migration.backup", "path", dst)
 	return nil
 }
 
-func backupPath(path string, version int64) string {
-	return fmt.Sprintf("%s.pre-%d.bak", path, version)
+// BackupBefore writes <path>.pre-<step>.bak before a change to the data that
+// is not a migration, unless Open has already written a copy.
+func (db *DB) BackupBefore(ctx context.Context, step string, log *slog.Logger) error {
+	if db.backedUp {
+		return nil
+	}
+	dst, err := freeBackupPath(db.Path(), step)
+	if err != nil {
+		return err
+	}
+	return db.snapshot(ctx, dst, log)
 }
 
+func backupPath(path, step string) string { return path + ".pre-" + step + ".bak" }
+
 // freeBackupPath is backupPath, with a number added while the name is taken.
-func freeBackupPath(path string, version int64) (string, error) {
-	dst := backupPath(path, version)
+func freeBackupPath(path, step string) (string, error) {
+	dst := backupPath(path, step)
 	for i := 2; ; i++ {
 		if _, err := os.Stat(dst); errors.Is(err, fs.ErrNotExist) {
 			return dst, nil
 		} else if err != nil {
 			return "", fmt.Errorf("pre-migration backup: %w", err)
 		}
-		dst = fmt.Sprintf("%s.pre-%d-%d.bak", path, version, i)
+		dst = backupPath(path, fmt.Sprintf("%s-%d", step, i))
 	}
 }

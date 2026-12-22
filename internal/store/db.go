@@ -39,6 +39,8 @@ type DB struct {
 	// R is the read-only pool.
 	R  *sql.DB
 	db *sqlitedb.DB
+	// backedUp is set once this Open has written a copy of the database.
+	backedUp bool
 }
 
 // Options configures Open.
@@ -86,6 +88,9 @@ func (db *DB) Close() error { return db.db.Close() }
 
 // Path returns the absolute path of the database file.
 func (db *DB) Path() string { return db.db.Path() }
+
+// SQLite returns the handle for go-x modules that keep their own tables.
+func (db *DB) SQLite() *sqlitedb.DB { return db.db }
 
 // Ping checks the writer and reader connections.
 func (db *DB) Ping(ctx context.Context) error {

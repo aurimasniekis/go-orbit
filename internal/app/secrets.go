@@ -1,35 +1,198 @@
 package app
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"path/filepath"
 
+	"github.com/aurimasniekis/go-x/keyring"
+	"github.com/aurimasniekis/go-x/sqlkeystore"
+
 	"github.com/aurimasniekis/go-orbit/internal/platform/secretbox"
+	"github.com/aurimasniekis/go-orbit/internal/store"
 )
 
 // SecretKeyFile is the generated key's file name, beside the database.
 const SecretKeyFile = "orbit.secret-key"
 
-// SecretBox returns the box that seals secrets stored in the database. The
-// key is secrets.key (environment or secrets.key_file); without one, a key is
-// generated on first start in SecretKeyFile beside the database (0600) and
-// reused afterwards. Every call returns a box with the same key.
-func (a *App) SecretBox() (*secretbox.Box, error) {
+const lostKeyHint = "configure the original secrets.key or secrets.key_file, or put " + SecretKeyFile +
+	" back beside the database; if the key is lost, see \"A lost secrets key\" in the security guide"
+
+// secretKey returns the server key: secrets.key (environment or
+// secrets.key_file) or, without one, the key in SecretKeyFile beside the
+// database (0600). That file is generated on first start, but not when the
+// database already holds sealed values: a new key could not open them.
+func (a *App) secretKey(inUse bool) ([]byte, error) {
 	if k := a.Cfg.Secrets.Key; k != "" {
 		key, err := secretbox.ParseKey(k)
 		if err != nil {
 			return nil, fmt.Errorf("secrets.key: %w", err)
 		}
-		return secretbox.New(key)
+		return key, nil
 	}
 	path := filepath.Join(filepath.Dir(a.Cfg.Database.Path), SecretKeyFile)
+	if inUse {
+		if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
+			return nil, errors.New("the database holds sealed secrets, but their key is missing: " + lostKeyHint)
+		}
+	}
 	key, created, err := secretbox.LoadOrCreate(path)
 	if err != nil {
 		return nil, err
 	}
 	if created {
 		a.Log.Warn("secrets.key_generated", "path", path,
-			"hint", "back this file up with the database; without it webhook secrets cannot be read. Set secrets.key or secrets.key_file to manage it yourself")
+			"hint", "back this file up with the database; without it stored secrets cannot be read. Set secrets.key or secrets.key_file to manage it yourself")
 	}
-	return secretbox.New(key)
+	return key, nil
+}
+
+// openSecrets loads the keyring that seals secrets stored in the database,
+// and seals again what Orbit 0.4 and older stored.
+//
+// That happens once, after a backup, in one transaction. A start that is
+// interrupted anywhere leaves the old values, or the new ones, and the next
+// start does what is left. Before anything is written, the key must open at
+// least one of the old sealed values: with a wrong key the keyring would be
+// bound to it and the old values lost to the right one.
+func (a *App) openSecrets(ctx context.Context) (*secretbox.Box, error) {
+	if err := sqlkeystore.Verify(ctx, a.DB.SQLite()); err != nil {
+		return nil, err
+	}
+	var keys int
+	if err := a.DB.R.QueryRowContext(ctx, `SELECT count(*) FROM keyring_keys`).Scan(&keys); err != nil {
+		return nil, err
+	}
+	old, err := unsealed(ctx, a.DB.R)
+	if err != nil {
+		return nil, err
+	}
+	sealed := 0
+	for _, v := range old {
+		if secretbox.LegacySealed(v.field, v.stored) {
+			sealed++
+		}
+	}
+	key, err := a.secretKey(keys > 0 || sealed > 0)
+	if err != nil {
+		return nil, err
+	}
+	legacy, err := secretbox.NewLegacy(key)
+	if err != nil {
+		return nil, err
+	}
+	if keys == 0 && len(old) > 0 {
+		if sealed > 0 && !opensAny(legacy, old) {
+			return nil, errors.New("the database's secrets were sealed with another key: " + lostKeyHint)
+		}
+		if a.Cfg.Database.BackupBeforeMigrate {
+			if err := a.DB.BackupBefore(ctx, "keyring", a.Log); err != nil {
+				return nil, err
+			}
+		}
+	}
+	box, err := secretbox.Load(ctx, sqlkeystore.New(a.DB.SQLite()), key, a.Clock.Now)
+	if errors.Is(err, keyring.ErrWrongWrapper) {
+		return nil, fmt.Errorf("the database's secrets were sealed with another key: %s (%w)", lostKeyHint, err)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if len(old) > 0 {
+		if err := a.reseal(ctx, legacy, box); err != nil {
+			return nil, fmt.Errorf("seal stored secrets with the keyring: %w", err)
+		}
+	}
+	return box, nil
+}
+
+// reseal replaces every value from Orbit 0.4 and older with one sealed by
+// box. A value the key cannot open stays as it is: it was unreadable before.
+func (a *App) reseal(ctx context.Context, legacy *secretbox.Legacy, box *secretbox.Box) error {
+	// Overwrite the old values in the file: some were not sealed at all.
+	if _, err := a.DB.W.ExecContext(ctx, `PRAGMA secure_delete = ON`); err != nil {
+		return err
+	}
+	var done int
+	var unreadable map[string]int
+	err := a.DB.Tx(ctx, func(tx *store.Tx) error {
+		done, unreadable = 0, map[string]int{}
+		old, err := unsealed(ctx, tx)
+		if err != nil {
+			return err
+		}
+		for _, v := range old {
+			plain, err := legacy.Open(v.field, v.id, v.stored)
+			if err != nil {
+				unreadable[v.field.String()]++
+				continue
+			}
+			sealed, err := box.Seal(v.field, v.id, plain)
+			if err != nil {
+				return err
+			}
+			f := v.field
+			if _, err := tx.ExecContext(ctx, `UPDATE `+f.Table+` SET `+f.Column+` = ? WHERE `+f.IDColumn+` = ?`, sealed, v.id); err != nil {
+				return fmt.Errorf("%s: %w", f, err)
+			}
+			done++
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	if _, err := a.DB.W.ExecContext(ctx, `PRAGMA secure_delete = OFF`); err != nil {
+		return err
+	}
+	if done > 0 {
+		// The old pages stay in the database file until a checkpoint.
+		if _, err := a.DB.W.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`); err != nil {
+			a.Log.WarnContext(ctx, "secrets.checkpoint_failed", "err", err)
+		}
+		a.Log.InfoContext(ctx, "secrets.resealed", "values", done)
+	}
+	for f, n := range unreadable {
+		a.Log.WarnContext(ctx, "secrets.unreadable", "column", f, "values", n,
+			"hint", "sealed with another key; rotate the persona's secret or reconnect the calendar account")
+	}
+	return nil
+}
+
+func opensAny(l *secretbox.Legacy, old []storedSecret) bool {
+	for _, v := range old {
+		if !secretbox.LegacySealed(v.field, v.stored) {
+			continue
+		}
+		if _, err := l.Open(v.field, v.id, v.stored); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// storedSecret is a value that the keyring did not seal.
+type storedSecret struct {
+	field      secretbox.Field
+	id, stored string
+}
+
+func unsealed(ctx context.Context, q store.Execer) ([]storedSecret, error) {
+	var out []storedSecret
+	for _, f := range secretbox.Fields() {
+		vs, err := store.Query(ctx, q, func(sc store.Scanner) (storedSecret, error) {
+			v := storedSecret{field: f}
+			err := sc.Scan(&v.id, &v.stored)
+			return v, err
+		}, `SELECT `+f.IDColumn+`, `+f.Column+` FROM `+f.Table+` WHERE `+f.Column+` <> '' AND substr(`+f.Column+`, 1, ?) <> ?`,
+			len(secretbox.Prefix), secretbox.Prefix)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", f, err)
+		}
+		out = append(out, vs...)
+	}
+	return out, nil
 }

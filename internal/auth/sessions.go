@@ -259,7 +259,7 @@ func (s *Service) Reauthenticate(ctx context.Context, sessionID, userID, passwor
 	case password != "" && u.passwordHash.Valid:
 		ok, _ = VerifyPassword(u.passwordHash.String, password)
 	case code != "" && u.TOTPEnabled:
-		step, ok = totpStep(u.totpSecret.String, code, now)
+		step, ok = s.userTOTPStep(ctx, u, code, now)
 	}
 	if !ok {
 		s.auditDirect(ctx, audit.Entry{Action: "auth.reauth", Outcome: audit.Failed, TargetKind: "user", TargetID: userID})

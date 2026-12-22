@@ -13,8 +13,9 @@ the database (`database.path`), the attachment files (`storage.path`) and the se
 | `<file>.secret-key` | The generated secrets key (`orbit.secret-key` beside the database), mode 0600. |
 | `<file>.blobs/` | The attachment files (and thumbnails) the snapshot references, in the store's layout. |
 
-The secrets key seals webhook signing secrets and headers, calendar credentials and the web push key. **Without
-the key they cannot be read after a restore**, so keep `<file>.secret-key` as private as the database and store it
+The secrets key seals webhook signing secrets and headers, calendar credentials, the web push key and authenticator
+secrets. **Without the key Orbit does not start on a restored database**
+([a lost secrets key](security.md#a-lost-secrets-key)), so keep `<file>.secret-key` as private as the database and store it
 together with it.
 
 When the key comes from configuration (`secrets.key` or `secrets.key_file`), it is not in the data directory and

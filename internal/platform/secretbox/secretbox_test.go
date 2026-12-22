@@ -6,39 +6,52 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/aurimasniekis/go-x/keyring"
 )
 
 func TestSealOpen(t *testing.T) {
-	key, err := ParseKey(GenerateKey())
+	ctx, st, key := t.Context(), keyring.NewMemoryStore(), Random(KeySize)
+	b, err := Load(ctx, st, key, time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := New(key)
+	// The same server key opens the values after a restart.
+	again, err := Load(ctx, st, key, time.Now)
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := b.Seal([]byte("whsec_x"), "person|per_1|secret")
-	if strings.Contains(s, "whsec") || !strings.HasPrefix(s, "v1."+b.KeyID()+".") {
-		t.Fatalf("sealed %q", s)
-	}
-	got, err := b.Open(s, "person|per_1|secret")
-	if err != nil || string(got) != "whsec_x" {
-		t.Fatalf("open %q %v", got, err)
-	}
-	if _, err := b.Open(s, "person|per_2|secret"); !errors.Is(err, ErrDecrypt) {
-		t.Fatalf("wrong aad: %v", err)
-	}
-	other, _ := New(make([]byte, KeySize))
-	if _, err := other.Open(s, "person|per_1|secret"); !errors.Is(err, ErrUnknownKey) {
-		t.Fatalf("other key: %v", err)
-	}
-	for _, bad := range []string{"", "v1.x", "v2." + b.KeyID() + ".AAAA", "v1." + b.KeyID() + ".!!"} {
-		if _, err := b.Open(bad, ""); err == nil {
-			t.Fatalf("opened %q", bad)
+	for _, f := range Fields() {
+		s, err := b.Seal(f, "row_1", "whsec_x")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(s, "whsec") || !strings.HasPrefix(s, Prefix) {
+			t.Fatalf("sealed %q", s)
+		}
+		if got, err := again.Open(f, "row_1", s); err != nil || got != "whsec_x" {
+			t.Fatalf("%s: open %q %v", f, got, err)
+		}
+		if _, err := b.Open(f, "row_2", s); !errors.Is(err, keyring.ErrDecrypt) {
+			t.Fatalf("%s: other row: %v", f, err)
+		}
+		for _, o := range Fields() {
+			if o.String() == f.String() {
+				continue
+			}
+			if _, err := b.Open(o, "row_1", s); !errors.Is(err, keyring.ErrDecrypt) {
+				t.Fatalf("%s opened as %s: %v", f, o, err)
+			}
 		}
 	}
-	if strings.Contains(b.String(), string(key)) {
-		t.Fatal("String leaks the key")
+	if _, err := Load(ctx, st, Random(KeySize), time.Now); !errors.Is(err, keyring.ErrWrongWrapper) {
+		t.Fatalf("other server key: %v", err)
+	}
+	for _, bad := range []string{"", "v1.x.y", "k1.", "k1.!!", "k1.AAAA"} {
+		if _, err := b.Open(WebhookSecret, "row_1", bad); err == nil {
+			t.Fatalf("opened %q", bad)
+		}
 	}
 }
 

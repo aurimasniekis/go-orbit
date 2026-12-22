@@ -11,6 +11,7 @@ import (
 	"github.com/aurimasniekis/go-x/auth/otp"
 
 	"github.com/aurimasniekis/go-orbit/internal/audit"
+	"github.com/aurimasniekis/go-orbit/internal/platform/secretbox"
 	"github.com/aurimasniekis/go-orbit/internal/store"
 )
 
@@ -41,8 +42,12 @@ func (s *Service) StartTOTPEnrollment(ctx context.Context, userID string) (*TOTP
 	if err != nil {
 		return nil, err
 	}
+	sealed, err := s.o.Box.Seal(secretbox.TOTPEnrollment, userID, secret)
+	if err != nil {
+		return nil, err
+	}
 	if _, err := s.db.W.ExecContext(ctx, `INSERT INTO totp_enrollments(user_id, secret, created_at) VALUES (?, ?, ?)
-		ON CONFLICT(user_id) DO UPDATE SET secret = excluded.secret, created_at = excluded.created_at`, userID, secret, ms(s.now())); err != nil {
+		ON CONFLICT(user_id) DO UPDATE SET secret = excluded.secret, created_at = excluded.created_at`, userID, sealed, ms(s.now())); err != nil {
 		return nil, err
 	}
 	return &TOTPEnrollment{Secret: secret, OTPAuthURL: uri}, nil
@@ -55,9 +60,9 @@ func (s *Service) ConfirmTOTPEnrollment(ctx context.Context, userID, sessionID, 
 	now := s.now()
 	var codes []string
 	err := s.tx(ctx, func(tx *store.Tx) error {
-		var secret string
+		var pending string
 		var created int64
-		if err := tx.QueryRowContext(ctx, `SELECT secret, created_at FROM totp_enrollments WHERE user_id = ?`, userID).Scan(&secret, &created); err != nil {
+		if err := tx.QueryRowContext(ctx, `SELECT secret, created_at FROM totp_enrollments WHERE user_id = ?`, userID).Scan(&pending, &created); err != nil {
 			if errors.Is(err, sql.ErrNoRows) {
 				return ValidationError{"code", "start enrolment first"}
 			}
@@ -66,19 +71,26 @@ func (s *Service) ConfirmTOTPEnrollment(ctx context.Context, userID, sessionID, 
 		if now.Sub(time.UnixMilli(created)) > 15*time.Minute {
 			return ValidationError{"code", "enrolment expired; start again"}
 		}
+		secret, err := s.o.Box.Open(secretbox.TOTPEnrollment, userID, pending)
+		if err != nil {
+			return err
+		}
 		step, ok := totpStep(secret, code, now)
 		if !ok {
 			return ErrInvalidCode
 		}
+		sealed, err := s.o.Box.Seal(secretbox.TOTPSecret, userID, secret)
+		if err != nil {
+			return err
+		}
 		// The confirming code counts as used.
 		if _, err := tx.ExecContext(ctx, `UPDATE users SET totp_secret = ?, totp_enabled_at = ?, totp_last_step = ?, updated_at = ?, revision = revision + 1
-			WHERE id = ? AND totp_enabled_at IS NULL`, secret, ms(now), step, ms(now), userID); err != nil {
+			WHERE id = ? AND totp_enabled_at IS NULL`, sealed, ms(now), step, ms(now), userID); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `DELETE FROM totp_enrollments WHERE user_id = ?`, userID); err != nil {
 			return err
 		}
-		var err error
 		if codes, err = replaceRecoveryCodes(ctx, tx, userID); err != nil {
 			return err
 		}
@@ -164,6 +176,17 @@ func totpStep(secret, code string, now time.Time) (int64, bool) {
 	return authenticator.Verify(raw, strings.TrimSpace(code), now, 0)
 }
 
+// userTOTPStep is totpStep with the user's stored secret. A secret that cannot
+// be read matches no code; recovery codes keep working.
+func (s *Service) userTOTPStep(ctx context.Context, u *userRow, code string, now time.Time) (int64, bool) {
+	secret, err := s.o.Box.Open(secretbox.TOTPSecret, u.ID, u.totpSecret.String)
+	if err != nil {
+		s.log.ErrorContext(ctx, "auth.totp_secret_unreadable", "user_id", u.ID, "err", err)
+		return 0, false
+	}
+	return totpStep(secret, code, now)
+}
+
 // useTOTPStep records step as the user's last accepted TOTP step, or fails
 // with ErrInvalidCode when a code of that step or a later one was already
 // accepted: a code works once (RFC 6238 section 5.2). The conditional update
@@ -184,7 +207,7 @@ func (s *Service) checkCode(ctx context.Context, tx *store.Tx, u *userRow, code 
 	if !u.TOTPEnabled {
 		return "", ErrInvalidCode
 	}
-	if step, ok := totpStep(u.totpSecret.String, code, now); ok {
+	if step, ok := s.userTOTPStep(ctx, u, code, now); ok {
 		if err := useTOTPStep(ctx, tx, u.ID, step); err != nil {
 			return "", err
 		}

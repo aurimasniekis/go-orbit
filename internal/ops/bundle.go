@@ -227,7 +227,7 @@ func RestoreAll(ctx context.Context, src, dst string, o RestoreOptions) (*Restor
 		}
 	} else if m.SecretKey == KeyExternal {
 		res.Notes = append(res.Notes, "the backed-up server took its secret key from secrets.key or secrets.key_file; configure the same key, "+
-			"or webhook secrets, calendar credentials and the web push key cannot be read")
+			"or Orbit does not start: stored secrets cannot be read without it")
 	}
 	if blobsErr == nil && o.BlobDir != "" {
 		if _, err := os.Stat(o.BlobDir); err == nil {

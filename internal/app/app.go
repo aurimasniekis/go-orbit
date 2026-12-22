@@ -27,6 +27,7 @@ import (
 	"github.com/aurimasniekis/go-orbit/internal/obs"
 	"github.com/aurimasniekis/go-orbit/internal/platform/netpolicy"
 	"github.com/aurimasniekis/go-orbit/internal/platform/reqmeta"
+	"github.com/aurimasniekis/go-orbit/internal/platform/secretbox"
 	"github.com/aurimasniekis/go-orbit/internal/store"
 	"github.com/aurimasniekis/go-orbit/internal/webui"
 	"github.com/aurimasniekis/go-orbit/migrations"
@@ -72,6 +73,9 @@ type App struct {
 	// PulseSink overrides the Pulse connection (tests).
 	PulseSink events.Sink
 
+	// box seals the secrets stored in the database.
+	box *secretbox.Box
+
 	ready     atomic.Bool
 	readiness []ReadinessCheck
 	jobs      []Job
@@ -89,7 +93,8 @@ type ReadinessCheck struct {
 	Check    func(ctx context.Context) error
 }
 
-// New opens the database, applies migrations and wires services.
+// New opens the database, applies migrations, loads the keys of the stored
+// secrets and wires services.
 func New(ctx context.Context, cfg config.Config, o Options) (*App, error) {
 	if o.Log == nil {
 		o.Log = slog.New(slog.DiscardHandler)
@@ -109,6 +114,10 @@ func New(ctx context.Context, cfg config.Config, o Options) (*App, error) {
 	}
 	a := &App{Cfg: cfg, Log: o.Log, Metrics: obs.NewMetrics(o.Version), DB: db, Clock: o.Clock, Version: o.Version, outbound: newOutboundPolicies(o.FetchPolicy, &cfg)}
 	a.readiness = append(a.readiness, ReadinessCheck{Name: "database", Required: true, Check: db.Ping})
+	if a.box, err = a.openSecrets(ctx); err != nil {
+		db.Close()
+		return nil, err
+	}
 	if err := a.wire(o); err != nil {
 		db.Close()
 		return nil, err

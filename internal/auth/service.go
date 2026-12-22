@@ -17,6 +17,7 @@ import (
 
 	"github.com/aurimasniekis/go-orbit/internal/obs"
 	"github.com/aurimasniekis/go-orbit/internal/platform/ratelimit"
+	"github.com/aurimasniekis/go-orbit/internal/platform/secretbox"
 	"github.com/aurimasniekis/go-orbit/internal/store"
 	"github.com/aurimasniekis/go-x/clock"
 )
@@ -40,6 +41,8 @@ type Options struct {
 	// OAuth configures the OAuth authorization server for MCP (defaults
 	// apply when nil).
 	OAuth *OAuthOptions
+	// Box seals authenticator secrets.
+	Box *secretbox.Box
 }
 
 // Service implements authentication and authorisation.
@@ -105,6 +108,9 @@ func New(db *store.DB, clk clock.Clock, o Options, log *slog.Logger, m *obs.Metr
 	limit, window := max(o.RateLimit, 1), o.RateWindow
 	if window <= 0 {
 		window = 15 * time.Minute
+	}
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
 	}
 	s := &Service{
 		db: db, clock: clk, o: o, log: log, metrics: m,
