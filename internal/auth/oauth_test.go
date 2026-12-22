@@ -271,6 +271,50 @@ func TestOAuthCodeReuseRevokesGrant(t *testing.T) {
 	}
 }
 
+func TestOAuthExpiredCodeIsNotReuse(t *testing.T) {
+	// go-x v0.7.1: a code that expired unused answers invalid_grant every time
+	// and is never marked used, so it neither ends the connection nor counts as
+	// reuse. A code that was exchanged still counts as reuse after it expired.
+	e := newOAuthEnv(t)
+	c := e.client()
+	verifier, challenge := pkce()
+	exchange := func(code string) error {
+		_, err := e.s.ExchangeOAuthCode(context.Background(), c, OAuthCodeExchange{Code: code, RedirectURI: testRedirect, CodeVerifier: verifier})
+		return err
+	}
+
+	d, err := e.s.ApproveOAuthRequest(e.session(e.admin), e.request(c, "", challenge), []Permission{PermItemsRead})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.clk.Advance(OAuthCodeTTL + time.Second)
+	for i := range 2 {
+		if err := exchange(d.Code); oauthCode(err) != OAuthInvalidGrant {
+			t.Fatalf("expired unused code, exchange %d: %v", i+1, err)
+		}
+	}
+	if r := e.grantRevoked(d.GrantID); r != "" || !e.grantExists(d.GrantID) {
+		t.Fatalf("connection ended by an expired code: revoked %q", r)
+	}
+	if n := e.auditCount("oauth.code.reused"); n != 0 {
+		t.Fatalf("expired code audited as reuse %d times", n)
+	}
+	if n := e.auditCount("oauth.grant.revoke"); n != 0 {
+		t.Fatalf("expired code revoked a grant %d times", n)
+	}
+
+	// An exchanged code that has expired since is still reuse.
+	cn := e.connect(e.admin)
+	e.clk.Advance(OAuthCodeTTL + time.Second)
+	_, err = e.s.ExchangeOAuthCode(context.Background(), cn.client, OAuthCodeExchange{Code: cn.decision.Code, RedirectURI: testRedirect, CodeVerifier: cn.verifier})
+	if oauthCode(err) != OAuthInvalidGrant {
+		t.Fatalf("expired exchanged code: %v", err)
+	}
+	if r := e.grantRevoked(cn.decision.GrantID); r != "reuse" {
+		t.Fatalf("exchanged code reused after expiry: revoked_reason %q", r)
+	}
+}
+
 func TestOAuthRefreshRotation(t *testing.T) {
 	e := newOAuthEnv(t)
 	cn := e.connect(e.admin)

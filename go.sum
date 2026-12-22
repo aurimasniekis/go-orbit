@@ -10,8 +10,8 @@ github.com/aurimasniekis/go-x/audit v0.3.1 h1:gCsBIXN4ZMSqlMEMuf+TmBJ2QidME5+wM3
 github.com/aurimasniekis/go-x/audit v0.3.1/go.mod h1:D2llcj0Est6OBnoWr8/XuBCS7sC+37n99NrXll9uu94=
 github.com/aurimasniekis/go-x/auditchain v0.5.0 h1:zKomFD5NysTGkonsee1ul/23/DLe4I2ZzChk1iJONHI=
 github.com/aurimasniekis/go-x/auditchain v0.5.0/go.mod h1:KyHhxblR0d7EPIm+jFzTJt5fMjX7mtWs3gpltzNphK0=
-github.com/aurimasniekis/go-x/auth/oauth v0.7.0 h1:FNgQLTM1QKBwi3IZS/89IyZiaU3rMMebPicT+UBtHts=
-github.com/aurimasniekis/go-x/auth/oauth v0.7.0/go.mod h1:P2tWegioRDBM5uwy6l7qVgJZXRMfW6ROuc+CkB6TLZw=
+github.com/aurimasniekis/go-x/auth/oauth v0.7.1 h1:xuKD1SBeQRj9t9TVl8rl+MVKHoaASPRjs8ccckL7Xns=
+github.com/aurimasniekis/go-x/auth/oauth v0.7.1/go.mod h1:P2tWegioRDBM5uwy6l7qVgJZXRMfW6ROuc+CkB6TLZw=
 github.com/aurimasniekis/go-x/auth/oidc v0.2.1 h1:a/8runldKKN7yur8gKiJUOSXnR6TC+3azV+PndxrMIw=
 github.com/aurimasniekis/go-x/auth/oidc v0.2.1/go.mod h1:+bXr9w2890Ep/ZFjvc3p80RALQu2vOK7lvhPy5mpJvs=
 github.com/aurimasniekis/go-x/auth/otp v0.2.0 h1:N7X6yI+S8wfAt5rNniAYFubMHqb/ddT6izXcepyPKsQ=
