@@ -39,6 +39,37 @@ func TestRestoreRefusesLiveDatabase(t *testing.T) {
 	}
 }
 
+// TestRestoreRefusesLiveDatabaseWithoutMainFile: an older server whose main
+// database file was moved or deleted by hand still holds its -shm.
+func TestRestoreRefusesLiveDatabaseWithoutMainFile(t *testing.T) {
+	ctx := context.Background()
+	bak := testBackup(t)
+	for name, remove := range map[string]func(path string) error{
+		"deleted": os.Remove,
+		"moved":   func(path string) error { return os.Rename(path, path+".elsewhere") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "orbit.db")
+			holdDatabase(t, path, true)
+			if err := remove(path); err != nil {
+				t.Fatal(err)
+			}
+			before := snapshot(t, path)
+			if len(before) != 2 {
+				t.Fatalf("%d database files, want -wal and -shm", len(before))
+			}
+			moved, err := Restore(ctx, bak, path)
+			if err == nil || moved != "" || !strings.Contains(err.Error(), "in use") {
+				t.Fatalf("restore over an open database: moved %q, err %v", moved, err)
+			}
+			if !maps.Equal(before, snapshot(t, path)) {
+				t.Fatal("a refused restore changed the database")
+			}
+			assertNoCopies(t, path)
+		})
+	}
+}
+
 // TestRestoreReportsPartialMove: when a later file cannot be moved, the files
 // already moved are named.
 func TestRestoreReportsPartialMove(t *testing.T) {

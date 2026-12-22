@@ -14,6 +14,7 @@ import (
 	"github.com/aurimasniekis/go-x/auth/token"
 
 	"github.com/aurimasniekis/go-orbit/internal/audit"
+	"github.com/aurimasniekis/go-orbit/internal/platform/clock"
 	"github.com/aurimasniekis/go-orbit/internal/platform/ids"
 	"github.com/aurimasniekis/go-orbit/internal/store"
 )
@@ -85,7 +86,9 @@ func tokenFromRecord(r token.Record[tokenScope]) Token {
 		if t.IsZero() {
 			return nil
 		}
-		t = t.UTC()
+		// go-x reads stored times as they are: clamp one written before
+		// inputs were checked, or the token cannot be listed.
+		t = clock.FromMS(t.UnixMilli())
 		return &t
 	}
 	return Token{ID: r.ID, Name: r.Name, OwnerID: r.OwnerID, Prefix: TokenPrefix + r.PublicID, Last4: r.Hint,
@@ -157,6 +160,9 @@ func (s *Service) CreateToken(ctx context.Context, in CreateTokenInput) (string,
 	now := s.now()
 	if in.ExpiresAt != nil && !in.ExpiresAt.After(now) {
 		return "", nil, ValidationError{"expires_at", "must be in the future"}
+	}
+	if in.ExpiresAt != nil && !clock.InRange(*in.ExpiresAt) {
+		return "", nil, ValidationError{"expires_at", clock.RangeMessage}
 	}
 	issue := token.IssueInput[tokenScope]{Name: in.Name, OwnerID: owner, Scope: tokenScope{Grants: grants, Root: in.Root}}
 	if in.ExpiresAt != nil {

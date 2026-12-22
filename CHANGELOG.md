@@ -198,6 +198,13 @@ the new version works.
   sealed, it refuses and changes nothing, so a command from a newer version cannot break a server that still runs. It
   leaves re-sealing and the `VACUUM` to `serve` and `migrate`. Orbit 0.4.1 and older hold no database lock: stop them
   yourself before you run `serve` or `migrate`.
+- A date-time whose UTC value is outside years 0000-9999 (for example `9999-12-31T23:59:59-10:00`) is refused with
+  a validation error. It used to be saved, after which every response containing it failed. An item already stored
+  this way can be read again (its time shows clamped to the nearest end of the range), edited and deleted. Any
+  successful edit of such an item stores the clamped date.
+- A calendar event no longer ends in year 10000. For an item due in the last hour of 9999 the event ends at
+  9999-12-31T23:59:59Z; an all-day event on 9999-12-31 is written without an end (Google, which requires one, gets
+  the start date). Before, later edits of such items never reached the calendar.
 - `orbit restore` no longer replaces the database under a running server that happens to be idle. `serve` and
   `demo` now hold a lock on `<database.path>.lock`, and `restore` and `migrate` refuse while it is held. A second
   server on the same database refuses to start.
@@ -206,6 +213,10 @@ the new version works.
   server still has open is not detected.
 - `orbit restore` keeps a `-wal` or `-shm` file left without its database, instead of applying the old `-wal` to
   the restored one, and checking whether the database is in use no longer deletes a `-wal`.
+- On Linux and macOS, `orbit restore` also refuses when an older server is running whose database file was moved or
+  deleted by hand.
+- A second `orbit restore` in the same second no longer overwrites the secret key the first one kept.
+- `orbit restore` refuses before anything is moved when the attachment folder's `.replaced-*` name is already taken, instead of failing after the database was replaced.
 - `orbit restore` no longer reports attachment files or a secret key as moved when the rename failed.
 - Offline cache: a quick reload after a change no longer keeps showing the old list (for example, an item restored
   from the Trash missing from Anytime). Restored lists show at once and are fetched again.

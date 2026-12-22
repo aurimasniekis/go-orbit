@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
 	"time"
@@ -25,6 +26,8 @@ type Event struct {
 	AllDay      bool
 	// Start and End are instants for timed events. For all-day events they
 	// are dates at 00:00 UTC and End is exclusive (the day after the last).
+	// An all-day event on 9999-12-31 has a zero End: the day after it cannot
+	// be written, and it lasts one day.
 	Start, End time.Time
 	// TimeZone is the IANA zone of locale.timezone (Google shows the event
 	// in it; CalDAV events are written in UTC).
@@ -57,6 +60,14 @@ type BuildOptions struct {
 	// MarkCompleted prefixes done items' titles with CompletedMark.
 	MarkCompleted bool
 }
+
+// The last times an event can carry: iCalendar and RFC 3339 have four-digit
+// years.
+var (
+	firstDay   = time.Date(0, 1, 1, 0, 0, 0, 0, time.UTC)
+	lastDay    = time.Date(9999, 12, 31, 0, 0, 0, 0, time.UTC)
+	lastSecond = time.Date(9999, 12, 31, 23, 59, 59, 0, time.UTC)
+)
 
 // UIDHost is the host part of event UIDs.
 func (o BuildOptions) UIDHost() string {
@@ -112,7 +123,15 @@ func BuildEvent(it *items.Item, o BuildOptions) (Event, error) {
 	if ev.AllDay {
 		day := func(t time.Time) time.Time {
 			y, m, d := t.In(loc).Date()
-			return time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+			// The locale's zone can push a day past either end of the range.
+			date := time.Date(y, m, d, 0, 0, 0, 0, time.UTC)
+			if date.Before(firstDay) {
+				return firstDay
+			}
+			if date.After(lastDay) {
+				return lastDay
+			}
+			return date
 		}
 		ev.Start = day(start)
 		ev.End = ev.Start.AddDate(0, 0, 1)
@@ -122,8 +141,18 @@ func BuildEvent(it *items.Item, o BuildOptions) (Event, error) {
 				ev.End = last
 			}
 		}
+		if ev.End.After(lastDay) {
+			// A longer range ending on the last day loses that day.
+			ev.End = lastDay
+			if !ev.End.After(ev.Start) {
+				ev.End = time.Time{}
+			}
+		}
 	} else {
 		ev.Start, ev.End = start.UTC(), end.UTC()
+		if ev.End.After(lastSecond) {
+			ev.End = lastSecond
+		}
 	}
 	if p := it.Place; p != nil {
 		var parts []string
@@ -168,9 +197,12 @@ func alarm(it *items.Item, start time.Time) *time.Duration {
 
 // Hash fingerprints what the event shows (not its SEQUENCE or DTSTAMP), so
 // item changes that do not alter the event queue nothing.
-func (e Event) Hash() string {
+func (e Event) Hash() (string, error) {
 	e.Sequence, e.Stamp = 0, time.Time{}
-	b, _ := json.Marshal(e)
+	b, err := json.Marshal(e)
+	if err != nil {
+		return "", fmt.Errorf("fingerprint the calendar event: %w", err)
+	}
 	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:16])
+	return hex.EncodeToString(sum[:16]), nil
 }
