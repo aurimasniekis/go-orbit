@@ -314,6 +314,18 @@ func TestOIDCStateAndBinding(t *testing.T) {
 	}
 }
 
+// A user has ten minutes at the provider, for a password and a second factor.
+func TestOIDCStateLivesTenMinutes(t *testing.T) {
+	e := newProviderEnv(t, nil)
+	e.link(t)
+	c := e.NewBrowser()
+	q, binding := e.authorize(t, c, "login")
+	e.Clock.Advance(10*time.Minute - time.Second)
+	if loc := oidcCallback(c, q, "Cookie", "orbit_oidc="+binding); loc != "/" {
+		t.Fatalf("sign-in just before ten minutes: %s", loc)
+	}
+}
+
 func TestOIDCLinkFinishedByAnotherUser(t *testing.T) {
 	e := newProviderEnv(t, nil)
 	other := e.NewMember("other")
