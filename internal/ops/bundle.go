@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/aurimasniekis/go-orbit/internal/blob"
+	"github.com/aurimasniekis/go-orbit/internal/store"
 )
 
 // A full backup is the database snapshot <file> with its manifest
@@ -175,7 +176,8 @@ type RestoreResult struct {
 }
 
 // RestoreAll installs the database, the secret key and the attachment files
-// of a backup. The server must be stopped. A backup without companions (an
+// of a backup. It refuses while a server is running and holds the database's
+// lock until everything is installed. A backup without companions (an
 // older or database-only backup) restores the database only.
 func RestoreAll(ctx context.Context, src, dst string, o RestoreOptions) (*RestoreResult, error) {
 	var m Manifest
@@ -194,9 +196,14 @@ func RestoreAll(ctx context.Context, src, dst string, o RestoreOptions) (*Restor
 	if m.Blobs != nil && blobsErr != nil {
 		return nil, fmt.Errorf("the manifest lists attachment files, but %s is missing", blobsDir)
 	}
+	release, err := store.Lock(dst)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = release() }()
 	res := &RestoreResult{}
 	stamp := time.Now().UTC().Format("20060102T150405Z")
-	moved, err := Restore(ctx, src, dst)
+	moved, err := restoreDatabase(ctx, src, dst)
 	res.MovedDatabase = moved
 	if err != nil {
 		return res, err
@@ -227,7 +234,7 @@ func RestoreAll(ctx context.Context, src, dst string, o RestoreOptions) (*Restor
 		}
 	} else if m.SecretKey == KeyExternal {
 		res.Notes = append(res.Notes, "the backed-up server took its secret key from secrets.key or secrets.key_file; configure the same key, "+
-			"or webhook secrets, calendar credentials and the web push key cannot be read")
+			"or Orbit does not start: stored secrets cannot be read without it")
 	}
 	if blobsErr == nil && o.BlobDir != "" {
 		if _, err := os.Stat(o.BlobDir); err == nil {

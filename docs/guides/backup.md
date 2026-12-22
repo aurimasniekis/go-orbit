@@ -13,8 +13,9 @@ the database (`database.path`), the attachment files (`storage.path`) and the se
 | `<file>.secret-key` | The generated secrets key (`orbit.secret-key` beside the database), mode 0600. |
 | `<file>.blobs/` | The attachment files (and thumbnails) the snapshot references, in the store's layout. |
 
-The secrets key seals webhook signing secrets and headers, calendar credentials and the web push key. **Without
-the key they cannot be read after a restore**, so keep `<file>.secret-key` as private as the database and store it
+The secrets key seals webhook signing secrets and headers, calendar credentials, the web push key and authenticator
+secrets. **Without the key Orbit does not start on a restored database**
+([a lost secrets key](security.md#a-lost-secrets-key)), so keep `<file>.secret-key` as private as the database and store it
 together with it.
 
 When the key comes from configuration (`secrets.key` or `secrets.key_file`), it is not in the data directory and
@@ -59,6 +60,12 @@ The user in the image is 65532, so the mounted directory must be writable by it.
 2. Run `orbit restore <file>` with the configuration of the server you restore into.
 3. Start the server. Newer migrations, if any, apply on start, also to a backup made by an older version
    ([upgrade.md](upgrade.md)).
+
+The restore refuses while a server is running. `orbit serve` (and `orbit demo`) holds an exclusive lock on
+`<database.path>.lock` for as long as it runs; `restore` and `migrate` take the same lock and fail when it is held.
+The lock goes away with the process, so a crash leaves nothing to clean up. Do not delete the file while Orbit
+runs. The lock needs Linux or macOS. It does not reach across machines, so stop a server on another host yourself
+when the database is on a network file system.
 
 The restore moves the current files aside (`<path>.replaced-<UTC timestamp>`), then installs the backup's
 database, secret key and attachment directory. Nothing is deleted. Remove the `.replaced-*` copies once the

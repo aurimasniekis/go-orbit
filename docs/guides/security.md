@@ -269,14 +269,18 @@ user-supplied and are not subject to the policy.
 
 ## Secrets at rest
 
-Secrets that Orbit must be able to read back are sealed with AES-256-GCM (`internal/platform/secretbox`) before
-they are stored:
+Secrets that Orbit must be able to read back are sealed with AES-256-GCM (`internal/platform/secretbox`, on go-x
+`keyring`) before they are stored:
 
 - webhook persona signing secrets and static header values;
 - CalDAV passwords and Google refresh tokens;
-- the web push (VAPID) private key.
+- the web push (VAPID) private key;
+- authenticator (TOTP) secrets.
 
-The key is 32 bytes:
+Each kind of secret has its own data key. The data keys are stored in the database, wrapped by the secrets key, which
+is not. A sealed value is bound to its column and row and does not open anywhere else.
+
+The secrets key is 32 bytes:
 
 - from `ORBIT_SECRETS_KEY` (base64 or hex), or the file named by `secrets.key_file`; or
 - when neither is set, generated on first start and written to **`orbit.secret-key`** beside the database, mode
@@ -284,8 +288,34 @@ The key is 32 bytes:
 
 **Back the key up with the database.** `orbit backup` copies the generated key next to the snapshot
 ([backup.md](backup.md)); a key that you supply yourself is not copied, so keep it where you keep your other
-secrets. Without the key, the sealed values cannot be read: webhook deliveries fail, calendar accounts need
-reconnecting and every browser must enable push again. Items, attachments and everything else are unaffected.
+secrets. Orbit does not start with a missing or different key while the database holds sealed secrets, so that a wrong
+setting cannot do damage: put the original key back.
+
+### A lost secrets key
+
+Without the key, the sealed secrets are gone; items, attachments and everything else are not affected. To start with
+a new key, remove the sealed secrets. This also **turns two-factor sign-in off** for every user (except in the case
+below the statements). With Orbit stopped, and after a copy of the database file, run in `sqlite3 <database.path>`:
+
+```sql
+DELETE FROM keyring_keys;
+DELETE FROM keyring_canary;
+DELETE FROM push_vapid;
+DELETE FROM calendar_oauth_states;
+DELETE FROM totp_enrollments;
+UPDATE people SET secret_enc = '', prev_secret_enc = NULL, headers_enc = NULL, header_names = '[]' WHERE kind = 'webhook';
+UPDATE calendar_accounts SET credentials_enc = '';
+UPDATE users SET totp_secret = NULL, totp_enabled_at = NULL;
+```
+
+If the key was already lost at the first start after an upgrade from 0.4 or older, authenticator secrets are not
+sealed yet: leave out the `DELETE FROM totp_enrollments` and `UPDATE users` statements, and two-factor sign-in keeps
+working. That is the case when `SELECT count(*) FROM keyring_keys;` gives 0 before you run the statements.
+
+Start Orbit, then rotate the secret of each webhook persona and set its `headers` again, enter the password of CalDAV
+accounts again, reconnect Google accounts, enable push in every browser and add the authenticators again.
+
+### Stored as hashes, or not at all
 
 Secrets that Orbit only needs to verify are stored as hashes and cannot be recovered: passwords (Argon2id),
 session tokens, API tokens, recovery codes, Telegram link codes and static OAuth client secrets (Orbit generates

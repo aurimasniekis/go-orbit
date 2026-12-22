@@ -63,6 +63,29 @@ func TestBackupRestoreRoundTrip(t *testing.T) {
 	}
 }
 
+// TestRestoreRefusesIdleDatabase: a connection that holds no lock of ours and
+// runs no transaction (an older server, idle) still stops a restore.
+func TestRestoreRefusesIdleDatabase(t *testing.T) {
+	ctx := context.Background()
+	dir := t.TempDir()
+	path := filepath.Join(dir, "orbit.db")
+	db, err := store.Open(ctx, store.Options{Path: path, Migrations: migrations.Main()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	bak := filepath.Join(dir, "b.db")
+	if _, err := Backup(ctx, path, bak, "test"); err != nil {
+		t.Fatal(err)
+	}
+	if moved, err := Restore(ctx, bak, path); err == nil || !strings.Contains(err.Error(), "in use") {
+		t.Fatalf("restore over an open database: moved %q, err %v", moved, err)
+	}
+	if err := db.Ping(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // TestBackupRestoreKeepsViewFolders: a backup holds view folders with their
 // sharing, a recipient's placement of a shared folder and the folders of
 // views and of a recipient's view preferences; a restore brings back

@@ -40,8 +40,6 @@ func stateHash(state string) string {
 	return hex.EncodeToString(sum[:])
 }
 
-func verifierAAD(hash string) string { return "calendar_oauth_state|" + hash + "|verifier" }
-
 // GoogleConnectURL starts the authorisation-code flow with PKCE for the
 // caller's browser session and returns Google's consent URL. accountID
 // reconnects that Google account instead of adding one.
@@ -69,8 +67,12 @@ func (s *Service) GoogleConnectURL(ctx context.Context, accountID string) (strin
 		if _, err := tx.ExecContext(ctx, `DELETE FROM calendar_oauth_states WHERE expires_at <= ? OR session_id = ?`, domain.MS(now), p.SessionID); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, `INSERT INTO calendar_oauth_states(state_hash, user_id, session_id, account_id, verifier_enc, expires_at, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?)`, h, p.UserID, p.SessionID, accountID, s.o.Box.Seal([]byte(verifier), verifierAAD(h)),
+		enc, err := s.o.Box.Seal(secretbox.CalendarVerifier, h, verifier)
+		if err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO calendar_oauth_states(state_hash, user_id, session_id, account_id, verifier_enc, expires_at, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?)`, h, p.UserID, p.SessionID, accountID, enc,
 			domain.MS(now.Add(stateTTL)), domain.MS(now))
 		return err
 	})
@@ -120,12 +122,12 @@ func (s *Service) GoogleCallback(ctx context.Context, state, code, errParam stri
 	if !s.o.Google.Configured() {
 		return "", &OAuthError{Code: "failed"}
 	}
-	verifier, err := s.o.Box.Open(verifierEnc, verifierAAD(h))
+	verifier, err := s.o.Box.Open(secretbox.CalendarVerifier, h, verifierEnc)
 	if err != nil || code == "" {
 		return "", &OAuthError{Code: "failed"}
 	}
 	g := &Google{cfg: s.o.Google, client: s.client, tokens: &tokenCache{}}
-	tok, err := s.o.Google.oauth().Exchange(g.oauthCtx(ctx), code, oauth2.VerifierOption(string(verifier)))
+	tok, err := s.o.Google.oauth().Exchange(g.oauthCtx(ctx), code, oauth2.VerifierOption(verifier))
 	if err != nil {
 		s.o.Log.WarnContext(ctx, "calendar.google_exchange_failed", "err", safeMessage(oauthError(ctx, err)))
 		return "", &OAuthError{Code: "failed"}
@@ -190,9 +192,13 @@ func (s *Service) saveGoogle(ctx context.Context, userID, accountID, email strin
 			if !ok {
 				def, _ = pickCalendar("", cals)
 			}
+			cred, err := s.o.Box.Seal(secretbox.CalendarCredentials, id, tok.RefreshToken)
+			if err != nil {
+				return err
+			}
 			if _, err := tx.ExecContext(ctx, `UPDATE calendar_accounts SET credentials_enc = ?, username = ?, calendars_json = ?, default_calendar_id = ?,
 				default_calendar_name = ?, status = 'active', last_error = '', last_checked_at = ?, updated_at = ?, revision = revision + 1 WHERE id = ?`,
-				s.o.Box.Seal([]byte(tok.RefreshToken), credAAD(id)), email, jsonText(cals), def.ID, def.Name, domain.MS(now), domain.MS(now), id); err != nil {
+				cred, email, jsonText(cals), def.ID, def.Name, domain.MS(now), domain.MS(now), id); err != nil {
 				return err
 			}
 			if err := s.rearm(ctx, tx, now, id); err != nil {
@@ -209,9 +215,13 @@ func (s *Service) saveGoogle(ctx context.Context, userID, accountID, email strin
 		if email != "" {
 			display = "Google (" + email + ")"
 		}
+		cred, err := s.o.Box.Seal(secretbox.CalendarCredentials, id, tok.RefreshToken)
+		if err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO calendar_accounts(id, user_id, provider, display_name, username, credentials_enc, default_calendar_id,
 			default_calendar_name, calendars_json, last_checked_at, created_at, updated_at) VALUES (?, ?, 'google', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			id, userID, display, email, s.o.Box.Seal([]byte(tok.RefreshToken), credAAD(id)), def.ID, def.Name, jsonText(cals), domain.MS(now),
+			id, userID, display, email, cred, def.ID, def.Name, jsonText(cals), domain.MS(now),
 			domain.MS(now), domain.MS(now)); err != nil {
 			return err
 		}

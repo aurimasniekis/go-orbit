@@ -8,6 +8,8 @@ import (
 
 	"github.com/aurimasniekis/go-x/auth/otp"
 	"github.com/aurimasniekis/go-x/auth/password"
+
+	"github.com/aurimasniekis/go-orbit/internal/platform/secretbox"
 )
 
 // These values were written by Orbit 0.4.0 to its database; they must keep
@@ -23,8 +25,13 @@ const (
 
 func TestCredentialsFrom040StillWork(t *testing.T) {
 	s, clk, ctx, u := newTestService(t)
+	// The first start seals the secret (see app.TestResealV040).
+	sealed, err := s.o.Box.Seal(secretbox.TOTPSecret, u.ID, secret040)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := s.db.W.ExecContext(ctx, `UPDATE users SET password_hash = ?, totp_secret = ?, totp_enabled_at = ? WHERE id = ?`,
-		hash040, secret040, ms(clk.Now()), u.ID); err != nil {
+		hash040, sealed, ms(clk.Now()), u.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.db.W.ExecContext(ctx, `INSERT INTO recovery_codes(user_id, code_hash) VALUES (?, ?)`, u.ID, codeHash040); err != nil {
@@ -99,6 +106,44 @@ func weakHash(t *testing.T, pw string) string {
 		t.Fatal(err)
 	}
 	return out
+}
+
+// Authenticator secrets are never stored in the clear, during enrolment or
+// after, and a sealed one works for its own user only.
+func TestTOTPSecretIsSealed(t *testing.T) {
+	s, clk, ctx, u := newTestService(t)
+	en, err := s.StartTOTPEnrollment(ctx, u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored := func(q string) (v string) {
+		if err := s.db.R.QueryRowContext(ctx, q, u.ID).Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	if v := stored(`SELECT secret FROM totp_enrollments WHERE user_id = ?`); !strings.HasPrefix(v, secretbox.Prefix) {
+		t.Fatal("the pending secret is not sealed")
+	}
+	if _, err := s.ConfirmTOTPEnrollment(ctx, u.ID, "", code(t, en.Secret, clk.Now())); err != nil {
+		t.Fatal(err)
+	}
+	v := stored(`SELECT totp_secret FROM users WHERE id = ?`)
+	if got, err := s.o.Box.Open(secretbox.TOTPSecret, u.ID, v); err != nil || got != en.Secret {
+		t.Fatalf("stored secret: %v", err)
+	}
+	clk.Advance(time.Minute)
+	row, err := s.userByID(ctx, s.db.R, u.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := s.userTOTPStep(ctx, row, code(t, en.Secret, clk.Now()), clk.Now()); !ok {
+		t.Fatal("the code was refused")
+	}
+	row.ID = "usr_other"
+	if _, ok := s.userTOTPStep(ctx, row, code(t, en.Secret, clk.Now()), clk.Now()); ok {
+		t.Fatal("a sealed secret copied to another user works")
+	}
 }
 
 // The enrolment URI names Orbit and carries the secret an app needs.

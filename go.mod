@@ -14,6 +14,7 @@ require (
 	github.com/aurimasniekis/go-x/httpmw v0.2.1
 	github.com/aurimasniekis/go-x/httpserver v0.2.0
 	github.com/aurimasniekis/go-x/jobs v0.2.1
+	github.com/aurimasniekis/go-x/keyring v0.2.0
 	github.com/aurimasniekis/go-x/logger v0.2.1
 	github.com/aurimasniekis/go-x/metrics v0.2.0
 	github.com/aurimasniekis/go-x/netpolicy v0.3.2
@@ -21,6 +22,7 @@ require (
 	github.com/aurimasniekis/go-x/redact v0.1.2
 	github.com/aurimasniekis/go-x/spa v0.2.1
 	github.com/aurimasniekis/go-x/sqlitedb v0.3.0
+	github.com/aurimasniekis/go-x/sqlkeystore v0.2.0
 	github.com/aurimasniekis/go-x/sqlmigrate v0.3.0
 	github.com/aurimasniekis/go-x/ulid v0.3.0
 	github.com/coreos/go-oidc/v3 v3.21.0

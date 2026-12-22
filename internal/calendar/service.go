@@ -166,8 +166,6 @@ func (s *Service) Get(ctx context.Context, id string) (*Account, error) {
 	return &r.Account, nil
 }
 
-func credAAD(id string) string { return "calendar_account|" + id + "|credentials" }
-
 func jsonText(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
@@ -308,9 +306,13 @@ func (s *Service) CreateCalDAV(ctx context.Context, in CalDAVAccountInput) (*Acc
 	var id string
 	err = s.Tx(ctx, func(tx *store.Tx, now time.Time) error {
 		id = ids.NewAt(ids.CalAccount, now)
+		cred, err := s.o.Box.Seal(secretbox.CalendarCredentials, id, in.Password)
+		if err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, `INSERT INTO calendar_accounts(id, user_id, provider, display_name, server_url, home_url, username, credentials_enc,
 			default_calendar_id, default_calendar_name, calendars_json, last_checked_at, created_at, updated_at) VALUES (?, ?, 'caldav', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			id, p.UserID, in.DisplayName, serverURL, disc.HomeURL, in.Username, s.o.Box.Seal([]byte(in.Password), credAAD(id)), def.ID, def.Name,
+			id, p.UserID, in.DisplayName, serverURL, disc.HomeURL, in.Username, cred, def.ID, def.Name,
 			jsonText(disc.Calendars), domain.MS(now), domain.MS(now), domain.MS(now)); err != nil {
 			if domain.IsForeignKey(err) {
 				return domain.Conflict("calendar accounts belong to a user")
@@ -355,11 +357,11 @@ func (s *Service) Update(ctx context.Context, id string, rev int64, in AccountPa
 		if in.Password != nil {
 			password = *in.Password
 		} else {
-			b, err := s.o.Box.Open(cur.credEnc, credAAD(cur.ID))
+			b, err := s.o.Box.Open(secretbox.CalendarCredentials, cur.ID, cur.credEnc)
 			if err != nil {
 				return nil, domain.Invalid("password", "the stored password cannot be read (was secrets.key changed?); enter it again")
 			}
-			password = string(b)
+			password = b
 		}
 		if disc, err = DiscoverCalDAV(ctx, s.client, s.o.Policy, serverURL, username, password); err != nil {
 			return nil, discoveryError(err)
@@ -404,9 +406,13 @@ func (s *Service) Update(ctx context.Context, id string, rev int64, in AccountPa
 		}
 		slices.Sort(fields)
 		if disc != nil {
+			cred, err := s.o.Box.Seal(secretbox.CalendarCredentials, id, password)
+			if err != nil {
+				return err
+			}
 			if _, err := tx.ExecContext(ctx, `UPDATE calendar_accounts SET server_url = ?, home_url = ?, username = ?, credentials_enc = ?, calendars_json = ?,
 				status = 'active', last_error = '', last_checked_at = ? WHERE id = ?`, serverURL, disc.HomeURL, username,
-				s.o.Box.Seal([]byte(password), credAAD(id)), jsonText(cals), domain.MS(now), id); err != nil {
+				cred, jsonText(cals), domain.MS(now), id); err != nil {
 				return err
 			}
 			if err := s.rearm(ctx, tx, now, id); err != nil {
@@ -448,8 +454,8 @@ func (s *Service) Delete(ctx context.Context, id string, rev int64) error {
 	}
 	revoked := false
 	if cur.Provider == ProviderGoogle && s.o.Google.Configured() {
-		if b, err := s.o.Box.Open(cur.credEnc, credAAD(cur.ID)); err == nil {
-			if err := revokeGoogle(ctx, s.o.Google, s.client, string(b)); err != nil {
+		if token, err := s.o.Box.Open(secretbox.CalendarCredentials, cur.ID, cur.credEnc); err == nil {
+			if err := revokeGoogle(ctx, s.o.Google, s.client, token); err != nil {
 				s.o.Log.WarnContext(ctx, "calendar.revoke_failed", "account_id", id, "err", safeMessage(err))
 			} else {
 				revoked = true
@@ -505,18 +511,18 @@ func recordItem(ctx context.Context, tx *store.Tx, now time.Time, itemID string)
 
 // provider opens an account's credentials and returns its remote API.
 func (s *Service) provider(r *accountRow) (Provider, error) {
-	b, err := s.o.Box.Open(r.credEnc, credAAD(r.ID))
+	cred, err := s.o.Box.Open(secretbox.CalendarCredentials, r.ID, r.credEnc)
 	if err != nil {
 		return nil, &Error{Kind: KindAuth, Msg: "the account's credentials cannot be read (was secrets.key changed?); update or reconnect the account"}
 	}
 	switch r.Provider {
 	case ProviderCalDAV:
-		return NewCalDAV(CalDAVAccount{HomeURL: r.homeURL, Username: r.Username, Password: string(b)}, s.client)
+		return NewCalDAV(CalDAVAccount{HomeURL: r.homeURL, Username: r.Username, Password: cred}, s.client)
 	case ProviderGoogle:
 		if !s.o.Google.Configured() {
 			return nil, &Error{Kind: KindPermanent, Msg: "Google Calendar is no longer configured on this server (calendar.google.client_id)"}
 		}
-		return &Google{cfg: s.o.Google, client: s.client, accountID: r.ID, refresh: string(b), tokens: s.tokens}, nil
+		return &Google{cfg: s.o.Google, client: s.client, accountID: r.ID, refresh: cred, tokens: s.tokens}, nil
 	}
 	return nil, &Error{Kind: KindPermanent, Msg: "unknown calendar provider"}
 }

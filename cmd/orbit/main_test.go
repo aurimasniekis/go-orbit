@@ -10,6 +10,17 @@ import (
 	"testing"
 )
 
+// runMainEnv makes the test binary behave as orbit, for tests that need a
+// second process.
+const runMainEnv = "ORBIT_TEST_RUN_MAIN"
+
+func TestMain(m *testing.M) {
+	if os.Getenv(runMainEnv) == "1" {
+		os.Exit(run(os.Args[1:], os.Stdout, os.Stderr))
+	}
+	os.Exit(m.Run())
+}
+
 func runCLI(t *testing.T, args ...string) (string, string, int) {
 	t.Helper()
 	var out, errb bytes.Buffer

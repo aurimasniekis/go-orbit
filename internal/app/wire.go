@@ -147,7 +147,7 @@ func (a *App) wire(o Options) error {
 		PublicURL: c.HTTP.PublicURL, SecureCookies: c.Auth.CookieSecure, PasswordMinBytes: c.Auth.PasswordMinBytes,
 		PasswordLogin: c.Auth.PasswordLogin, RequireTOTP: c.Auth.RequireTOTP, IdleTimeout: c.Auth.SessionIdleTimeout,
 		AbsoluteTimeout: c.Auth.SessionAbsoluteTimeout, ReauthWindow: c.Auth.ReauthWindow, RateLimit: c.Auth.SignInRateLimit,
-		RateWindow: c.Auth.SignInRateWindow, BreakGlassUser: o.BreakGlassAdmin,
+		RateWindow: c.Auth.SignInRateWindow, BreakGlassUser: o.BreakGlassAdmin, Box: a.box,
 	}
 	if c.Auth.OIDC.Enabled {
 		redirect, _ := url.JoinPath(c.HTTP.PublicURL, api.Prefix, "auth/oidc/callback")

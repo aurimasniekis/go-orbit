@@ -197,5 +197,8 @@ export function verifyOrbit(header, rawBody, secret, toleranceSec = 300) {
 Orbit encrypts signing secrets and header values with AES-256-GCM, using `secrets.key`. Set the key with
 `ORBIT_SECRETS_KEY` (32 bytes, base64 or hex) or with `secrets.key_file`. If neither is set, Orbit generates a key
 on first start and keeps it in `orbit.secret-key` next to the database, with mode 0600. Back that file up with the
-database. Without the key, deliveries fail with "the persona's secrets could not be read". To recover, rotate each
-persona's secret and set its `headers` again.
+database: Orbit does not start without it once secrets are stored. See
+[a lost secrets key](security.md#a-lost-secrets-key).
+
+A secret that the key could not read already before an upgrade from 0.4 or older stays unreadable, and deliveries fail
+with "the persona's secrets could not be read". Rotate that persona's secret and set its `headers` again.

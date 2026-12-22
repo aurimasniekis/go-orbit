@@ -63,9 +63,9 @@ The rule for all of them:
 The Pulse credentials are different: `events.pulse.creds_file` is always a path to a NATS `.creds` file.
 
 Secrets that users enter in the UI (webhook signing secrets and header values, CalDAV passwords, Google refresh
-tokens) and the generated web push key are stored in the database, sealed with `secrets.key`. When neither
-`secrets.key` nor `secrets.key_file` is set, Orbit generates a key on first start and writes it to
-`orbit.secret-key` beside the database. Back it up with the database ([backup.md](backup.md)).
+tokens), authenticator secrets and the generated web push key are stored in the database, sealed with
+`secrets.key`. When neither `secrets.key` nor `secrets.key_file` is set, Orbit generates a key on first start and
+writes it to `orbit.secret-key` beside the database. Back it up with the database ([backup.md](backup.md)).
 
 ## `http`
 

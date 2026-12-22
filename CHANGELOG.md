@@ -10,12 +10,19 @@ Stage A of moving Orbit onto [go-x](https://github.com/aurimasniekis/go-x) modul
 limits, web UI serving, the command line, password hashing, TOTP, logging and redaction. Stage A2 builds the outbound
 (SSRF) policy on go-x netpolicy. Stage B moves the database onto go-x sqlitedb and sqlmigrate, the background jobs onto
 go-x jobs, and upgrades the SQLite driver to modernc.org/sqlite 1.64. Stage C moves the HTTP middleware, the
-listeners, the health endpoints and the metrics onto go-x httpmw, httpserver, health and metrics. No API change; stored passwords, authenticator
-secrets and recovery codes keep working.
+listeners, the health endpoints and the metrics onto go-x httpmw, httpserver, health and metrics. Stage E seals stored
+secrets with go-x keyring. No API change; stored passwords, authenticator secrets and recovery codes keep working.
 
 **The first start converts the migrations table** and, by default, writes a `.pre-<version>.bak` copy first. Going back
 to 0.4 or older after that is not supported: restore a backup made before the upgrade
 (see the upgrade guide).
+
+**The first start also seals stored secrets again**, after the backup copy, and seals authenticator (TOTP) secrets,
+which were stored in the clear. It then rewrites the database file (`VACUUM`) so that old secrets do not stay in its free
+space; this needs free disk space of up to twice the size of the database. If it fails, Orbit starts, warns and tries
+again at the next start. Start with the same `secrets.key`, `secrets.key_file` or `orbit.secret-key` as before.
+Backup copies made before the upgrade still hold authenticator secrets in the clear: delete the `.pre-*.bak` files once
+the new version works.
 
 ### Breaking for monitoring
 
@@ -46,7 +53,8 @@ to 0.4 or older after that is not supported: restore a backup made before the up
   gets an `internal` error). At shutdown,
   requests still running after `http.shutdown_timeout` are canceled and their connections closed.
 - `/healthz` and `/readyz` answers are sent with `Cache-Control: no-store`; `/readyz` reuses a result for one second.
-
+- Orbit does not start when the secrets key is missing or not the one the stored secrets were sealed with. Before, it
+  could start and fail later. The security guide says what to do when the key is lost.
 - `auth.password_min_bytes` now counts **characters, not bytes** (the key keeps its name). A short password with
   non-ASCII letters that met the old minimum keeps working, but is refused the next time it is set.
 - A new password must be valid UTF-8 without unassigned code points, and a password that is not valid UTF-8 no longer
@@ -79,6 +87,16 @@ to 0.4 or older after that is not supported: restore a backup made before the up
   interval, instead of stopping Orbit.
 - Local-use NAT64 addresses (`64:ff9b:1::/48`) are read in every RFC 6052 layout and open only when
   `allowed_cidrs` IPv4 ranges hold every reading; a listed IPv6 range such as `::/0` no longer opens them.
+
+### Fixes
+
+- `orbit restore` no longer replaces the database under a running server that happens to be idle. `serve` and
+  `demo` now hold a lock on `<database.path>.lock`, and `restore` and `migrate` refuse while it is held. A second
+  server on the same database refuses to start.
+- Offline cache: a quick reload after a change no longer keeps showing the old list (for example, an item restored
+  from the Trash missing from Anytime). Restored lists show at once and are fetched again.
+- Offline cache: a list whose refetch failed (the server cannot be reached) stays in the stored copy with its last
+  loaded data, so it is still there after a reload.
 
 ## 0.4.1 - 2026-12-20
 

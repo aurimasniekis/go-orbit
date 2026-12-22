@@ -58,10 +58,6 @@ func wireNotify(a *App, s *Services) error {
 	}}
 
 	if c.Push.Enabled {
-		box, err := a.SecretBox()
-		if err != nil {
-			return err
-		}
 		subject := c.Push.Subject
 		if subject == "" {
 			subject = "orbit@localhost"
@@ -69,7 +65,7 @@ func wireNotify(a *App, s *Services) error {
 				subject = c.HTTP.PublicURL
 			}
 		}
-		ps, err := push.New(systemCtx(context.Background()), d, push.Options{Box: box, Subject: subject, Policy: a.outbound.Push, ExtraHosts: a.Cfg.Push.AllowedHosts, Log: a.Log})
+		ps, err := push.New(systemCtx(context.Background()), d, push.Options{Box: a.box, Subject: subject, Policy: a.outbound.Push, ExtraHosts: a.Cfg.Push.AllowedHosts, Log: a.Log})
 		if err != nil {
 			return err
 		}
