@@ -9,6 +9,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -194,6 +195,41 @@ func TestOAuthUpgradeConnectionsKeepWorking(t *testing.T) {
 	}
 }
 
+// The stored expiry times still apply: an access token lasts an hour, and a
+// refresh token that is not used for 30 days is refused.
+func TestOAuthUpgradeExpiry(t *testing.T) {
+	e := upgraded(t)
+	conn := v041oauth.PublicApp
+	c := appOf(t, e, conn)
+	works(t, e, conn.Access, "before it expires")
+	e.Clock.Advance(61 * time.Minute)
+	if resp := mcpPost(t, e, conn.Access); resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("expired access token: MCP %d", resp.StatusCode)
+	}
+	e.Clock.Advance(31 * 24 * time.Hour)
+	resp, m := c.tokenCall(c.refreshForm(conn.Refresh))
+	oauthError(t, resp, m, 400, "invalid_grant", "idle refresh token")
+}
+
+// The stored clients revoke their tokens with the authentication they had.
+func TestOAuthUpgradeRevoke(t *testing.T) {
+	for _, conn := range []v041oauth.Connection{v041oauth.BasicApp, v041oauth.PostApp, v041oauth.StaticPublicApp} {
+		t.Run(conn.Name, func(t *testing.T) {
+			e := upgraded(t)
+			c := appOf(t, e, conn)
+			if conn.Secret != "" {
+				x := *c
+				x.secret += "x"
+				resp, m := x.formCall(x.endpoint("revocation_endpoint"), url.Values{"token": {conn.Refresh}})
+				oauthError(t, resp, m, 401, "invalid_client", "wrong secret")
+				works(t, e, conn.Access, "after a refused revocation")
+			}
+			c.revoke(conn.Refresh)
+			ended(t, c, conn.Access, conn.Refresh, "revoked")
+		})
+	}
+}
+
 // A connection without an end date outlives the 90 days that end the others.
 func TestOAuthUpgradeEndlessConnection(t *testing.T) {
 	e := upgraded(t)
@@ -316,11 +352,21 @@ func TestOAuthUpgradeClients(t *testing.T) {
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Errorf("deleted client's token: %d", resp.StatusCode)
 	}
+	// So does deleting a static client, which can then not authenticate.
+	static := v041oauth.BasicApp
+	e.Admin.MustDo(http.MethodDelete, "/oauth/clients/"+static.ClientID, nil, 204, nil)
+	resp = mcpPost(t, e, static.Access)
+	if resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("deleted static client's token: %d", resp.StatusCode)
+	}
+	c := appOf(t, e, static)
+	resp, m := c.tokenCall(c.refreshForm(static.Refresh))
+	oauthError(t, resp, m, 401, "invalid_client", "deleted static client")
 }
 
 // An app that signs in again uses the client id and secret it has stored.
 func TestOAuthUpgradeSignInAgain(t *testing.T) {
-	for _, conn := range []v041oauth.Connection{v041oauth.PublicApp, v041oauth.StaticPublicApp, v041oauth.BasicApp, v041oauth.PostApp} {
+	for _, conn := range []v041oauth.Connection{v041oauth.PublicApp, v041oauth.StaticPublicApp, v041oauth.BasicApp, v041oauth.PostApp, v041oauth.MetadataApp} {
 		t.Run(conn.Name, func(t *testing.T) {
 			e := upgraded(t)
 			c := appOf(t, e, conn)
