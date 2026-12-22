@@ -141,7 +141,7 @@ func TestMoveOAuthLeavesDeadTokensOut(t *testing.T) {
 
 // Connections keep to the address go-x derives from http.public_url.
 func TestMoveOAuthCanonicalResource(t *testing.T) {
-	for raw, want := range map[string]string{
+	want := map[string]string{
 		"https://orbit.example.com/api/v1/mcp":          "https://orbit.example.com/api/v1/mcp",
 		"https://Orbit.Example.COM/api/v1/mcp":          "https://orbit.example.com/api/v1/mcp",
 		"HTTPS://orbit.example.com:443/api/v1/mcp":      "https://orbit.example.com/api/v1/mcp",
@@ -151,10 +151,27 @@ func TestMoveOAuthCanonicalResource(t *testing.T) {
 		"http://[::1]:8080/api/v1/mcp":                  "http://[::1]:8080/api/v1/mcp",
 		"https://orbit.example.com/Sub:443/api/v1/mcp":  "https://orbit.example.com/Sub:443/api/v1/mcp",
 		"https://Orbit.example.com:443/Base/api/v1/mcp": "https://orbit.example.com/Base/api/v1/mcp",
-	} {
-		db, _ := upgradeOAuth(t, []string{`UPDATE oauth_grants SET resource = '` + raw + `'`})
-		if got := column(t, db.R, `SELECT DISTINCT resource FROM auth_oauth_grants`); !slices.Equal(got, []string{want}) {
-			t.Errorf("%s: %v, want %s", raw, got, want)
+	}
+	var change []string
+	for raw := range want {
+		// One address for each connection of the fixture.
+		change = append(change, `UPDATE oauth_grants SET resource = '`+raw+`'
+			WHERE id = (SELECT id FROM oauth_grants WHERE resource LIKE 'http://127.0.0.1:%' ORDER BY id LIMIT 1)`)
+	}
+	db, was := upgradeOAuth(t, change, `SELECT resource FROM oauth_grants ORDER BY id`)
+	now := column(t, db.R, `SELECT resource FROM auth_oauth_grants ORDER BY id`)
+	checked := 0
+	for i, raw := range was[0] {
+		w, ok := want[raw]
+		if !ok {
+			continue
 		}
+		checked++
+		if now[i] != w {
+			t.Errorf("%s: %s, want %s", raw, now[i], w)
+		}
+	}
+	if checked != len(want) {
+		t.Fatalf("%d of %d addresses checked", checked, len(want))
 	}
 }
