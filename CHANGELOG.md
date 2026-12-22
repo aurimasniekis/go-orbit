@@ -200,8 +200,8 @@ the new version works.
 - A database whose audit log tables are missing, although its migrations are recorded as applied, refuses to start and
   says to restore a backup. It used to say to run `orbit migrate`, which cannot help.
 - A client that hangs up while its API token is checked no longer logs an error for the request.
-- An upload link whose credential cannot be checked answers 500 instead of 403 `upload_link_revoked`. Only a revoked
-  token, grant or session gets the revoked code.
+- An upload link whose credential cannot be checked answers 500 instead of 403 `upload_link_revoked` and is not used
+  up, so the same request can be repeated. Only a revoked token, grant or session gets the revoked code.
 - Orbit tokens whose public id ends in `ghp`, `gho`, `ghu`, `ghs` or `ghr` are redacted whole in logs and audit details,
   not only in part.
 

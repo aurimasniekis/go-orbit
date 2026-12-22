@@ -309,7 +309,8 @@ On success the reply (201) is the stored attachment: its `id`, `filename`, `mime
 with the `curl` command, curl prints it and exits non-zero.
 
 - **One request.** The first request that presents the link uses it up, whatever the outcome. A refused upload cannot
-  be retried with the same link: create a new one.
+  be retried with the same link: create a new one. The exception: when Orbit cannot check the link's creator (a 500),
+  the link is not used up and the same request can be repeated.
 - **Same limits as browser uploads.** `storage.max_upload_bytes` (100 MiB by default), the type is sniffed from the
   content, and images get a thumbnail. Declaring `size` makes the limit exact.
 - **Acts as its creator.** The upload uses the token, app connection or session that created the link, with its
