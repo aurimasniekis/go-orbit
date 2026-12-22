@@ -169,9 +169,10 @@ func (a *App) reseal(ctx context.Context, legacy *secretbox.Legacy, box *secretb
 	return nil
 }
 
-// vacuumIfDue rewrites the database file after a re-seal. Text that 0.4 and
-// older deleted or replaced, authenticator secrets among it, is still in the
-// file's free space, where only a VACUUM removes it. A failure does not stop
+// vacuumIfDue rewrites the database file once after the upgrade: the keyring
+// migration marks it due when there are users, and so does a re-seal. Text
+// that 0.4 and older deleted or replaced, authenticator secrets among it, is
+// still in the file's free space, where only a VACUUM removes it. A failure does not stop
 // the start: the VACUUM stays due, and the next start tries again.
 func (a *App) vacuumIfDue(ctx context.Context) error {
 	var due int
@@ -195,19 +196,40 @@ func (a *App) vacuumIfDue(ctx context.Context) error {
 }
 
 func (a *App) vacuum(ctx context.Context) error {
-	if _, err := a.DB.W.ExecContext(ctx, `VACUUM`); err != nil {
+	// The pragmas of rewrite hold for one connection only.
+	conn, err := a.DB.W.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+	if err := rewrite(ctx, conn); err != nil {
 		return err
 	}
 	// The old pages stay in the database file and its WAL until a checkpoint,
 	// which reports a reader in its way as a result, not as an error.
 	var busy, frames, moved int
-	if err := a.DB.W.QueryRowContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &frames, &moved); err != nil {
+	if err := conn.QueryRowContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`).Scan(&busy, &frames, &moved); err != nil {
 		return err
 	}
 	if busy != 0 {
 		return errors.New("the checkpoint was blocked by another process")
 	}
-	_, err := a.DB.W.ExecContext(ctx, `DELETE FROM vacuum_due`)
+	_, err = conn.ExecContext(ctx, `DELETE FROM vacuum_due`)
+	return err
+}
+
+// rewrite runs VACUUM with its temporary copy of the database in a file:
+// sqlitedb sets temp_store to MEMORY, which would hold the copy in RAM. The
+// setting is back when rewrite returns, also after an error.
+func rewrite(ctx context.Context, conn store.Execer) (err error) {
+	if _, err := conn.ExecContext(ctx, `PRAGMA temp_store = FILE`); err != nil {
+		return err
+	}
+	defer func() {
+		_, restore := conn.ExecContext(context.WithoutCancel(ctx), `PRAGMA temp_store = MEMORY`)
+		err = errors.Join(err, restore)
+	}()
+	_, err = conn.ExecContext(ctx, `VACUUM`)
 	return err
 }
 

@@ -17,8 +17,11 @@ CREATE TABLE keyring_canary (
     wrapper_id TEXT    NOT NULL,
     wrapped    BLOB    NOT NULL
 ) STRICT;
--- A row says that the file still has to be rewritten (VACUUM) after values were
--- sealed again: their old text stays in free space until then.
+-- A row says that the file still has to be rewritten (VACUUM): until then, the
+-- old text of values that were sealed again or removed stays in free space.
 CREATE TABLE vacuum_due (
     id INTEGER NOT NULL PRIMARY KEY CHECK (id = 1)
 ) STRICT;
+-- Set when there are users, also with nothing to seal: an authenticator that
+-- was disabled before the upgrade left its secret in free space.
+INSERT INTO vacuum_due(id) SELECT 1 WHERE EXISTS (SELECT 1 FROM users);

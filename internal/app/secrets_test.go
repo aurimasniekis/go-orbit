@@ -552,6 +552,93 @@ func TestVacuumConcurrentStarts(t *testing.T) {
 	checkWiped(t, cfg.Database.Path)
 }
 
+// With nothing to seal (web push is off, so there is no push key), the first
+// start still removes the secret of an authenticator disabled in 0.4.0.
+func TestVacuumDisabledAuthenticator(t *testing.T) {
+	cfg := config.Defaults()
+	cfg.Database.Path = filepath.Join(t.TempDir(), "orbit.db")
+	cfg.Storage.Path = filepath.Join(t.TempDir(), "blobs")
+	cfg.Secrets.Key = v040.Key
+	cfg.Push.Enabled = false
+	v040.Write(t, cfg.Database.Path)
+	execSQL(t, cfg.Database.Path, `UPDATE users SET totp_secret = ?, totp_enabled_at = 1`, strings.Repeat(deletedSeed, 4))
+	execSQL(t, cfg.Database.Path, `UPDATE users SET totp_secret = NULL, totp_enabled_at = NULL`)
+	if !inFile(t, cfg.Database.Path, deletedSeed) {
+		t.Fatal("the removed secret is not in the file: the test shows nothing")
+	}
+	logs := mustStart(t, cfg, func(a *App) { checkWiped(t, a.DB.Path()) })
+	if strings.Contains(logs, "secrets.resealed") {
+		t.Fatalf("there was something to seal: %s", logs)
+	}
+	checkWiped(t, cfg.Database.Path)
+}
+
+// atVacuum records the temp_store a VACUUM runs with, and can fail it.
+type atVacuum struct {
+	*sql.Conn
+	tempStore int
+	fail      func() error
+}
+
+func (c *atVacuum) ExecContext(ctx context.Context, q string, args ...any) (sql.Result, error) {
+	if q == `VACUUM` {
+		if err := c.QueryRowContext(ctx, `PRAGMA temp_store`).Scan(&c.tempStore); err != nil {
+			return nil, err
+		}
+		if c.fail != nil {
+			return nil, c.fail()
+		}
+	}
+	return c.Conn.ExecContext(ctx, q, args...)
+}
+
+// The VACUUM's copy of the database is made in a file, not in memory, and the
+// connection is as before afterwards, also after an error.
+func TestVacuumTempStore(t *testing.T) {
+	// The values of PRAGMA temp_store.
+	const inFileStore, inMemoryStore = 1, 2
+	full := errors.New("disk full")
+	for name, tc := range map[string]struct {
+		cancel bool
+		fail   error
+	}{
+		"success":            {},
+		"error":              {fail: full},
+		"cancelled meantime": {cancel: true, fail: context.Canceled},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mustStart(t, v040Config(t, v040.Key), func(a *App) {
+				ctx, cancel := context.WithCancel(context.Background())
+				defer cancel()
+				conn, err := a.DB.W.Conn(context.Background())
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer conn.Close()
+				c := &atVacuum{Conn: conn}
+				if tc.fail != nil {
+					c.fail = func() error {
+						if tc.cancel {
+							cancel()
+						}
+						return tc.fail
+					}
+				}
+				if err := rewrite(ctx, c); !errors.Is(err, tc.fail) {
+					t.Errorf("error: %v", err)
+				}
+				if c.tempStore != inFileStore {
+					t.Errorf("temp_store at the VACUUM: %d", c.tempStore)
+				}
+				var after int
+				if err := conn.QueryRowContext(context.Background(), `PRAGMA temp_store`).Scan(&after); err != nil || after != inMemoryStore {
+					t.Errorf("temp_store afterwards: %d, %v", after, err)
+				}
+			})
+		})
+	}
+}
+
 // value returns one text column of the database at path.
 func value(t *testing.T, path, q, id string) string {
 	t.Helper()
