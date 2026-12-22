@@ -123,6 +123,28 @@ func TestUpgradeRefusesDatabaseInUse(t *testing.T) {
 	}
 }
 
+// TestDemoRefusesDatabaseInUse: demo upgrades its database as serve does, so
+// it waits for another process to close it, then refuses and changes nothing.
+func TestDemoRefusesDatabaseInUse(t *testing.T) {
+	db := v040Env(t)
+	busy, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer busy.Close()
+	shortUpgradeWait(t, 300*time.Millisecond)
+	stop := holdDatabase(t, db)
+	want := readFile(t, db)
+	_, errs, code := runCLI(t, "demo", "--data-dir", filepath.Dir(db), "--listen", busy.Addr().String())
+	if code != 1 || !strings.Contains(errs, "another process has it open") || !strings.Contains(errs, "db.upgrade.waiting") {
+		t.Fatalf("demo: %d %s", code, errs)
+	}
+	if !bytes.Equal(readFile(t, db), want) {
+		t.Fatal("demo changed the database")
+	}
+	stop()
+}
+
 // TestServeUpgradesOnceReleased: serve goes on when the other process closes
 // the database while it waits.
 func TestServeUpgradesOnceReleased(t *testing.T) {
