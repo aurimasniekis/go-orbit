@@ -125,6 +125,11 @@ func New(ctx context.Context, cfg config.Config, o Options) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
+	if db.AuditChain() == nil {
+		// Outside tests every database has the audit log: a migration that did not run would fail every write.
+		db.Close()
+		return nil, errors.New("database has no audit log (the audit_events table is missing): run orbit migrate")
+	}
 	a := &App{Cfg: cfg, Log: o.Log, Metrics: obs.NewMetrics(o.Version), DB: db, Clock: o.Clock, Version: o.Version, outbound: newOutboundPolicies(o.FetchPolicy, &cfg), beforeVacuum: o.beforeVacuum}
 	// The migrations copy the go-x table of pending sign-ins; go-x checks it.
 	if err := sqlstore.Verify(ctx, db.SQLite(), sqlstore.WithStores(sqlstore.StoreOIDCStates)); err != nil {
