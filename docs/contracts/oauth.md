@@ -35,6 +35,9 @@ reached.
 MCP resource (RFC 8707). Every response carries `iss`. Errors before the redirect address is trusted are shown to the
 user; later ones go back to the app as `error` and `error_description` on the redirect.
 
+The whole instance holds at most 10,000 open authorization requests (waiting for consent; each lives 10 minutes).
+While it is full, a new request goes back to the app with `error=temporarily_unavailable`.
+
 The code verifier is 43 to 128 characters from `A-Z a-z 0-9 - . _ ~`.
 
 ### Token response
@@ -65,6 +68,10 @@ that is set.
 
 At most 500 clients that nobody has connected are kept (5 per host for metadata documents). At the cap the oldest
 one older than 15 minutes is evicted (audit `oauth.client.evict`); when there is none, the new client is refused.
+
+A dynamic or metadata document client without a connection is deleted `mcp.oauth.unused_client_ttl` after its last use.
+One that a user has approved is kept for 30 days after its last use (or the TTL, if longer), with the remembered
+consent. Static clients are kept.
 
 ## Consent and connections
 

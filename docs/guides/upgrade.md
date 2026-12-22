@@ -139,7 +139,9 @@ have to reconnect anything.
 
 - A connection request that is open during the upgrade has to be started again from the app.
 - Keep `http.public_url` as it is. Connections belong to that address.
-- Revoked and expired connections are now removed after a day instead of 30 days. The audit log keeps the record.
+- Revoked and expired connections are now removed after a day instead of 30 days. The audit log keeps the record. An app
+  that registered itself or uses a metadata document, and that someone had approved, is still kept for 30 days after its
+  last use, with the remembered permissions.
 
 If you go back later, read [what that does to connected apps](#going-back).
 

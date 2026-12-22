@@ -71,6 +71,10 @@ test('folders: nest, move with Move to…, open the folder page and its All item
   await expectNoPageScroll(page)
   await shot(page, 'folders-all-items')
   await page.mouse.move(700, 450) // the pointer left the sidebar row it clicked, so its hover-only grips are not in the audit
+  // Those grips fade out over transition-opacity: wait until each one is fully hidden, or axe can catch a 14 px grip mid-fade.
+  await expect
+    .poll(() => page.locator('button[data-grip]').evaluateAll((els) => els.every((e) => getComputedStyle(e).opacity === '0')), { timeout: 3_000 })
+    .toBe(true)
   await expectAccessible(page)
   await main.getByRole('button', { name: /^Sort:/ }).click()
   await page.getByRole('menuitemradio', { name: 'Title A to Z' }).click()

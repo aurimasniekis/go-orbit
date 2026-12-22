@@ -400,10 +400,16 @@ func (s *Service) RevokeOAuthGrant(ctx context.Context, id, ownerID string) erro
 	})
 }
 
+// oauthConsentedClientTTL is how long PurgeOAuth keeps a dynamic or metadata
+// document client that has no grant but a remembered consent.
+const oauthConsentedClientTTL = 30 * 24 * time.Hour
+
 // PurgeOAuth deletes expired authorization requests, what go-x keeps for a
 // day after its end (codes, tokens and grants, so that a replay is still
 // noticed), and dynamic or metadata document clients nobody has used for
-// mcp.oauth.unused_client_ttl and that hold no grant. Static clients are kept.
+// mcp.oauth.unused_client_ttl and that hold no grant. A client a user has
+// consented to is kept for oauthConsentedClientTTL after its last use, if that
+// is longer, as deleting it forgets the consent. Static clients are kept.
 // It also runs while OAuth is off.
 func (s *Service) PurgeOAuth(ctx context.Context) error {
 	now := s.now()
@@ -421,8 +427,11 @@ func (s *Service) PurgeOAuth(ctx context.Context) error {
 		_, err := tx.ExecContext(ctx, `DELETE FROM auth_oauth_clients
 			WHERE CASE last_used_at WHEN 0 THEN created_at ELSE last_used_at END < ?
 			AND EXISTS (SELECT 1 FROM oauth_client_details d WHERE d.client_id = auth_oauth_clients.id AND d.kind IN ('dcr', 'cimd'))
-			AND NOT EXISTS (SELECT 1 FROM auth_oauth_grants g WHERE g.client_id = auth_oauth_clients.id)`,
-			ms(now.Add(-s.oauthOpts().UnusedClientTTL)))
+			AND NOT EXISTS (SELECT 1 FROM auth_oauth_grants g WHERE g.client_id = auth_oauth_clients.id)
+			AND (CASE last_used_at WHEN 0 THEN created_at ELSE last_used_at END < ?
+				OR NOT EXISTS (SELECT 1 FROM oauth_client_details d JOIN oauth_consents n ON n.client_ref = d.id
+					WHERE d.client_id = auth_oauth_clients.id))`,
+			ms(now.Add(-s.oauthOpts().UnusedClientTTL)), ms(now.Add(-oauthConsentedClientTTL)))
 		return err
 	})
 }

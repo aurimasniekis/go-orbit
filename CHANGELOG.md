@@ -34,7 +34,9 @@ stored action is lower case.
 request that is open at that moment has to be started again from the app. Going back to a backup brings ended connections
 and changed client secrets back (see the upgrade guide). What changes:
 
-- Revoked and expired connections are removed after a day instead of 30 days; the audit log keeps the record.
+- Revoked and expired connections are removed after a day instead of 30 days; the audit log keeps the record. An app
+  that registered itself or uses a metadata document, and that someone had approved, is still kept for 30 days after its
+  last use, with the remembered permissions.
 - Redirect URIs must be plain ASCII without spaces or backslashes, and http is accepted only for exactly `localhost`,
   `127.0.0.1` and `[::1]`. The URL of a client metadata document may have at most 1024 characters.
 - Authorization codes (`orb_ac_`) and request ids (`orb_rq_`) have a prefix now, and are redacted from logs.

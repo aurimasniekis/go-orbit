@@ -162,8 +162,12 @@ Whatever the kind, nobody gets access without consent: a client grants nothing b
 - Dynamic registration is capped: at most 500 registered clients that nobody has connected. When the cap is reached,
   Orbit makes room by removing the oldest of them that is more than 15 minutes old; if every one is younger, the
   registration is refused with `429` until some age or an administrator deletes them. Clients nobody uses are removed
-  after `mcp.oauth.unused_client_ttl` anyway. Metadata document clients have the same cap, and at most 5 unconnected
+  after `mcp.oauth.unused_client_ttl` anyway (see below for approved ones). Metadata document clients have the same cap, and at most 5 unconnected
   ones per host (the exact host name: subdomains count separately).
+- A registered or metadata document client without a connection is removed `mcp.oauth.unused_client_ttl` after its
+  last use. If someone approved it, it is kept for 30 days after its last use (longer if the TTL is longer), so that the
+  remembered permissions survive the end of the connection. Making room at a cap above, **Delete unused** or **Delete**
+  can still remove it earlier, and the remembered permissions go with it.
 - With `mcp.oauth.redirect_hosts` set, every redirect URI's host must be listed, **including loopback**: a local app
   that redirects to `http://127.0.0.1:…` or `http://localhost:…` needs `localhost` or `127.0.0.1` in the list.
   Loopback redirects may use any port.

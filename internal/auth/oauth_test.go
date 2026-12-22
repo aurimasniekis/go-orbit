@@ -1027,6 +1027,45 @@ func TestOAuthRevocation(t *testing.T) {
 	}
 }
 
+// A client without a grant is kept for 30 days when a user consented to it,
+// so that the consent is remembered, and for the unused TTL otherwise.
+func TestOAuthPurgeConsentedClient(t *testing.T) {
+	e := newOAuthEnv(t)
+	ctx := context.Background()
+	unused := e.client()
+	cn := e.connect(e.admin)
+	if err := e.s.RevokeOAuthGrant(ctx, cn.decision.GrantID, ""); err != nil {
+		t.Fatal(err)
+	}
+	purgeAfter := func(d time.Duration) (kept bool, consents int) {
+		t.Helper()
+		e.clk.Advance(d)
+		if err := e.s.PurgeOAuth(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.s.db.R.QueryRow("SELECT count(*) FROM oauth_consents").Scan(&consents); err != nil {
+			t.Fatal(err)
+		}
+		_, err := e.s.OAuthClientByID(ctx, cn.client.ID)
+		if err != nil && !errors.Is(err, ErrNotFound) {
+			t.Fatal(err)
+		}
+		return err == nil, consents
+	}
+	if kept, n := purgeAfter(48 * time.Hour); !kept || n != 1 || e.grantExists(cn.decision.GrantID) {
+		t.Fatalf("day 2: client kept %v, %d consents", kept, n)
+	}
+	if _, err := e.s.OAuthClientByID(ctx, unused.ID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("client without consent: %v", err)
+	}
+	if kept, n := purgeAfter(28*24*time.Hour - time.Minute); !kept || n != 1 {
+		t.Fatalf("before day 30: client kept %v, %d consents", kept, n)
+	}
+	if kept, n := purgeAfter(2 * time.Minute); kept || n != 0 {
+		t.Fatalf("after day 30: client kept %v, %d consents", kept, n)
+	}
+}
+
 func TestOAuthPurge(t *testing.T) {
 	e := newOAuthEnv(t)
 	ctx := context.Background()
@@ -1072,8 +1111,8 @@ func TestOAuthPurge(t *testing.T) {
 	if err := e.s.PurgeOAuth(ctx); err != nil {
 		t.Fatal(err)
 	}
-	// The codes, the ended grant with its client, and the unused client are
-	// gone; the static client and the client with a grant stay.
+	// The codes, the ended grant and the unused client are gone; the static
+	// client, the client with a grant and the consented client stay.
 	if count("auth_oauth_codes") != 0 || e.grantExists(revoked.decision.GrantID) {
 		t.Fatalf("%d codes, ended grant kept: %v", count("auth_oauth_codes"), e.grantExists(revoked.decision.GrantID))
 	}
@@ -1086,8 +1125,8 @@ func TestOAuthPurge(t *testing.T) {
 	if _, err := e.s.OAuthClientByID(ctx, kept.client.ID); err != nil {
 		t.Fatal("client with a grant purged")
 	}
-	if _, err := e.s.OAuthClientByID(ctx, revoked.client.ID); !errors.Is(err, ErrNotFound) {
-		t.Fatal("client of a purged grant kept")
+	if _, err := e.s.OAuthClientByID(ctx, revoked.client.ID); err != nil {
+		t.Fatal("consented client purged with its grant")
 	}
 	e.clk.Advance(31*24*time.Hour + time.Minute)
 	if _, err := e.s.RefreshOAuthToken(ctx, kept.client, OAuthRefresh{RefreshToken: next.RefreshToken}); err == nil {
