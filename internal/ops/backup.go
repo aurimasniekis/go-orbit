@@ -23,7 +23,8 @@ import (
 
 	"github.com/aurimasniekis/go-orbit/internal/store"
 
-	_ "modernc.org/sqlite" // database/sql driver
+	"modernc.org/sqlite" // database/sql driver
+	sqlite3 "modernc.org/sqlite/lib"
 )
 
 // FormatVersion of the backup manifest.
@@ -191,7 +192,8 @@ func restoreDatabase(ctx context.Context, src, dst string) (string, error) {
 // open, for a process that does not take the lock of store.Lock (an older
 // server, an admin command). In WAL mode BEGIN EXCLUSIVE alone succeeds
 // beside an idle connection; with locking_mode=EXCLUSIVE it needs the file to
-// itself.
+// itself. A file SQLite cannot read (not a database, or corrupt) is not in
+// use: replacing it is what a restore is for.
 func assertNotInUse(path string) error {
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
 		return nil
@@ -201,10 +203,20 @@ func assertNotInUse(path string) error {
 		return err
 	}
 	defer db.Close()
-	if _, err := db.Exec(`PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;`); err != nil {
-		return fmt.Errorf("database %s is in use; stop the server before restoring: %w", path, err)
+	_, err = db.Exec(`PRAGMA locking_mode=EXCLUSIVE; BEGIN EXCLUSIVE; COMMIT;`)
+	if err == nil {
+		return nil
 	}
-	return nil
+	var serr *sqlite.Error
+	if errors.As(err, &serr) {
+		switch serr.Code() & 0xff { // the primary result code
+		case sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED:
+			return fmt.Errorf("database %s is in use; stop the server before restoring: %w", path, err)
+		case sqlite3.SQLITE_NOTADB, sqlite3.SQLITE_CORRUPT:
+			return nil
+		}
+	}
+	return fmt.Errorf("check that database %s is not in use: %w", path, err)
 }
 
 func copyFile(src, dst string) error {

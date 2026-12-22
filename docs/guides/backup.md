@@ -62,11 +62,13 @@ The user in the image is 65532, so the mounted directory must be writable by it.
 The restore refuses while a server is running. `orbit serve` (and `orbit demo`) holds an exclusive lock on
 `<database.path>.lock` for as long as it runs; `restore` and `migrate` take the same lock and fail when it is held.
 The lock goes away with the process, so a crash leaves nothing to clean up. Do not delete the file while Orbit
-runs. The lock needs Linux or macOS. It does not reach across machines, so stop a server on another host yourself
+runs. The lock needs Linux or macOS; on Windows, restore relies on the SQLite check alone, which refuses while
+another process has the database open. It does not reach across machines, so stop a server on another host yourself
 when the database is on a network file system.
 
 The restore moves the current files aside (`<path>.replaced-<UTC timestamp>`), then installs the backup's
-database, secret key and attachment directory. Nothing is deleted. Remove the `.replaced-*` copies once the
+database, secret key and attachment directory. A current database that is corrupt or is not a database at all is
+moved aside the same way. Nothing is deleted. Remove the `.replaced-*` copies once the
 restored server works.
 
 - If the manifest lists a secret key or attachment files whose companions are missing, the restore stops before

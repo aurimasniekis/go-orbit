@@ -243,7 +243,7 @@ func RestoreAll(ctx context.Context, src, dst string, o RestoreOptions) (*Restor
 				return res, fmt.Errorf("move current attachment files aside: %w", err)
 			}
 		}
-		if err := copyTree(blobsDir, o.BlobDir); err != nil {
+		if err := installBlobs(blobsDir, o.BlobDir); err != nil {
 			return res, fmt.Errorf("install attachment files: %w", err)
 		}
 		res.BlobsRestored = true
@@ -268,6 +268,10 @@ func sameFile(a, b string) (bool, error) {
 	}
 	return subtle.ConstantTimeCompare(x, y) == 1, nil
 }
+
+// installBlobs is copyTree; a test replaces it to look at the restore while
+// the attachment files are copied.
+var installBlobs = copyTree
 
 // copyTree copies the regular files of the two-level blob layout from src
 // into a new directory dst (0700 directories, 0600 files).
