@@ -38,14 +38,19 @@ export function sessionUser(qc: QueryClient): string | undefined {
   return s?.authenticated && !s.limit ? s.user?.id : undefined
 }
 
-/** snapshot dehydrates the persisted queries; undefined when nobody is signed in. */
+/**
+ * snapshot dehydrates the persisted queries; undefined when nobody is signed in.
+ * A query whose refetch failed still has its last good data and is stored as
+ * successful: the server being unreachable must not drop it from the copy.
+ */
 export function snapshot(qc: QueryClient, now: number = Date.now()): Persisted | undefined {
   const userId = sessionUser(qc)
   if (!userId) return undefined
-  const state = dehydrate(qc, { shouldDehydrateQuery: (q) => q.state.status === 'success' && isPersisted(q.queryKey) })
+  const state = dehydrate(qc, { shouldDehydrateQuery: (q) => q.state.data !== undefined && isPersisted(q.queryKey) })
   state.mutations = []
   for (const q of state.queries) {
     delete (q as { meta?: unknown }).meta
+    if (q.state.status === 'error') q.state = { ...q.state, status: 'success', error: null, fetchFailureCount: 0, fetchFailureReason: null }
     if (q.queryKey[0] === 'session') {
       // The CSRF token and session id stay in memory only.
       const { csrf_token: _c, session_id: _s, ...rest } = q.state.data as SessionLike
