@@ -32,6 +32,7 @@ import (
 	"github.com/aurimasniekis/go-orbit/internal/config"
 	"github.com/aurimasniekis/go-orbit/internal/domain"
 	"github.com/aurimasniekis/go-orbit/internal/platform/netpolicy"
+	"github.com/aurimasniekis/go-orbit/internal/store"
 )
 
 type webhookT struct {
@@ -110,6 +111,7 @@ type envelopeT struct {
 type receiver struct {
 	*httptest.Server
 	status atomic.Int32
+	during func() // when set, runs while a request is being answered
 	mu     sync.Mutex
 	reqs   []received
 }
@@ -127,6 +129,9 @@ func newReceiver(t *testing.T) *receiver {
 		r.mu.Lock()
 		r.reqs = append(r.reqs, received{Header: req.Header.Clone(), Body: b})
 		r.mu.Unlock()
+		if r.during != nil {
+			r.during()
+		}
 		w.WriteHeader(int(r.status.Load()))
 		_, _ = w.Write([]byte(`{"seen":true}`))
 	}))
@@ -160,12 +165,12 @@ func (l *lockedBuffer) String() string {
 
 // webhookEnv starts an instance whose webhooks may reach loopback receivers,
 // with 3 attempts per delivery and logs captured.
-func webhookEnv(t *testing.T) (*apptest.Env, *lockedBuffer) {
+func webhookEnv(t *testing.T, opts ...apptest.Option) (*apptest.Env, *lockedBuffer) {
 	logs := &lockedBuffer{}
-	e := start(t, apptest.WithOptions(func(o *app.Options) {
+	e := start(t, append(opts, apptest.WithOptions(func(o *app.Options) {
 		o.FetchPolicy = netpolicy.Policy{PrivateCIDRs: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}}
 		o.Log = slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	}), apptest.WithConfig(func(c *config.Config) { c.Webhooks.MaxAttempts = 3 }))
+	}), apptest.WithConfig(func(c *config.Config) { c.Webhooks.MaxAttempts = 3 }))...)
 	return e, logs
 }
 
@@ -670,10 +675,14 @@ type recordingNotifier struct {
 	sent []string
 }
 
-func (n *recordingNotifier) Notify(_ context.Context, _ *sql.Tx, userID string, m domain.Notification) error {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	n.sent = append(n.sent, userID+"|"+m.Kind+"|"+m.ItemID+"|"+m.Title+"|"+m.Body)
+// Notify records the call once the transaction commits, so an attempt that was
+// rolled back as busy is not counted, as with the real notifier's rows.
+func (n *recordingNotifier) Notify(_ context.Context, tx *store.Tx, userID string, m domain.Notification) error {
+	tx.AfterCommit(func() {
+		n.mu.Lock()
+		defer n.mu.Unlock()
+		n.sent = append(n.sent, userID+"|"+m.Kind+"|"+m.ItemID+"|"+m.Title+"|"+m.Body)
+	})
 	return nil
 }
 

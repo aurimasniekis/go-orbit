@@ -8,8 +8,13 @@ generated from Conventional Commits by the release workflow.
 
 Stage A of moving Orbit onto [go-x](https://github.com/aurimasniekis/go-x) modules: clock, ids, retry delays, rate
 limits, web UI serving, the command line, password hashing, TOTP, logging and redaction. Stage A2 builds the outbound
-(SSRF) policy on go-x netpolicy. No database migration and no API change; stored passwords, authenticator secrets and
-recovery codes keep working.
+(SSRF) policy on go-x netpolicy. Stage B moves the database onto go-x sqlitedb and sqlmigrate, the background jobs onto
+go-x jobs, and upgrades the SQLite driver to modernc.org/sqlite 1.64. No API change; stored passwords, authenticator
+secrets and recovery codes keep working.
+
+**The first start converts the migrations table** and, by default, writes a `.pre-<version>.bak` copy first. Going back
+to 0.4 or older after that is not supported: restore a backup made before the upgrade
+(see the upgrade guide).
 
 ### Changes to check
 
@@ -34,6 +39,15 @@ recovery codes keep working.
   stays blocked too.
 - Special-purpose ranges inside `2000::/3` (`3fff::/20`, `2001:2::/48`, ORCHID `2001:10::/28` and `2001:20::/28`) and
   `192.88.99.0/24` are refused by default.
+- Applied migrations are recorded with a checksum; a migration file that changed after it was applied is refused at
+  start. The old table is kept as `schema_migrations_v0`.
+- `database.path` may not contain `?`, `#` or `%`, or start with `:` or `file:`. Orbit 0.4 and older read the path as
+  a URI: they cut it at `?` or `#` and decoded `%xx`, so with `data/a#b.db` the data is in `data/a`, and with
+  `data/a%20b.db` in `data/a b.db`. With Orbit stopped, move that file (and its `-wal` and `-shm` files) to a name
+  without these characters before you start the new version.
+- A write that finds the database busy, also at commit, is tried again (up to three attempts) instead of failing at once.
+- A background job that panics is logged (`job.panicked`) and counted as an error, and runs again at its next
+  interval, instead of stopping Orbit.
 - Local-use NAT64 addresses (`64:ff9b:1::/48`) are read in every RFC 6052 layout and open only when
   `allowed_cidrs` IPv4 ranges hold every reading; a listed IPv6 range such as `::/0` no longer opens them.
 

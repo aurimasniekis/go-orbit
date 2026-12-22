@@ -2,7 +2,6 @@ package webhooks
 
 import (
 	"context"
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"sync"
@@ -43,7 +42,7 @@ type claimed struct {
 func (s *Service) claim(ctx context.Context, now time.Time) ([]claimed, error) {
 	claimID := ids.NewAt("clm", now)
 	var out []claimed
-	err := s.DB.Tx(ctx, func(tx *sql.Tx) error {
+	err := s.DB.Tx(ctx, func(tx *store.Tx) error {
 		// Deliveries about an item in the trash are never sent (restoring it
 		// does not bring them back; redeliver one after restoring).
 		// A delivery whose lease is still live is being sent right now: it is
@@ -178,10 +177,14 @@ func (s *Service) finish(ctx context.Context, c claimed, r result, disabled bool
 	if !disabled {
 		latency = r.Latency.Milliseconds()
 	}
-	err := s.DB.Tx(ctx, func(tx *sql.Tx) error {
+	final := status
+	err := s.DB.Tx(ctx, func(tx *store.Tx) error {
 		// The item was trashed while this attempt was in flight: a delivery
 		// that would be retried is dead instead (restoring does not revive it).
+		// The transaction may run again after a busy commit, so status itself
+		// stays as the attempt left it.
 		errText := r.Err
+		final = status
 		if status == StatusPending {
 			var trashed int
 			if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM webhook_deliveries d JOIN items i ON i.id = d.item_id
@@ -189,13 +192,13 @@ func (s *Service) finish(ctx context.Context, c claimed, r result, disabled bool
 				return err
 			}
 			if trashed > 0 {
-				status, errText = StatusDead, errInTrash
+				final, errText = StatusDead, errInTrash
 			}
 		}
 		res, err := tx.ExecContext(ctx, `UPDATE webhook_deliveries SET status = ?, attempts = ?, next_attempt_at = ?, lease_until = NULL, claim_id = NULL,
 			last_attempt_at = ?, delivered_at = coalesce(?, delivered_at), response_status = ?, response_body = ?, latency_ms = ?, error = ?,
 			attempt_log = ?, updated_at = ?, revision = revision + 1 WHERE id = ? AND claim_id = ?`,
-			status, attempts, domain.MS(next), domain.MS(now), deliveredAt, respStatus, r.Body, latency, errText, string(logText), domain.MS(now),
+			final, attempts, domain.MS(next), domain.MS(now), deliveredAt, respStatus, r.Body, latency, errText, string(logText), domain.MS(now),
 			c.ID, c.ClaimID)
 		if err != nil {
 			return err
@@ -211,7 +214,7 @@ func (s *Service) finish(ctx context.Context, c claimed, r result, disabled bool
 		}
 		return nil
 	})
-	if err == nil && status == StatusDead {
+	if err == nil && final == StatusDead {
 		s.Log.WarnContext(ctx, "webhooks.delivery_dead", "delivery_id", c.ID, "person_id", c.PersonID, "attempts", attempts, "error", r.Err)
 	}
 	if err == nil {
