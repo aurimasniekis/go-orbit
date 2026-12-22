@@ -24,7 +24,7 @@ UI. The `.pre-<version>.bak` copy written before the upgrade keeps them; with
 `database.backup_before_migrate: false` only a backup of your own does (see the upgrade guide). The new command
 `orbit admin audit verify` checks that no stored entry was edited, deleted or reordered, and prints the head of the
 chain; keep that head elsewhere and pass it as `--head` to notice removed or rewritten entries. The listing keeps its
-fields and filters; a page cursor from before the upgrade is refused.
+fields and filters; a page cursor from before the upgrade is refused. The `action` filter is case-sensitive: `action=AUTH.` no longer matches `auth.` entries, and every stored action is lower case.
 
 **The first start converts the migrations table** and, by default, writes a `.pre-<version>.bak` copy first. Going back
 to 0.4 or older after that is not supported: restore a backup made before the upgrade
