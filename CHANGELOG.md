@@ -13,7 +13,8 @@ go-x jobs, and upgrades the SQLite driver to modernc.org/sqlite 1.64. Stage C mo
 listeners, the health endpoints and the metrics onto go-x httpmw, httpserver, health and metrics. Stage E seals stored
 secrets with go-x keyring. Stage D moves the API errors onto go-x apperr and humakit, and the MCP server onto go-x
 mcpserver: **the format of API errors changes** (below). Stage F moves the event outbox and the change feed behind live
-updates onto go-x outbox and changefeed. Stage G1 makes the audit log a hash chain on go-x auditchain: **the audit
+updates onto go-x outbox and changefeed. Stage G4 moves API tokens onto go-x auth/token; **existing tokens keep
+working**, with the same ids and expiry. Stage G1 makes the audit log a hash chain on go-x auditchain: **the audit
 history starts anew** (below). Stage G2 moves single sign-on onto go-x auth/oidc: **check your provider and
 `http.public_url` before the upgrade** (see the upgrade guide). Linked identities keep working. Stored passwords,
 authenticator secrets and recovery codes keep working.
@@ -140,6 +141,16 @@ the new version works.
   interval, instead of stopping Orbit.
 - Local-use NAT64 addresses (`64:ff9b:1::/48`) are read in every RFC 6052 layout and open only when
   `allowed_cidrs` IPv4 ranges hold every reading; a listed IPv6 range such as `::/0` no longer opens them.
+
+### Changes to API tokens
+
+- Every token keeps working and none has to be issued again. The API, the web UI, MCP and the Terraform provider
+  show the same fields. Restoring a backup made before the upgrade also brings back tokens revoked since then: revoke
+  them again.
+- A request whose token cannot be checked, because the database read failed, answers `500` instead of treating the
+  token as invalid.
+- Logs and audit details show an API token as `orb_<8 characters>_[REDACTED]`, which names the token without its
+  secret.
 
 ### Changes to single sign-on
 

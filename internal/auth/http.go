@@ -49,7 +49,9 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 					p, ctx = op, octx
 				}
 			default:
-				if tp, err := s.AuthenticateToken(ctx, tok); err == nil {
+				tp, err := s.AuthenticateToken(ctx, tok)
+				switch {
+				case err == nil:
 					p = tp
 					// A token may say its calls come through MCP (orbit mcp
 					// stdio). It only changes the recorded channel and
@@ -57,6 +59,11 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 					if strings.EqualFold(r.Header.Get(ViaHeader), "mcp") {
 						ctx = audit.WithVia(ctx, "mcp")
 					}
+				case !errors.Is(err, ErrTokenInvalid):
+					// Not a refusal: the client must not take its token
+					// for a revoked one.
+					s.unavailable(w, r, err)
+					return
 				}
 			}
 			next.ServeHTTP(w, r.WithContext(WithPrincipal(ctx, p)))
@@ -83,6 +90,16 @@ func (s *Service) Middleware(next http.Handler) http.Handler {
 		ctx = context.WithValue(WithPrincipal(ctx, p), sessionCtxKey{}, info)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+// unavailable answers a request whose credential could not be checked.
+func (s *Service) unavailable(w http.ResponseWriter, r *http.Request, err error) {
+	s.log.ErrorContext(r.Context(), "the API token could not be checked", "error", err)
+	if s.o.Unavailable != nil {
+		s.o.Unavailable(w, r, err)
+		return
+	}
+	http.Error(w, http.StatusText(http.StatusInternalServerError), http.StatusInternalServerError)
 }
 
 // MCPPath is the request path of the MCP endpoint, the protected resource

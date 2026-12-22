@@ -335,7 +335,7 @@ func TestUploadLinkRefusals(t *testing.T) {
 		// The upload acts as the creating token as it is now: revoked, it fails.
 		l := createUpload(t, mcpSession(t, e, shortLived), map[string]any{"item_id": it.ID})
 		var shortID string
-		if err := e.App.DB.R.QueryRow(`SELECT id FROM api_tokens WHERE name = 'short-lived'`).Scan(&shortID); err != nil {
+		if err := e.App.DB.R.QueryRow(`SELECT id FROM auth_api_tokens WHERE name = 'short-lived'`).Scan(&shortID); err != nil {
 			t.Fatal(err)
 		}
 		if err := e.App.Auth.RevokeToken(context.Background(), shortID, ""); err != nil {

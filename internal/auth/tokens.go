@@ -2,13 +2,16 @@ package auth
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
+	"crypto/sha256"
 	"errors"
-	"regexp"
+	"math"
+	"net/netip"
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/aurimasniekis/go-x/auth/sqlstore"
+	"github.com/aurimasniekis/go-x/auth/token"
 
 	"github.com/aurimasniekis/go-orbit/internal/audit"
 	"github.com/aurimasniekis/go-orbit/internal/platform/ids"
@@ -18,8 +21,49 @@ import (
 // TokenPrefix is the fixed, scanner-detectable token prefix.
 const TokenPrefix = "orb_"
 
-// tokenRE matches orb_<8 lowercase base32>_<43 base64url>.
-var tokenRE = regexp.MustCompile(`^orb_([a-z2-7]{8})_([A-Za-z0-9_-]{43})$`)
+// tokenFormat is orb_<8 lowercase base32>_<43 base64url>, the format of every
+// API token Orbit has issued. The 8 characters are the public identifier.
+var tokenFormat = token.MustPublicIDFormat("orb", "")
+
+// plainSHA256 digests a token as Orbit always has: SHA-256 of the raw value,
+// without go-x's domain separation, so that stored digests of existing tokens
+// keep matching. The tokens hold 256 random bits.
+type plainSHA256 struct{}
+
+func (plainSHA256) Digest(raw string) ([]byte, error) {
+	d := sha256.Sum256([]byte(raw))
+	return d[:], nil
+}
+
+func (h plainSHA256) Digests(raw string) ([][]byte, error) {
+	d, err := h.Digest(raw)
+	return [][]byte{d}, err
+}
+
+// tokenScope is what a token grants, stored as JSON.
+type tokenScope struct {
+	Grants []Permission `json:"grants"`
+	Root   bool         `json:"root"`
+}
+
+// newTokens builds the API token manager over the auth_api_tokens table, which
+// Orbit's migrations create. It panics on an inconsistent option, which only a
+// programming error can cause.
+func (s *Service) newTokens() (*token.Manager[tokenScope], sqlstore.TokenStore[tokenScope]) {
+	st := sqlstore.Tokens[tokenScope](s.db.SQLite())
+	m, err := token.NewManager(tokenFormat, st,
+		token.WithHasher(plainSHA256{}),
+		token.WithClock(s.now),
+		token.WithIDFunc(func() string { return ids.NewAt(ids.APIToken, s.now()) }),
+		// Any time in the future is an allowed expiry, and none at all.
+		token.WithTTLBounds(1, math.MaxInt64),
+		token.WithNeverExpires(true),
+	)
+	if err != nil {
+		panic(err)
+	}
+	return m, st
+}
 
 // Token is an API token's metadata. The secret value is never stored.
 type Token struct {
@@ -36,23 +80,17 @@ type Token struct {
 	RevokedAt  *time.Time   `json:"revoked_at,omitempty"`
 }
 
-//nolint:gosec // G101: column list, not a credential
-const tokenCols = `id, name, owner_id, prefix, last4, grants, root, expires_at, created_at, last_used_at, revoked_at`
-
-func scanToken(sc store.Scanner) (*Token, error) {
-	var t Token
-	var grants string
-	var root int
-	var exp, used, rev sql.NullInt64
-	var created int64
-	if err := sc.Scan(&t.ID, &t.Name, &t.OwnerID, &t.Prefix, &t.Last4, &grants, &root, &exp, &created, &used, &rev); err != nil {
-		return nil, err
+func tokenFromRecord(r token.Record[tokenScope]) Token {
+	opt := func(t time.Time) *time.Time {
+		if t.IsZero() {
+			return nil
+		}
+		t = t.UTC()
+		return &t
 	}
-	_ = json.Unmarshal([]byte(grants), &t.Grants)
-	t.Root = root == 1
-	t.ExpiresAt, t.LastUsedAt, t.RevokedAt = fromMS(exp), fromMS(used), fromMS(rev)
-	t.CreatedAt = time.UnixMilli(created).UTC()
-	return &t, nil
+	return Token{ID: r.ID, Name: r.Name, OwnerID: r.OwnerID, Prefix: TokenPrefix + r.PublicID, Last4: r.Hint,
+		Grants: r.Scope.Grants, Root: r.Scope.Root, ExpiresAt: opt(r.ExpiresAt), CreatedAt: r.CreatedAt.UTC(),
+		LastUsedAt: opt(r.LastUsedAt), RevokedAt: opt(r.RevokedAt)}
 }
 
 // CreateTokenInput describes a new token.
@@ -120,88 +158,80 @@ func (s *Service) CreateToken(ctx context.Context, in CreateTokenInput) (string,
 	if in.ExpiresAt != nil && !in.ExpiresAt.After(now) {
 		return "", nil, ValidationError{"expires_at", "must be in the future"}
 	}
-	prefix := randomBase32(5)[:8]
-	secret := randomToken(32)
-	raw := TokenPrefix + prefix + "_" + secret
-	t := &Token{ID: ids.NewAt(ids.APIToken, now), Name: in.Name, OwnerID: owner, Prefix: TokenPrefix + prefix, Last4: secret[len(secret)-4:],
-		Grants: grants, Root: in.Root, ExpiresAt: in.ExpiresAt, CreatedAt: now}
-	gj, _ := json.Marshal(grants)
-	var exp any
+	issue := token.IssueInput[tokenScope]{Name: in.Name, OwnerID: owner, Scope: tokenScope{Grants: grants, Root: in.Root}}
 	if in.ExpiresAt != nil {
-		exp = ms(*in.ExpiresAt)
+		issue.ExpiresAt = *in.ExpiresAt
+	} else {
+		issue.NeverExpires = true
 	}
-	root := 0
-	if in.Root {
-		root = 1
-	}
+	var raw string
+	var t Token
 	err = s.tx(ctx, func(tx *store.Tx) error {
-		if _, err := tx.ExecContext(ctx, `INSERT INTO api_tokens(id, name, owner_id, prefix, last4, token_hash, grants, root, expires_at, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, t.ID, t.Name, owner, prefix, t.Last4, sha256Hex(raw), string(gj), root, exp, ms(now)); err != nil {
+		value, rec, err := s.tokens.IssueTx(ctx, tx, issue)
+		if errors.Is(err, token.ErrInvalidTTL) {
+			// The time passed between the check above and the issue.
+			return ValidationError{"expires_at", "must be in the future"}
+		}
+		if err != nil {
 			return err
 		}
+		raw, t = value, tokenFromRecord(rec)
 		return audit.Record(ctx, tx, now, audit.Entry{Action: "token.create", TargetKind: "token", TargetID: t.ID,
 			Details: map[string]any{"name": t.Name, "prefix": t.Prefix, "owner_id": owner, "grants": grants, "root": in.Root}})
 	})
 	if err != nil {
 		return "", nil, err
 	}
-	t.Prefix = TokenPrefix + prefix
-	return raw, t, nil
+	// Answer with the time as it was sent; it is stored in milliseconds.
+	t.ExpiresAt, t.CreatedAt = in.ExpiresAt, now
+	return raw, &t, nil
 }
 
-func (s *Service) fixPrefix(t *Token) *Token {
-	if !strings.HasPrefix(t.Prefix, TokenPrefix) {
-		t.Prefix = TokenPrefix + t.Prefix
-	}
-	return t
-}
-
-// ListTokens returns tokens owned by ownerID ("" lists every token).
+// ListTokens returns the tokens owned by ownerID ("" lists every token) that
+// are not revoked, newest first.
 func (s *Service) ListTokens(ctx context.Context, ownerID string) ([]Token, error) {
-	q := `SELECT ` + tokenCols + ` FROM api_tokens WHERE revoked_at IS NULL`
-	args := []any{}
-	if ownerID != "" {
-		q += ` AND owner_id = ?`
-		args = append(args, ownerID)
+	recs, err := s.tokens.List(ctx, token.Filter{OwnerID: ownerID})
+	if err != nil {
+		return nil, err
 	}
-	q += ` ORDER BY created_at DESC`
-	return store.Query(ctx, s.db.R, func(r store.Scanner) (Token, error) {
-		t, err := scanToken(r)
-		if err != nil {
-			return Token{}, err
-		}
-		return *s.fixPrefix(t), nil
-	}, q, args...)
+	out := make([]Token, 0, len(recs))
+	for _, r := range slices.Backward(recs) {
+		out = append(out, tokenFromRecord(r))
+	}
+	return out, nil
 }
 
 // GetToken returns one token.
 func (s *Service) GetToken(ctx context.Context, id string) (*Token, error) {
-	t, err := scanToken(s.db.R.QueryRowContext(ctx, `SELECT `+tokenCols+` FROM api_tokens WHERE id = ?`, id))
-	if errors.Is(err, sql.ErrNoRows) {
+	rec, err := s.tokens.Get(ctx, id)
+	if errors.Is(err, token.ErrNotFound) {
 		return nil, ErrNotFound
 	}
 	if err != nil {
 		return nil, err
 	}
-	return s.fixPrefix(t), nil
+	t := tokenFromRecord(rec)
+	return &t, nil
 }
 
 // RevokeToken revokes a token immediately. ownerID restricts the revocation
-// to the caller's own tokens ("" allows any).
+// to the caller's own tokens ("" allows any). An unknown, foreign or already
+// revoked token is ErrNotFound.
 func (s *Service) RevokeToken(ctx context.Context, id, ownerID string) error {
 	now := s.now()
 	return s.tx(ctx, func(tx *store.Tx) error {
-		q := `UPDATE api_tokens SET revoked_at = ? WHERE id = ? AND revoked_at IS NULL`
-		args := []any{ms(now), id}
-		if ownerID != "" {
-			q += ` AND owner_id = ?`
-			args = append(args, ownerID)
+		rec, err := s.tokenStore.GetTx(ctx, tx, id)
+		if errors.Is(err, token.ErrNotFound) || (err == nil && ownerID != "" && rec.OwnerID != ownerID) {
+			return ErrNotFound
 		}
-		res, err := tx.ExecContext(ctx, q, args...)
 		if err != nil {
 			return err
 		}
-		if n, _ := res.RowsAffected(); n == 0 {
+		revoked, err := s.tokens.RevokeReportTx(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if !revoked {
 			return ErrNotFound
 		}
 		return audit.Record(ctx, tx, now, audit.Entry{Action: "token.revoke", TargetKind: "token", TargetID: id})
@@ -213,39 +243,41 @@ var ErrTokenInvalid = errors.New("invalid or revoked API token")
 
 // AuthenticateToken resolves a bearer token. The effective permissions are the
 // token's grants intersected with its owner's current role, so a token never
-// does more than its creator can now.
+// does more than its creator can now. ErrTokenInvalid means the token is
+// refused; any other error means it could not be checked.
 func (s *Service) AuthenticateToken(ctx context.Context, raw string) (*Principal, error) {
-	if !tokenRE.MatchString(raw) {
+	// No source address: Orbit does not record where a token is used from.
+	rec, err := s.tokens.Authenticate(ctx, raw, netip.Addr{})
+	if errors.Is(err, token.ErrInvalid) {
 		return nil, ErrTokenInvalid
 	}
-	var id, owner, grants string
-	var root int
-	var exp, rev, used sql.NullInt64
-	err := s.db.R.QueryRowContext(ctx, `SELECT id, owner_id, grants, root, expires_at, revoked_at, last_used_at FROM api_tokens WHERE token_hash = ?`,
-		sha256Hex(raw)).Scan(&id, &owner, &grants, &root, &exp, &rev, &used)
 	if err != nil {
+		return nil, err
+	}
+	p, err := s.tokenPrincipal(ctx, rec)
+	if errors.Is(err, ErrNotFound) {
 		return nil, ErrTokenInvalid
 	}
-	now := s.now()
-	if rev.Valid || (exp.Valid && now.UnixMilli() >= exp.Int64) {
-		return nil, ErrTokenInvalid
+	return p, err
+}
+
+// tokenPrincipal is the principal of an active token. It returns ErrNotFound
+// when the owner is gone or disabled.
+func (s *Service) tokenPrincipal(ctx context.Context, rec token.Record[tokenScope]) (*Principal, error) {
+	u, err := s.userByID(ctx, s.db.R, rec.OwnerID)
+	if err != nil {
+		return nil, err
 	}
-	u, err := s.userByID(ctx, s.db.R, owner)
-	if err != nil || u.Disabled {
-		return nil, ErrTokenInvalid
+	if u.Disabled {
+		return nil, ErrNotFound
 	}
-	var gs []Permission
-	_ = json.Unmarshal([]byte(grants), &gs)
 	rolePerms := permSet(RolePermissions(u.Role))
 	perms := map[Permission]bool{}
-	for _, g := range gs {
+	for _, g := range rec.Scope.Grants {
 		if rolePerms[g] {
 			perms[g] = true
 		}
 	}
-	if !used.Valid || now.Sub(time.UnixMilli(used.Int64)) > time.Minute {
-		_, _ = s.db.W.ExecContext(ctx, `UPDATE api_tokens SET last_used_at = ? WHERE id = ?`, ms(now), id)
-	}
 	return &Principal{Kind: KindToken, UserID: u.ID, Username: u.Username, Role: u.Role, Perms: perms,
-		AuthMethod: "api_token", TokenID: id, Root: root == 1}, nil
+		AuthMethod: "api_token", TokenID: rec.ID, Root: rec.Scope.Root}, nil
 }

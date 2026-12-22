@@ -45,7 +45,7 @@ the visual system in `docs/design/DESIGN.md`.
 
 ## Conventions
 - Shared building blocks come from `github.com/aurimasniekis/go-x` modules, tagged versions only (no `replace`, no
-  pseudo-versions): clock, ulid, backoff, ratelimit, spa, cli, auth/password, auth/otp, auth/oidc, auth/sqlstore, logger, netpolicy, redact,
+  pseudo-versions): clock, ulid, backoff, ratelimit, spa, cli, auth/password, auth/otp, auth/oidc, auth/token, auth/sqlstore, logger, netpolicy, redact,
   sqlitedb, sqlmigrate, jobs, httpmw, httpserver, health, metrics, keyring, sqlkeystore, apperr, humakit, mcpserver,
   outbox, changefeed (with pubsub and sse), audit, auditchain.
 - A new column for a secret that must be read back needs a `Field` in `internal/platform/secretbox/fields.go`; seal and

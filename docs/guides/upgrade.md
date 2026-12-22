@@ -114,6 +114,12 @@ happened since.
 - To read them, open the copy with the `sqlite3` shell: `SELECT * FROM audit_log ORDER BY id`. Do not start a server
   on the copy to do this: the new version would upgrade it.
 
+### From 0.4 and older: API tokens
+
+API tokens move to the table of go-x `auth/token`. Every token keeps its value, id, prefix, grants and expiry, so
+nothing has to be issued again, and revoked tokens stay revoked. If you go back to a backup made before the upgrade,
+tokens revoked since then work again: **revoke them again** after the restore. Tokens created since then are lost.
+
 ### From 0.4 and older: single sign-on
 
 Versions after 0.4 sign in through go-x `auth/oidc`. Linked identities keep working: they are still looked up by the
@@ -166,7 +172,8 @@ with a migration it does not know. Version 0.4 and older cannot use a database w
    restore moves the current files aside; it does not delete them.
 4. Start the server.
 
-Changes made after that backup are lost, so take it immediately before the upgrade.
+Changes made after that backup are lost, so take it immediately before the upgrade. That includes revocations: an API
+token revoked after the backup works again, so revoke it again.
 
 ## After the upgrade
 

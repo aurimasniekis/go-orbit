@@ -205,9 +205,9 @@ func TestTokensShownOnceHashedLimitedRevocableAudited(t *testing.T) {
 		t.Fatal("token value returned after creation")
 	}
 	var n int
-	_ = e.App.DB.R.QueryRow(`SELECT count(*) FROM api_tokens WHERE token_hash = ? OR prefix LIKE ?`, created.Token, "%"+created.Token[13:]+"%").Scan(&n)
-	if n != 0 {
-		t.Fatal("raw token stored")
+	if err := e.App.DB.R.QueryRow(`SELECT count(*) FROM auth_api_tokens WHERE digest = CAST(?1 AS BLOB) OR
+		instr(name || hint || scope || public_id, ?2) > 0`, created.Token, created.Token[13:]).Scan(&n); err != nil || n != 0 {
+		t.Fatal("raw token stored", err)
 	}
 	reader := e.WithToken(created.Token)
 	var who struct {

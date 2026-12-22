@@ -121,7 +121,10 @@ with the method `break_glass`. Restart without the flag afterwards.
   owner's **current** role still holds. A disabled owner disables the token.
 - A **root** token carries every permission. It can be created only by an administrator session, by another root
   token or with the CLI. Treat it as an administrator password without a second factor.
-- Revocation is immediate.
+- Revocation is immediate. A token that cannot be checked because the database read failed gets a server error, not
+  `401`.
+- In logs and audit details a token appears as `orb_<8 characters>_[REDACTED]`: the first part is the prefix shown in
+  the token list.
 
 ```shell
 orbit admin token create --username you --name grafana --grants items.read --expires 90d

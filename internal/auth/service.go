@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -19,6 +20,8 @@ import (
 	"github.com/aurimasniekis/go-orbit/internal/platform/ratelimit"
 	"github.com/aurimasniekis/go-orbit/internal/platform/secretbox"
 	"github.com/aurimasniekis/go-orbit/internal/store"
+	"github.com/aurimasniekis/go-x/auth/sqlstore"
+	"github.com/aurimasniekis/go-x/auth/token"
 	"github.com/aurimasniekis/go-x/clock"
 )
 
@@ -43,6 +46,9 @@ type Options struct {
 	OAuth *OAuthOptions
 	// Box seals authenticator secrets.
 	Box *secretbox.Box
+	// Unavailable answers a request whose credential could not be checked
+	// (a plain 500 when nil).
+	Unavailable func(w http.ResponseWriter, r *http.Request, err error)
 }
 
 // Service implements authentication and authorisation.
@@ -55,6 +61,9 @@ type Service struct {
 	acct    *ratelimit.Bucket
 	addr    *ratelimit.Bucket
 	oidc    *oidcClient
+	// API tokens; tokenStore reads inside a transaction.
+	tokens     *token.Manager[tokenScope]
+	tokenStore sqlstore.TokenStore[tokenScope]
 	// userCreated runs inside the transaction that creates a user.
 	userCreated []func(ctx context.Context, tx *store.Tx, now time.Time, u User) error
 	// Client metadata document resolutions in flight, and the fetcher used
@@ -117,6 +126,7 @@ func New(db *store.DB, clk clock.Clock, o Options, log *slog.Logger, m *obs.Metr
 		acct: ratelimit.NewEvery(window/time.Duration(limit), limit, clk.Now),
 		addr: ratelimit.NewEvery(window/time.Duration(limit*4), limit*4, clk.Now),
 	}
+	s.tokens, s.tokenStore = s.newTokens()
 	if o.OIDC != nil {
 		s.oidc = s.newOIDCClient(*o.OIDC)
 	}

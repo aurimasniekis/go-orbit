@@ -340,6 +340,15 @@ every start checks it with `sqlstore.Verify`.
 The issuer is the operator's choice, unlike the addresses users type, and Google's endpoints are on another site.
 **Rejected.** go-x's public-addresses and same-site defaults, which break internal providers and Google.
 
+### API tokens are go-x auth/token
+**Decision.** Issue, check, list and revoke are go-x `auth/token` over `auth/sqlstore`; grants, root, the limit to the
+creator's permissions and the owner's current role stay Orbit's, as the token's scope. The format stays
+`orb_<public id>_<secret>` (`token.NewPublicIDFormat`), and the stored digest is a plain SHA-256 of the whole value
+(`token.WithHasher`), for good. The table is `sqlstore.SchemaFor`'s plus a foreign key to `users` (drift-tested).
+**Why.** Every issued token keeps working. The secret is 256 random bits, so domain separation or a key would add
+nothing, and a token without expiry would keep the old hasher needed forever.
+**Rejected.** go-x's default hasher, which refuses every existing token, and a second hasher for new tokens only.
+
 ### Rate limits count before they check
 **Decision.** A password or TOTP attempt consumes the budget before the secret is verified; a success gives it back.
 **Why.** Counting after the check let parallel requests exceed the limit.
