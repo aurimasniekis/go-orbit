@@ -46,14 +46,18 @@ var redactor = redact.New(
 		regexp.MustCompile(`(?i)bot[0-9]{5,}:[A-Za-z0-9_-]{20,}`), // Telegram bot tokens in Bot API URLs
 		regexp.MustCompile(`(?i)(?:api[_-]?key|token|secret|password|\bcode_verifier|\bcode)=(?P<secret>\\*[^&\s"'\\][^&\s"']*)`),
 		regexp.MustCompile(`(?:user|team)-[A-Za-z0-9]{20,}`),
-		regexp.MustCompile(`gh[pousr]_[A-Za-z0-9]{20,}`),
-		regexp.MustCompile(`xai-[A-Za-z0-9]{20,}`),
 		regexp.MustCompile(`AIza[0-9A-Za-z_-]{30,}`),
 		// Orbit API tokens: keeps orb_<public id>_, which names the token,
 		// and masks whatever follows, also a cut-off secret.
 		token.MustPublicIDFormat("orb", "").Pattern(),
 		regexp.MustCompile(`orb_(?:at|rt|cs|up)_[A-Za-z0-9_-]{16,}`), // Orbit OAuth access/refresh tokens, client secrets, upload links
 		regexp.MustCompile(`whsec_[A-Za-z0-9_-]{16,}`),               // Orbit webhook signing secrets
+		// After Orbit's own rules: an Orbit token whose public id ends in ghp, gho, ...
+		// would otherwise lose its secret's first run of letters and digits here.
+		regexp.MustCompile(`gh[pousr]_[A-Za-z0-9]{20,}`),
+		// After the GitHub rule: run first, it would cut the prefix off a
+		// GitHub token glued to an xAI key and leave that token's secret.
+		regexp.MustCompile(`xai-[A-Za-z0-9]{20,}`),
 	),
 	redact.WithPatterns(redact.DefaultPatterns()...),
 )

@@ -128,7 +128,7 @@ func New(ctx context.Context, cfg config.Config, o Options) (*App, error) {
 	if db.AuditChain() == nil {
 		// Outside tests every database has the audit log: a migration that did not run would fail every write.
 		db.Close()
-		return nil, errors.New("database has no audit log (the audit_events table is missing): run orbit migrate")
+		return nil, errors.New("the audit log tables (audit_events, audit_prune) are missing although the migrations are recorded as applied: restore a backup")
 	}
 	a := &App{Cfg: cfg, Log: o.Log, Metrics: obs.NewMetrics(o.Version), DB: db, Clock: o.Clock, Version: o.Version, outbound: newOutboundPolicies(o.FetchPolicy, &cfg), beforeVacuum: o.beforeVacuum}
 	// The migrations copy the go-x tables of sessions, API tokens and pending sign-ins; go-x checks them.

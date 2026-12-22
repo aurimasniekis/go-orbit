@@ -162,12 +162,22 @@ type LinkUpload struct {
 
 // UploadWithLink stores the body of a request to an upload link. The link is
 // used up by the first request that presents it, whatever the outcome, so a
-// link never stores more than one file. The upload acts as the link's
+// link never stores more than one file. The one exception: when the link's
+// credential cannot be checked (a server error, not a refusal), the link is
+// left unused and the request can be repeated. The upload acts as the link's
 // credential with its current permissions, which must still include
 // items.write and see the item. On any refusal nothing is stored.
 func (s *Service) UploadWithLink(ctx context.Context, in LinkUpload) (*Attachment, error) {
-	l, err := s.claimLink(ctx, in.Token)
+	l, err := s.findLink(ctx, in.Token)
 	if err != nil {
+		return nil, err
+	}
+	// Checked before the claim, so that a failed check does not use the link up.
+	p, credErr := s.Principals(ctx, l.cred)
+	if credErr != nil && !errors.Is(credErr, auth.ErrCredentialInvalid) {
+		return nil, credErr
+	}
+	if err := s.claimLink(ctx, l.id); err != nil {
 		return nil, err
 	}
 	if in.OnClaimed != nil {
@@ -185,8 +195,7 @@ func (s *Service) UploadWithLink(ctx context.Context, in LinkUpload) (*Attachmen
 	case in.ContentLength >= 0 && l.size.Valid && in.ContentLength != l.size.Int64:
 		return nil, sizeMismatch(l.size.Int64)
 	}
-	p, err := s.Principals(ctx, l.cred)
-	if err != nil {
+	if credErr != nil {
 		return nil, linkError(http.StatusForbidden, "upload_link_revoked",
 			"the token, app connection or session that created this upload link is no longer valid; nothing was stored")
 	}
@@ -229,9 +238,13 @@ func isTooLarge(err error) bool {
 	return errors.As(err, &ae) && ae.Status() == http.StatusRequestEntityTooLarge
 }
 
-// claimLink finds the link of a token and marks it used in one conditional
-// update, so two requests with the same token never both get it.
-func (s *Service) claimLink(ctx context.Context, tok string) (*uploadLinkRow, error) {
+// errLinkUsed answers a request to a link that another request has used.
+func errLinkUsed() error {
+	return linkError(http.StatusGone, "upload_link_used", "this upload link was already used; each link accepts one upload. Create a new one with create_upload")
+}
+
+// findLink returns the unused, unexpired link of a token; claimLink then takes it.
+func (s *Service) findLink(ctx context.Context, tok string) (*uploadLinkRow, error) {
 	notFound := linkError(http.StatusNotFound, "upload_link_not_found", "there is no upload link at this address; create one with create_upload")
 	if !strings.HasPrefix(tok, UploadTokenPrefix) || len(tok) > 128 {
 		return nil, notFound
@@ -252,23 +265,28 @@ func (s *Service) claimLink(ctx context.Context, tok string) (*uploadLinkRow, er
 	}
 	l.cred.TokenID, l.cred.SessionID = tokenID.String, sessionID.String
 	l.expiresAt, l.used = domain.FromMS(expires), used.Valid
-	now := s.Clock.Now()
-	usedErr := linkError(http.StatusGone, "upload_link_used", "this upload link was already used; each link accepts one upload. Create a new one with create_upload")
 	if l.used {
-		return nil, usedErr
+		return nil, errLinkUsed()
 	}
-	if !now.Before(l.expiresAt) {
+	if !s.Clock.Now().Before(l.expiresAt) {
 		return nil, linkError(http.StatusGone, "upload_link_expired", "this upload link has expired; create a new one with create_upload")
 	}
+	return &l, nil
+}
+
+// claimLink marks a link used in one conditional update, so two requests with
+// the same token never both get it.
+func (s *Service) claimLink(ctx context.Context, id string) error {
+	now := s.Clock.Now()
 	res, err := s.DB.W.ExecContext(ctx, `UPDATE upload_links SET used_at = ? WHERE id = ? AND used_at IS NULL AND expires_at > ?`,
-		domain.MS(now), l.id, domain.MS(now))
+		domain.MS(now), id, domain.MS(now))
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return nil, usedErr
+		return errLinkUsed()
 	}
-	return &l, nil
+	return nil
 }
 
 // purgeUploadLinks removes links that expired more than a day ago.

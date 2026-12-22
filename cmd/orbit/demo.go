@@ -103,6 +103,9 @@ func cmdDemo(args []string, _, stderr io.Writer) error {
 		return err
 	}
 	defer func() { _ = release() }()
+	if err := waitUnused(ctx, cfg.Database.Path, serveUpgradeWait, log); err != nil {
+		return err
+	}
 	a, err := app.New(ctx, cfg, app.Options{Version: version, Log: log, Clock: clk})
 	if err != nil {
 		return err

@@ -25,7 +25,7 @@ require (
 	github.com/aurimasniekis/go-x/jobs v0.2.1
 	github.com/aurimasniekis/go-x/keyring v0.2.0
 	github.com/aurimasniekis/go-x/logger v0.2.1
-	github.com/aurimasniekis/go-x/mcpserver v0.4.1
+	github.com/aurimasniekis/go-x/mcpserver v0.5.0
 	github.com/aurimasniekis/go-x/metrics v0.2.0
 	github.com/aurimasniekis/go-x/netpolicy v0.3.2
 	github.com/aurimasniekis/go-x/outbox v0.4.0

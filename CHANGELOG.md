@@ -22,11 +22,12 @@ authenticator secrets and recovery codes keep working.
 
 **The audit history starts anew.** The upgrade creates an empty hash chain and drops the old audit log: entries written
 by the old version are not imported and are no longer listed by `GET /api/v1/audit`, the `list_audit` tool or the web
-UI. The `.pre-<version>.bak` copy written before the upgrade keeps them; with
-`database.backup_before_migrate: false` only a backup of your own does (see the upgrade guide). The new command
-`orbit admin audit verify` checks that no stored entry was edited, deleted or reordered, and prints the head of the
-chain; keep that head elsewhere and pass it as `--head` to notice removed or rewritten entries. The listing keeps its
-fields and filters; a page cursor from before the upgrade is refused. The `action` filter is case-sensitive: `action=AUTH.` no longer matches `auth.` entries, and every stored action is lower case.
+UI. The `.pre-<version>.bak` copy written before the upgrade keeps them; with `database.backup_before_migrate: false`
+only a backup of your own does (see the upgrade guide). The new command `orbit admin audit verify` checks that no stored
+entry was edited, deleted or reordered, and prints the head of the chain; keep that head elsewhere and pass it as
+`--head` to notice removed or rewritten entries. The listing keeps its fields and filters; a page cursor from before the
+upgrade is refused. The `action` filter is case-sensitive: `action=AUTH.` no longer matches `auth.` entries, and every
+stored action is lower case.
 
 **The first start converts the migrations table** and, by default, writes a `.pre-<version>.bak` copy first. Going back
 to 0.4 or older after that is not supported: restore a backup made before the upgrade
@@ -210,6 +211,15 @@ the new version works.
   from the Trash missing from Anytime). Restored lists show at once and are fetched again.
 - Offline cache: a list whose refetch failed (the server cannot be reached) stays in the stored copy with its last
   loaded data, so it is still there after a reload.
+- `orbit demo` checks, as `serve` does, whether another process has the database open before it upgrades the database,
+  and refuses to change a database that another process holds.
+- A database whose audit log tables are missing, although its migrations are recorded as applied, refuses to start and
+  says to restore a backup. It used to say to run `orbit migrate`, which cannot help.
+- A client that hangs up while its API token is checked no longer logs an error for the request.
+- An upload link whose credential cannot be checked answers 500 instead of 403 `upload_link_revoked` and is not used
+  up, so the same request can be repeated. Only a revoked token, grant or session gets the revoked code.
+- Orbit tokens whose public id ends in `ghp`, `gho`, `ghu`, `ghs` or `ghr` are redacted whole in logs and audit details,
+  not only in part.
 
 ## 0.4.1 - 2026-12-20
 

@@ -512,3 +512,53 @@ func TestUploadLinksArePurged(t *testing.T) {
 		t.Fatalf("old kept=%v recent kept=%v", has(old.ID), has(recent.ID))
 	}
 }
+
+// A credential that cannot be checked (a read fails for another reason than
+// revocation) is a server error, not a revoked link: nothing is stored and the
+// link is not used up, so the same request succeeds once the failure clears.
+func TestUploadLinkCheckFailureIsNotRevoked(t *testing.T) {
+	e := start(t, oauthOn(nil))
+	it := createItem(t, e.Admin, map[string]any{"title": "Trip"})
+	body := map[string]any{"item_id": it.ID}
+	token := mcpSession(t, e, e.CreateToken("agent", false, auth.PermItemsRead, auth.PermItemsWrite))
+	app := mcpSession(t, e, connectOAuth(t, e, auth.PermItemsRead, auth.PermItemsWrite).access)
+	bySession := func() uploadLink {
+		var l uploadLink
+		e.Admin.MustDo(http.MethodPost, "/attachments/upload-links", body, 201, &l)
+		return l
+	}
+	exec := func(q string) {
+		t.Helper()
+		if _, err := e.App.DB.W.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	stored := 0
+	for _, c := range []struct {
+		name, table string // the table made unreadable while the link is used
+		link        func() uploadLink
+	}{
+		{"token", "auth_api_tokens", func() uploadLink { return createUpload(t, token, body) }},
+		{"oauth grant", "oauth_grants", func() uploadLink { return createUpload(t, app, body) }},
+		{"oauth user", "users", func() uploadLink { return createUpload(t, app, body) }},
+		{"session", "auth_sessions", bySession},
+		{"session user", "users", bySession},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			l := c.link()
+			exec("ALTER TABLE " + c.table + " RENAME TO " + c.table + "_away")
+			st, _, res := putLink(t, l.URL, testJPEG(t, 40, 30), false)
+			exec("ALTER TABLE " + c.table + "_away RENAME TO " + c.table)
+			if st != http.StatusInternalServerError || strings.Contains(res, "upload_link_revoked") {
+				t.Fatalf("check failure: %d %s", st, res)
+			}
+			if n := attachmentRows(t, e); n != stored {
+				t.Fatalf("%d attachments stored, want %d", n, stored)
+			}
+			if st, _, res := putLink(t, l.URL, testJPEG(t, 40, 30), false); st != http.StatusCreated {
+				t.Fatalf("retry after the failure: %d %s", st, res)
+			}
+			stored++
+		})
+	}
+}

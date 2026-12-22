@@ -264,7 +264,13 @@ func (s *Server) addSummary() {
 // problem document (docs/DECISIONS.md).
 func (s *Server) HTTPHandler(isToken func(*http.Request) bool) http.Handler {
 	// The checks below authenticate; go-x's own challenge has no error code.
-	h := problemResponses(s.srv.Handler(mcpserver.HandlerOptions{AllowUnauthenticated: true}))
+	// DisableCrossOriginProtection: only a bearer token gets this far, never a
+	// cookie, so no ambient credential can be used from another site. Claude,
+	// ChatGPT and browsers behind a proxy that rewrites Host send such Origins.
+	h := problemResponses(s.srv.Handler(mcpserver.HandlerOptions{
+		AllowUnauthenticated:         true,
+		DisableCrossOriginProtection: true,
+	}))
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !isToken(r) {
 			if s.o.OAuth == nil {
@@ -279,14 +285,6 @@ func (s *Server) HTTPHandler(isToken func(*http.Request) bool) http.Handler {
 				"MCP requires an access token: connect with OAuth, or send an API token as Authorization: Bearer orb_…"))
 			return
 		}
-		// go-x refuses cross-origin browser requests and has no switch for that
-		// check, but Claude, ChatGPT and browsers behind a proxy that rewrites
-		// Host send such an Origin. Hiding these headers from it is safe: only a
-		// bearer token got this far, never a cookie, so there is no ambient
-		// credential for another site to use.
-		r = r.Clone(r.Context())
-		r.Header.Del("Origin")
-		r.Header.Del("Sec-Fetch-Site")
 		h.ServeHTTP(w, r)
 	})
 }

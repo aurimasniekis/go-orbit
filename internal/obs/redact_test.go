@@ -36,6 +36,7 @@ func credentialSamples() map[string]string {
 		"ghs after a word":        "xghs_" + b,
 		"xai":                     "xai-" + b,
 		"google":                  "AIza" + b,
+		"xai glued to ghp":        "xai-" + b + "ghp_" + b,
 		"orbit API token":         "orb_abcdefgh_" + b,
 		"orbit access token":      "orb_at_" + b,
 		"orbit refresh token":     "orb_rt_" + b,

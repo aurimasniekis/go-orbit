@@ -65,11 +65,23 @@ func (s *Service) PrincipalFor(ctx context.Context, c Credential) (*Principal, e
 		err := s.db.R.QueryRowContext(ctx, `SELECT g.user_id, g.grants, g.resource, g.expires_at, g.revoked_at, c.client_id, c.scopes
 			FROM oauth_grants g JOIN oauth_clients c ON c.id = g.client_ref WHERE g.id = ?`, c.TokenID).
 			Scan(&userID, &grants, &resource, &exp, &rev, &clientID, &clientScopes)
-		if err != nil || userID != c.UserID || rev.Valid || (exp.Valid && now.UnixMilli() >= exp.Int64) || resource != s.OAuthResource() {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, ErrCredentialInvalid
+		}
+		if err != nil {
+			return nil, err
+		}
+		if userID != c.UserID || rev.Valid || (exp.Valid && now.UnixMilli() >= exp.Int64) || resource != s.OAuthResource() {
 			return nil, ErrCredentialInvalid
 		}
 		u, err := s.userByID(ctx, s.db.R, userID)
-		if err != nil || u.Disabled {
+		if errors.Is(err, ErrNotFound) {
+			return nil, ErrCredentialInvalid
+		}
+		if err != nil {
+			return nil, err
+		}
+		if u.Disabled {
 			return nil, ErrCredentialInvalid
 		}
 		var own []Permission
