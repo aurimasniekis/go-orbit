@@ -34,6 +34,8 @@ type Env struct {
 	Clock  *clock.Fake
 	Cfg    config.Config
 	Admin  *Client // signed-in administrator session
+
+	breakGlass bool
 }
 
 // Option adjusts the configuration or options before start.
@@ -52,7 +54,23 @@ func WithOptions(f func(*app.Options)) Option {
 // Start creates an instance with a bootstrapped administrator "admin".
 func Start(t testing.TB, opts ...Option) *Env {
 	t.Helper()
-	clk := clock.NewFake(time.Date(2026, 11, 15, 9, 0, 0, 0, time.UTC))
+	e := StartExisting(t, time.Date(2026, 11, 15, 9, 0, 0, 0, time.UTC), opts...)
+	ctx := audit.WithVia(auth.WithPrincipal(context.Background(), auth.System), "cli")
+	if _, err := e.App.Auth.CreateUser(ctx, auth.CreateUserInput{Username: "admin", Role: auth.RoleAdmin, Password: AdminPassword}); err != nil {
+		t.Fatal(err)
+	}
+	if e.Cfg.Auth.PasswordLogin || e.breakGlass {
+		e.Admin = e.SignIn("admin", AdminPassword)
+	}
+	return e
+}
+
+// StartExisting creates an instance for a database that an option has put at
+// Database.Path: no account is created and Admin is nil. The clock starts at
+// now.
+func StartExisting(t testing.TB, now time.Time, opts ...Option) *Env {
+	t.Helper()
+	clk := clock.NewFake(now)
 	cfg := config.Defaults()
 	cfg.Database.Path = filepath.Join(t.TempDir(), "orbit.db")
 	cfg.Auth.CookieSecure = false
@@ -71,15 +89,7 @@ func Start(t testing.TB, opts ...Option) *Env {
 	srv.Config.Handler = a.Handler()
 	srv.Start()
 	t.Cleanup(func() { srv.Close(); a.Close() })
-	e := &Env{T: t, App: a, Server: srv, Clock: clk, Cfg: cfg}
-	ctx := audit.WithVia(auth.WithPrincipal(context.Background(), auth.System), "cli")
-	if _, err := a.Auth.CreateUser(ctx, auth.CreateUserInput{Username: "admin", Role: auth.RoleAdmin, Password: AdminPassword}); err != nil {
-		t.Fatal(err)
-	}
-	if cfg.Auth.PasswordLogin || o.BreakGlassAdmin != "" {
-		e.Admin = e.SignIn("admin", AdminPassword)
-	}
-	return e
+	return &Env{T: t, App: a, Server: srv, Clock: clk, Cfg: cfg, breakGlass: o.BreakGlassAdmin != ""}
 }
 
 // Client calls the API as one browser session or one API token.
