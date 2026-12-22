@@ -77,7 +77,7 @@ var StaticPublicApp = Connection{
 }
 
 // BasicApp is a client with a secret, sent with HTTP Basic.
-var BasicApp = Connection{
+var BasicApp = Connection{ //nolint:gosec // G101: throwaway secrets that open only the fixture
 	Name:       "Static basic",
 	ClientID:   "ocl_01maezh61zabb89nmbn02hm3m7",
 	Kind:       "static",
@@ -89,7 +89,7 @@ var BasicApp = Connection{
 }
 
 // PostApp is a client with a secret, sent in the form.
-var PostApp = Connection{
+var PostApp = Connection{ //nolint:gosec // G101: throwaway secrets that open only the fixture
 	Name:       "Static post",
 	ClientID:   "ocl_01maezh62301g4x47t87tqddma",
 	Kind:       "static",
