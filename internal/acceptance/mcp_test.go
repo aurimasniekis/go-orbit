@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -195,10 +196,15 @@ func TestMCPIfMatchAcceptsUnquotedRevision(t *testing.T) {
 }
 
 // A panic after the response has started (here: a date that is year 10000 in
-// UTC cannot be encoded) must fail the tool call, not end the process.
+// UTC cannot be encoded) must fail the tool call, not end the process. No input
+// can store such a date, so it is written to a column that is read unclamped.
 func TestMCPLatePanicKeepsTheServerUp(t *testing.T) {
 	e := start(t)
-	cs := mcpSession(t, e, e.CreateToken("assistant", false, auth.PermItemsRead, auth.PermItemsWrite))
+	cs := mcpSession(t, e, e.CreateToken("assistant", true))
+	if _, err := e.App.DB.W.ExecContext(context.Background(), "UPDATE audit_events SET at = ?",
+		time.Date(10000, 1, 1, 9, 0, 0, 0, time.UTC).UnixMilli()); err != nil {
+		t.Fatal(err)
+	}
 
 	call := func(name string, args map[string]any) *sdk.CallToolResult {
 		t.Helper()
@@ -208,10 +214,10 @@ func TestMCPLatePanicKeepsTheServerUp(t *testing.T) {
 		}
 		return res
 	}
-	res := call("create_item", map[string]any{"body": map[string]any{"title": "late", "due_at": "9999-12-31T23:59:59-10:00"}})
+	res := call("list_audit", map[string]any{})
 	if !res.IsError || !strings.Contains(toolText(res), `"code":"internal"`) {
-		t.Fatalf("create_item: %s", toolText(res))
+		t.Fatalf("list_audit: %s", toolText(res))
 	}
-	call("find_items", map[string]any{}) // returns the saved item, which cannot be encoded either
+	call("list_audit", map[string]any{}) // and again: the session still works
 	callTool(t, cs, "list_views", map[string]any{}, nil)
 }
