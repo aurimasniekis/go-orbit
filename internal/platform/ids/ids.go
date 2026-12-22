@@ -41,6 +41,7 @@ const (
 	OAuthClient  = "ocl" // OAuth client (dynamic, metadata document or static)
 	OAuthGrant   = "oag" // OAuth grant: one connected app
 	OAuthToken   = "oat" // OAuth access or refresh token row
+	UploadLink   = "upl" // single-use upload link for one file
 )
 
 // maxTracked bounds the milliseconds whose newest id is remembered.

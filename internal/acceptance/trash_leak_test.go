@@ -169,6 +169,7 @@ func init() {
 		"get-item", "list-trash", "restore-item", "delete-forever", "empty-trash")
 	exempt("creates or parses; returns only what the caller sent or created",
 		"create-item", "capture-item", "parse-text", "upload-attachment", "validate-filter", "preview-link")
+	exempt("creates an upload link; refuses a trashed item, and so does the upload through it (TestUploadLinkRefusals)", "create-upload-link")
 	exempt("the audit log records what happened to items, including moving them to the trash", "list-audit")
 	exempt("the inbound Pulse event log records events, not items; update rules find targets with findTarget, which skips trashed items",
 		"list-pulse-events", "get-pulse-event", "dry-run-pulse-rule", "list-pulse-rules", "get-pulse-rule", "create-pulse-rule",
@@ -206,19 +207,23 @@ var leakBrowserProbes = map[string]func(t *testing.T, f *leakFixture, trashed bo
 
 // leakBrowserExempt lists the other non-operation routes, with the reason.
 var leakBrowserExempt = map[string]string{
-	"POST /api/v1/attachments":             "a raw upload creates a file; it reads no item",
-	"GET /api/v1/push/vapid-key":           "a public key",
-	"POST /api/v1/telegram/webhook":        "Telegram's webhook; items are reached through services that hide the trash",
-	"* /api/v1/mcp":                        "the MCP endpoint; its tools are the API operations, probed above and in mcpReads",
-	"GET /api/v1/openapi.json":             "the API description",
-	"GET /api/v1/openapi.yaml":             "the API description",
-	"GET /api/v1/openapi-3.0.json":         "the API description",
-	"GET /api/v1/openapi-3.0.yaml":         "the API description",
-	"GET /api/v1/calendar/google/connect":  "a redirect to Google",
-	"GET /api/v1/calendar/google/callback": "a redirect back from Google",
-	"GET /api/v1/auth/oidc/start":          "sign-in redirect",
-	"GET /api/v1/auth/oidc/callback":       "sign-in redirect",
-	"GET /api/v1/version":                  "the version",
+	"POST /api/v1/attachments":                "a raw upload creates a file; it reads no item",
+	"PUT /api/v1/uploads/{token}":             "an upload link creates a file; it refuses a trashed item and reads none (TestUploadLinkRefusals)",
+	"POST /api/v1/uploads/{token}":            "an upload link creates a file; it refuses a trashed item and reads none (TestUploadLinkRefusals)",
+	"PUT /api/v1/uploads/{token}/{filename}":  "an upload link creates a file; it refuses a trashed item and reads none (TestUploadLinkRefusals)",
+	"POST /api/v1/uploads/{token}/{filename}": "an upload link creates a file; it refuses a trashed item and reads none (TestUploadLinkRefusals)",
+	"GET /api/v1/push/vapid-key":              "a public key",
+	"POST /api/v1/telegram/webhook":           "Telegram's webhook; items are reached through services that hide the trash",
+	"* /api/v1/mcp":                           "the MCP endpoint; its tools are the API operations, probed above and in mcpReads",
+	"GET /api/v1/openapi.json":                "the API description",
+	"GET /api/v1/openapi.yaml":                "the API description",
+	"GET /api/v1/openapi-3.0.json":            "the API description",
+	"GET /api/v1/openapi-3.0.yaml":            "the API description",
+	"GET /api/v1/calendar/google/connect":     "a redirect to Google",
+	"GET /api/v1/calendar/google/callback":    "a redirect back from Google",
+	"GET /api/v1/auth/oidc/start":             "sign-in redirect",
+	"GET /api/v1/auth/oidc/callback":          "sign-in redirect",
+	"GET /api/v1/version":                     "the version",
 }
 
 func browserFile(t *testing.T, f *leakFixture, kind string, trashed bool) {

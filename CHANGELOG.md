@@ -11,6 +11,16 @@ generated from Conventional Commits by the release workflow.
 - Offline cache: a quick reload after a change no longer keeps showing the old list (for example, an item restored
   from the Trash missing from Anytime). Restored lists show at once and are fetched again.
 
+## 0.4.1 - 2026-12-20
+
+### Features
+
+- An item's place is a link to Google Maps in the web UI (cards, table cells and the item sheet): coordinates when
+  the place has them, else the address, else the name. It opens in a new tab.
+- Assistants can attach a file too large for a tool call, or one on the user's disk: the `create_upload` MCP tool
+  (`POST /api/v1/attachments/upload-links`) returns a single-use URL and a `curl` command that sends the file there.
+  The link lasts 15 minutes and takes one request.
+
 ## 0.4.0 - 2026-12-14
 
 ### Features

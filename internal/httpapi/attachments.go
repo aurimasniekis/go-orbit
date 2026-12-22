@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"mime"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -43,11 +44,29 @@ func (h *Attachments) Register(a *api.API) {
 	type uploadIn struct{ Body attachments.AttachmentUpload }
 	api.Register(a, api.Op{ID: "upload-attachment", Method: http.MethodPost, Path: "/attachments/upload", Summary: "Attach a file",
 		Description: "Stores a file sent as base64 (content_base64) or fetched from a public URL (url), and attaches it to item_id when given. " +
+			"Only for small files: for anything larger than a few KB, or a file on your own disk, use create-upload-link (MCP: create_upload) " +
+			"and send the file with curl instead of putting its bytes in this call. " +
 			"Without item_id the upload waits to be linked through attachment_ids on create-item or capture, and is deleted after 24 hours " +
 			"if never linked. The type is sniffed from the content; images get a thumbnail. Up to 25 MiB.",
 		Tags: tags, Permission: auth.PermItemsWrite, Status: http.StatusCreated, MCP: api.MCPWrite, MCPName: "attach", MaxBodyBytes: MaxJSONUploadBody},
 		func(ctx context.Context, in *uploadIn) (*attachmentOut, error) {
 			return attachmentResult(h.Svc.UploadJSON(ctx, in.Body))
+		})
+	type linkIn struct{ Body attachments.CreateUploadLink }
+	type linkOut struct{ Body *attachments.UploadLink }
+	api.Register(a, api.Op{ID: "create-upload-link", Method: http.MethodPost, Path: "/attachments/upload-links", Summary: "Create an upload link",
+		Description: "Returns a single-use URL on this server that attaches one file to item_id, so the file's bytes never pass through a tool call. " +
+			"Send the raw file there from a shell with the returned curl command (curl --upload-file FILE URL): no other credentials are needed, " +
+			"and the reply is the stored attachment as JSON. The link works for one request and expires after 15 minutes. " +
+			"The upload acts with this caller's permissions at the time of the upload; size and type rules are those of browser uploads. " +
+			"Give size to have any other size refused. Treat the URL as a secret until it is used.",
+		Tags: tags, Permission: auth.PermItemsWrite, Status: http.StatusCreated, MCP: api.MCPWrite, MCPName: "create_upload"},
+		func(ctx context.Context, in *linkIn) (*linkOut, error) {
+			l, err := h.Svc.CreateUploadLink(ctx, in.Body)
+			if err != nil {
+				return nil, err
+			}
+			return &linkOut{Body: l}, nil
 		})
 	type listIn struct {
 		ItemID string `query:"item_id" maxLength:"64" doc:"Item whose attachments to list; omit for your uploads not yet linked to an item."`
@@ -104,6 +123,10 @@ func (h *Attachments) Register(a *api.API) {
 // routes (bytes, not JSON operations).
 func (h *Attachments) MountBrowserRoutes(r chi.Router) {
 	r.Post("/attachments", h.upload)
+	for _, p := range []string{attachments.UploadPath + "{token}", attachments.UploadPath + "{token}/{filename}"} {
+		r.Put(p, h.linkUpload)
+		r.Post(p, h.linkUpload)
+	}
 	r.Get("/attachments/{id}/content", func(w http.ResponseWriter, r *http.Request) { h.serve(w, r, false) })
 	r.Get("/attachments/{id}/thumb", func(w http.ResponseWriter, r *http.Request) { h.serve(w, r, true) })
 }
@@ -148,6 +171,48 @@ func (h *Attachments) upload(w http.ResponseWriter, r *http.Request) {
 		Declared: r.Header.Get("Content-Type"), Body: http.MaxBytesReader(w, r.Body, limit)})
 	if err != nil {
 		api.WriteError(w, r, api.FromError(err))
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("ETag", api.ETag(at.Revision))
+	w.WriteHeader(http.StatusCreated)
+	_ = json.NewEncoder(w).Encode(at)
+}
+
+// linkUpload stores a raw request body sent to an upload link:
+// PUT /uploads/<token>[/<file name>]. The token is the only credential; the
+// request's own authentication (if any) is ignored.
+func (h *Attachments) linkUpload(w http.ResponseWriter, r *http.Request) {
+	// chi decodes the segment when the request has no RawPath; decode it
+	// again only when it matched on the raw path, so a name is decoded once.
+	name := chi.URLParam(r, "filename")
+	if r.URL.RawPath != "" {
+		var err error
+		if name, err = url.PathUnescape(name); err != nil {
+			name = ""
+		}
+	}
+	rc := http.NewResponseController(w)
+	claimed := false
+	at, err := h.Svc.UploadWithLink(r.Context(), attachments.LinkUpload{Token: chi.URLParam(r, "token"), Filename: name,
+		ItemID: r.URL.Query().Get("item_id"), Declared: r.Header.Get("Content-Type"), ContentLength: r.ContentLength, Body: r.Body,
+		// Large files on slow links need longer than the server's read
+		// timeout, but only a valid link gets it.
+		// The write deadline is extended a little further so a slow
+		// upload still gets its response.
+		OnClaimed: func() {
+			claimed = true
+			_ = rc.SetReadDeadline(time.Now().Add(15 * time.Minute))
+			_ = rc.SetWriteDeadline(time.Now().Add(16 * time.Minute))
+		}})
+	if err != nil {
+		// Do not drain the unread body of a refused request.
+		w.Header().Set("Connection", "close")
+		api.WriteError(w, r, api.FromError(err))
+		if claimed {
+			// Do not let net/http drain the rest of the body under the long deadline.
+			_ = rc.SetReadDeadline(time.Now())
+		}
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")

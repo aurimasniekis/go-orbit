@@ -666,6 +666,30 @@ components:
       required:
         - title
       type: object
+    CreateUploadLink:
+      additionalProperties: false
+      properties:
+        content_type:
+          description: Declared type. The server sniffs the content; this only distinguishes audio from video in shared containers.
+          maxLength: 127
+          type: string
+        filename:
+          description: File name to show. When omitted, the name comes from the upload URL (curl --upload-file appends the local file name to a URL that ends in /), else attachment.
+          maxLength: 255
+          type: string
+        item_id:
+          description: The item to attach the file to.
+          maxLength: 64
+          minLength: 1
+          type: string
+        size:
+          description: Exact size of the file in bytes. When given, an upload of any other size is refused and nothing is stored.
+          format: int64
+          minimum: 0
+          type: integer
+      required:
+        - item_id
+      type: object
     Delivery:
       additionalProperties: false
       properties:
@@ -4143,6 +4167,40 @@ components:
           minItems: 1
           type: array
       type: object
+    UploadLink:
+      additionalProperties: false
+      properties:
+        curl:
+          description: Ready command; replace the file path when the local file is elsewhere. It prints the attachment as JSON.
+          type: string
+        expires_at:
+          format: date-time
+          type: string
+        item_id:
+          type: string
+        max_bytes:
+          description: Largest file the link accepts (the declared size when one was given).
+          format: int64
+          type: integer
+        method:
+          enum:
+            - PUT
+          type: string
+        upload_id:
+          description: Upload link id (upl_…); not a credential.
+          type: string
+        url:
+          description: Send the file's raw bytes here with PUT (or POST), with no other credentials. Append /<file name> to name the file. Works for one request, until expires_at.
+          type: string
+      required:
+        - upload_id
+        - item_id
+        - url
+        - method
+        - expires_at
+        - max_bytes
+        - curl
+      type: object
     User:
       additionalProperties: false
       properties:
@@ -4492,7 +4550,7 @@ paths:
       x-permission: items.read
   /attachments/upload:
     post:
-      description: Stores a file sent as base64 (content_base64) or fetched from a public URL (url), and attaches it to item_id when given. Without item_id the upload waits to be linked through attachment_ids on create-item or capture, and is deleted after 24 hours if never linked. The type is sniffed from the content; images get a thumbnail. Up to 25 MiB.
+      description: "Stores a file sent as base64 (content_base64) or fetched from a public URL (url), and attaches it to item_id when given. Only for small files: for anything larger than a few KB, or a file on your own disk, use create-upload-link (MCP: create_upload) and send the file with curl instead of putting its bytes in this call. Without item_id the upload waits to be linked through attachment_ids on create-item or capture, and is deleted after 24 hours if never linked. The type is sniffed from the content; images get a thumbnail. Up to 25 MiB."
       operationId: upload-attachment
       requestBody:
         content:
@@ -4522,6 +4580,35 @@ paths:
         - Attachments
       x-mcp-class: write
       x-mcp-tool: attach
+      x-permission: items.write
+  /attachments/upload-links:
+    post:
+      description: "Returns a single-use URL on this server that attaches one file to item_id, so the file's bytes never pass through a tool call. Send the raw file there from a shell with the returned curl command (curl --upload-file FILE URL): no other credentials are needed, and the reply is the stored attachment as JSON. The link works for one request and expires after 15 minutes. The upload acts with this caller's permissions at the time of the upload; size and type rules are those of browser uploads. Give size to have any other size refused. Treat the URL as a secret until it is used."
+      operationId: create-upload-link
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateUploadLink"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/UploadLink"
+          description: Created
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Error"
+          description: Error
+      summary: Create an upload link
+      tags:
+        - Attachments
+      x-mcp-class: write
+      x-mcp-tool: create_upload
       x-permission: items.write
   /attachments/{id}:
     delete:
