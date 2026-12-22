@@ -186,9 +186,12 @@ func (s *Service) UploadWithLink(ctx context.Context, in LinkUpload) (*Attachmen
 		return nil, sizeMismatch(l.size.Int64)
 	}
 	p, err := s.Principals(ctx, l.cred)
-	if err != nil {
+	switch {
+	case errors.Is(err, auth.ErrCredentialInvalid):
 		return nil, linkError(http.StatusForbidden, "upload_link_revoked",
 			"the token, app connection or session that created this upload link is no longer valid; nothing was stored")
+	case err != nil:
+		return nil, err
 	}
 	if p.Limit != auth.LimitNone || !p.Can(auth.PermItemsWrite) {
 		return nil, api.Forbidden("the token, app connection or session that created this upload link no longer has the items.write permission; nothing was stored")

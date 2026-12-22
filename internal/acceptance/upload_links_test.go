@@ -512,3 +512,26 @@ func TestUploadLinksArePurged(t *testing.T) {
 		t.Fatalf("old kept=%v recent kept=%v", has(old.ID), has(recent.ID))
 	}
 }
+
+// A token that cannot be checked (its lookup fails for another reason than
+// revocation) is a server error, not a revoked link: nothing is stored.
+func TestUploadLinkCheckFailureIsNotRevoked(t *testing.T) {
+	e := start(t, oauthOn(nil))
+	it := createItem(t, e.Admin, map[string]any{"title": "Trip"})
+	cs := mcpSession(t, e, e.CreateToken("agent", false, auth.PermItemsRead, auth.PermItemsWrite))
+	l := createUpload(t, cs, map[string]any{"item_id": it.ID})
+	// Make the token table unreadable while the link is used.
+	if _, err := e.App.DB.W.Exec(`ALTER TABLE auth_api_tokens RENAME TO auth_api_tokens_away`); err != nil {
+		t.Fatal(err)
+	}
+	st, _, body := putLink(t, l.URL, testJPEG(t, 40, 30), false)
+	if _, err := e.App.DB.W.Exec(`ALTER TABLE auth_api_tokens_away RENAME TO auth_api_tokens`); err != nil {
+		t.Fatal(err)
+	}
+	if st != http.StatusInternalServerError || strings.Contains(body, "upload_link_revoked") {
+		t.Fatalf("check failure: %d %s", st, body)
+	}
+	if n := attachmentRows(t, e); n != 0 {
+		t.Fatalf("%d attachments stored, want none", n)
+	}
+}
