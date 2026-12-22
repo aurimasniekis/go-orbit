@@ -146,8 +146,9 @@ the new version works.
 ### Changes to sessions
 
 - Signed-in browsers stay signed in, with the same session and the same time left. The CSRF token of every session changes
-  once: a tab that is open during the upgrade can have a change refused until it has fetched the new one, within a minute
-  while it is visible. Restoring a backup made before the upgrade also brings back sessions ended since then, until they
+  once: a tab that is open during the upgrade can have a change refused until it has fetched the new one. Where the
+  sidebar or the More page is shown, that happens within a minute while the tab is visible; on a phone's other screens,
+  and on the page waiting for the sign-in code, you may have to reload the page. Restoring a backup made before the upgrade also brings back sessions ended since then, until they
   expire.
 - Entering the code at sign-in now gives the browser a new cookie, session id and CSRF token; the cookie from before the
   code stops working. A script that signs in with a password and a code has to use the cookie and `csrf_token` of the last

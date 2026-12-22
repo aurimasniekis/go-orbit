@@ -63,7 +63,7 @@ const (
 // Orbit's migrations create. It panics on an inconsistent option, which the
 // configuration check rules out.
 func (s *Service) newSessions() *session.Manager {
-	m, err := session.NewManager(sqlstore.Sessions(s.db.SQLite()),
+	m, err := session.NewManager(sessionStore{sqlstore.Sessions(s.db.SQLite()), s.db.W},
 		session.WithNamespace("orbit"),
 		session.WithHasher(plainSHA256{}),
 		session.WithClock(s.now),
@@ -77,6 +77,27 @@ func (s *Service) newSessions() *session.Manager {
 		panic(err)
 	}
 	return m
+}
+
+// touchTimeout bounds recording a session's use; it equals the database's busy
+// timeout.
+const touchTimeout = 10 * time.Second
+
+// sessionStore is go-x's store, except that recording a use is one attempt.
+// go-x retries a busy write transaction, so while another process held the
+// write lock a request would wait several busy timeouts for a write whose
+// failure does not matter.
+type sessionStore struct {
+	sqlstore.SessionStore
+	w *sql.DB
+}
+
+// Touch moves last_seen_at forward.
+func (st sessionStore) Touch(ctx context.Context, digest []byte, at time.Time) error {
+	ctx, cancel := context.WithTimeout(ctx, touchTimeout)
+	defer cancel()
+	_, err := st.w.ExecContext(ctx, `UPDATE auth_sessions SET last_seen_at = max(last_seen_at, ?) WHERE digest = ?`, ms(at), digest)
+	return err
 }
 
 // sessionError translates go-x's refusal. Any other error means that the
@@ -223,17 +244,20 @@ var ErrSessionInvalid = errors.New("session expired or signed out")
 // ErrSessionInvalid means the session is refused; any other error means it
 // could not be checked.
 func (s *Service) ValidateSession(ctx context.Context, token string, touch bool) (*Principal, *SessionInfo, error) {
-	check := s.sessions.Validate
-	if touch {
-		check = s.sessions.Authenticate
-	}
-	sess, err := check(ctx, token)
+	sess, err := s.sessions.Validate(ctx, token)
 	if err != nil {
 		return nil, nil, sessionError(err)
 	}
 	u, err := s.sessionUser(ctx, sess)
 	if err != nil {
 		return nil, nil, err
+	}
+	// Only an accepted request counts as use: a refused session must not be
+	// kept from going idle.
+	if touch {
+		if sess, err = s.sessions.Authenticate(ctx, token); err != nil {
+			return nil, nil, sessionError(err)
+		}
 	}
 	p, info := s.describeSession(u, sess, token)
 	return p, info, nil

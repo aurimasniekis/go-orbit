@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"time"
 
 	"github.com/aurimasniekis/go-orbit/internal/store/storetest"
+	"github.com/aurimasniekis/go-x/sqlitedb"
 )
 
 func signIn(t *testing.T, s *Service, ctx context.Context) (string, *SessionInfo) {
@@ -362,6 +364,80 @@ func TestPurgeKeepsEndedSessionsForAWhile(t *testing.T) {
 }
 
 // A session that cannot be looked up is not reported as refused.
+// A refused request is not a use: a session that is refused long enough goes
+// idle, and stays dead when the reason for the refusal is gone.
+func TestRefusedSessionIsNotUsed(t *testing.T) {
+	for name, c := range map[string]struct {
+		refuse, allow func(*testing.T, *Service, string)
+	}{
+		"break-glass off": {
+			func(_ *testing.T, s *Service, _ string) { s.o.BreakGlassUser = "" },
+			func(_ *testing.T, s *Service, _ string) { s.o.BreakGlassUser = "ann" },
+		},
+		// Set directly: disabling through UpdateUser also ends the sessions.
+		"user disabled": {
+			func(t *testing.T, s *Service, id string) { setDisabled(t, s, id, 1) },
+			func(t *testing.T, s *Service, id string) { setDisabled(t, s, id, nil) },
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s, clk, ctx, u := newTestService(t)
+			s.o.PasswordLogin, s.o.BreakGlassUser, s.o.IdleTimeout = false, "ann", 30*time.Minute
+			s.sessions = s.newSessions()
+			tok, _ := signIn(t, s, ctx)
+			c.refuse(t, s, u.ID)
+			for range 10 {
+				clk.Advance(20 * time.Minute)
+				refused(t, s, ctx, tok)
+			}
+			c.allow(t, s, u.ID)
+			refused(t, s, ctx, tok)
+		})
+	}
+}
+
+func setDisabled(t *testing.T, s *Service, userID string, at any) {
+	t.Helper()
+	if _, err := s.db.W.Exec(`UPDATE users SET disabled_at = ? WHERE id = ?`, at, userID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// While another connection holds the write lock, a request waits for one busy
+// timeout at most to record the use, and is then answered.
+func TestSessionUseUnderAWriteLock(t *testing.T) {
+	const wait = time.Second
+	s, clk, ctx, _ := newTestService(t, sqlitedb.WithBusyTimeout(wait))
+	tok, _ := signIn(t, s, ctx)
+	clk.Advance(time.Hour)
+
+	var file string
+	if err := s.db.R.QueryRow(`SELECT file FROM pragma_database_list WHERE name = 'main'`).Scan(&file); err != nil {
+		t.Fatal(err)
+	}
+	other, err := sql.Open("sqlite", file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer other.Close()
+	conn, err := other.Conn(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if _, err := conn.ExecContext(ctx, "BEGIN IMMEDIATE"); err != nil {
+		t.Fatal(err)
+	}
+
+	start := time.Now()
+	if _, _, err := s.ValidateSession(ctx, tok, true); err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > 2*wait {
+		t.Fatalf("answered after %v", d)
+	}
+}
+
 func TestSessionLookupFailure(t *testing.T) {
 	s, _, ctx, u := newTestService(t)
 	tok, info := signIn(t, s, ctx)

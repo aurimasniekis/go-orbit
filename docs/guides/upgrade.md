@@ -125,8 +125,9 @@ tokens revoked since then work again: **revoke them again** after the restore. T
 Sessions move to the table of go-x `auth/session`. Browsers stay signed in, with the same session and the same time left; a
 sign-in that waits for its code can be finished; ended sessions stay ended. **The CSRF token of every session changes
 once.** A tab that is open during the upgrade can have a change refused ("your session changed since this page loaded")
-until it has fetched the new token, within a minute while it is visible: try again, or reload the page. Changes queued
-offline are retried on their own.
+until it has fetched the new token. Where the sidebar or the More page is shown, that happens within a minute while the
+tab is visible: try again. On a phone's other screens, and on the page waiting for the sign-in code, you may have to
+reload the page. Changes queued offline are retried on their own.
 
 If you go back to a backup made before the upgrade, sessions ended since then work again until they expire: **end them
 again** under Settings → Security.
