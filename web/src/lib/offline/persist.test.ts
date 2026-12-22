@@ -47,6 +47,34 @@ describe('persisted query cache', () => {
     expect(fresh.getQueryData<{ user: { id: string } }>(qk.session)?.user.id).toBe('usr_1')
   })
 
+  it('keeps a list whose refetch failed, with its last good data, across a save and reload', async () => {
+    const name = db()
+    const key = qk.itemList({ view: 'today' })
+    const qc = client()
+    await save(qc, name)
+    const updatedAt = qc.getQueryState(key)!.dataUpdatedAt
+    const fail = () => Promise.reject(new TypeError('Failed to fetch'))
+    for (const queryKey of [key, qk.session]) {
+      await expect(qc.fetchQuery({ queryKey, queryFn: fail, staleTime: 0, retry: false })).rejects.toThrow('Failed to fetch')
+      expect(qc.getQueryState(queryKey)?.status).toBe('error')
+    }
+    await save(qc, name)
+
+    const fresh = new QueryClient()
+    expect(await restore(fresh, { dbName: name })).toBe(true)
+    expect(fresh.getQueryState(key)).toMatchObject({ status: 'success', error: null, fetchFailureCount: 0, dataUpdatedAt: updatedAt })
+    expect(fresh.getQueryData<ReturnType<typeof pages>>(key)?.pages[0]?.items).toEqual([makeItem({ id: 'itm_a', title: 'Milk' })])
+    expect(fresh.getQueryData<{ user: { id: string } }>(qk.session)?.user.id).toBe('usr_1')
+    expect(JSON.stringify(await kvGet('query-cache', name))).not.toContain('secret-csrf')
+  })
+
+  it('stores nothing for a query that failed before it had data', async () => {
+    const qc = client()
+    const key = qk.itemList({ view: 'inbox' })
+    await expect(qc.fetchQuery({ queryKey: key, queryFn: () => Promise.reject(new Error('down')), retry: false })).rejects.toThrow('down')
+    expect(snapshot(qc)!.state.queries.map((q) => q.queryKey)).not.toContainEqual(key)
+  })
+
   it('refetches a restored list: the copy may predate the last write', async () => {
     const name = db()
     const key = qk.itemList({ view: 'today' })
