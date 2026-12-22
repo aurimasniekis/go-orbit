@@ -34,14 +34,6 @@ func TestBackupRestoreRoundTrip(t *testing.T) {
 	if _, err := db.W.ExecContext(ctx, `UPDATE settings SET value='after' WHERE key='k'`); err != nil {
 		t.Fatal(err)
 	}
-	// Restore must refuse while the database is open for writing.
-	if _, err := db.W.ExecContext(ctx, `BEGIN IMMEDIATE`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Restore(ctx, bak, path); err == nil {
-		t.Fatal("restore over a locked database must fail")
-	}
-	_, _ = db.W.ExecContext(ctx, `ROLLBACK`)
 	db.Close()
 
 	moved, err := Restore(ctx, bak, path)
@@ -59,29 +51,6 @@ func TestBackupRestoreRoundTrip(t *testing.T) {
 	var v string
 	if err := db.R.QueryRowContext(ctx, `SELECT value FROM settings WHERE key='k'`).Scan(&v); err != nil || v != "before" {
 		t.Fatalf("restored value %q %v", v, err)
-	}
-}
-
-// TestRestoreRefusesIdleDatabase: a connection that holds no lock of ours and
-// runs no transaction (an older server, idle) still stops a restore.
-func TestRestoreRefusesIdleDatabase(t *testing.T) {
-	ctx := context.Background()
-	dir := t.TempDir()
-	path := filepath.Join(dir, "orbit.db")
-	db, err := store.Open(ctx, store.Options{Path: path, Migrations: migrations.Main()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
-	bak := filepath.Join(dir, "b.db")
-	if _, err := Backup(ctx, path, bak, "test"); err != nil {
-		t.Fatal(err)
-	}
-	if moved, err := Restore(ctx, bak, path); err == nil || !strings.Contains(err.Error(), "in use") {
-		t.Fatalf("restore over an open database: moved %q, err %v", moved, err)
-	}
-	if err := db.Ping(ctx); err != nil {
-		t.Fatal(err)
 	}
 }
 

@@ -221,10 +221,11 @@ func RestoreAll(ctx context.Context, src, dst string, o RestoreOptions) (*Restor
 			}
 			if !same {
 				if _, err := os.Stat(o.SecretKeyFile); err == nil {
-					res.MovedKey = o.SecretKeyFile + ".replaced-" + stamp
-					if err := os.Rename(o.SecretKeyFile, res.MovedKey); err != nil {
+					old := o.SecretKeyFile + ".replaced-" + stamp
+					if err := os.Rename(o.SecretKeyFile, old); err != nil {
 						return res, fmt.Errorf("move current secret key aside: %w", err)
 					}
+					res.MovedKey = old
 				}
 				if err := copyFile(keyFile, o.SecretKeyFile); err != nil {
 					return res, fmt.Errorf("install secret key: %w", err)
@@ -238,10 +239,11 @@ func RestoreAll(ctx context.Context, src, dst string, o RestoreOptions) (*Restor
 	}
 	if blobsErr == nil && o.BlobDir != "" {
 		if _, err := os.Stat(o.BlobDir); err == nil {
-			res.MovedBlobs = o.BlobDir + ".replaced-" + stamp
-			if err := os.Rename(o.BlobDir, res.MovedBlobs); err != nil {
+			old := o.BlobDir + ".replaced-" + stamp
+			if err := os.Rename(o.BlobDir, old); err != nil {
 				return res, fmt.Errorf("move current attachment files aside: %w", err)
 			}
+			res.MovedBlobs = old
 		}
 		if err := installBlobs(blobsDir, o.BlobDir); err != nil {
 			return res, fmt.Errorf("install attachment files: %w", err)

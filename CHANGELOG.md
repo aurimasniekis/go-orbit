@@ -11,8 +11,12 @@ generated from Conventional Commits by the release workflow.
 - `orbit restore` no longer replaces the database under a running server that happens to be idle. `serve` and
   `demo` now hold a lock on `<database.path>.lock`, and `restore` and `migrate` refuse while it is held. A second
   server on the same database refuses to start.
-- `orbit restore` over a corrupt current database no longer fails with "is in use". The damaged file is moved aside
-  (`.replaced-*`) and the backup is installed.
+- `orbit restore` over a corrupt current database no longer fails with "is in use". The damaged file is kept
+  (`.replaced-*`) and the backup is installed. On Windows, stop the server first: there a damaged database that a
+  server still has open is not detected.
+- `orbit restore` keeps a `-wal` or `-shm` file left without its database, instead of applying the old `-wal` to
+  the restored one, and checking whether the database is in use no longer deletes a `-wal`.
+- `orbit restore` no longer reports attachment files or a secret key as moved when the rename failed.
 - Offline cache: a quick reload after a change no longer keeps showing the old list (for example, an item restored
   from the Trash missing from Anytime). Restored lists show at once and are fetched again.
 - Offline cache: a list whose refetch failed (the server cannot be reached) stays in the stored copy with its last
