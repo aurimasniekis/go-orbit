@@ -164,11 +164,16 @@ func TestOIDCNeedsHTTPSOrLoopback(t *testing.T) {
 		"http://orbit.example": false, "http://192.168.1.20:8080": false,
 	} {
 		t.Run(u, func(t *testing.T) {
-			_, err := Load(Options{ReadFile: files(nil), LookupEnv: envFrom(map[string]string{
+			env := envFrom(map[string]string{
 				"ORBIT_HTTP_PUBLIC_URL": u, "ORBIT_MCP_OAUTH_ENABLED": "false",
 				"ORBIT_AUTH_OIDC_ENABLED": "true", "ORBIT_AUTH_OIDC_ISSUER": "https://id.example",
 				"ORBIT_AUTH_OIDC_CLIENT_ID": "orbit", "ORBIT_AUTH_OIDC_CLIENT_SECRET": "x",
-			})})
+			})
+			// Recovery commands load the same configuration without Serving.
+			if _, err := Load(Options{ReadFile: files(nil), LookupEnv: env}); err != nil {
+				t.Fatal(err)
+			}
+			_, err := Load(Options{ReadFile: files(nil), LookupEnv: env, Serving: true})
 			switch {
 			case ok && err != nil:
 				t.Fatal(err)

@@ -126,7 +126,9 @@ the new version works.
   started again.
 - A client registered as post-only at a provider that advertises `client_secret_basic` and `client_secret_post` is
   refused: Orbit no longer tries both.
-- Orbit does not start with OIDC enabled and an http `http.public_url` that is not a loopback address.
+- `orbit serve` does not start, and `orbit config check` fails, with OIDC enabled and an http `http.public_url` that is
+  not a loopback address. Other commands and `serve --break-glass-admin` still run;
+  `--set auth.oidc.enabled=false` (with `--set auth.password_login=true` if password sign-in is off) is the way round.
 - Only RS256, ES256 and EdDSA signatures are accepted, ID tokens need `iat`, clocks may differ by 30 seconds, requests
   to the provider use no proxy and follow no redirects, and link-local and metadata addresses are refused. The upgrade
   guide has the list.

@@ -328,10 +328,6 @@ func (c *Config) Validate() error {
 		add("auth.password_login", "cannot be false unless auth.oidc.enabled is true")
 	}
 	if o := c.Auth.OIDC; o.Enabled {
-		if !httpsOrLoopback(c.HTTP.PublicURL) {
-			// The redirect address is built on it, and a sign-in code must not cross the network in the clear.
-			add("auth.oidc.enabled", "needs an https http.public_url (plain http is allowed only for localhost, 127.0.0.1 and [::1])")
-		}
 		if o.Issuer == "" {
 			add("auth.oidc.issuer", "required when OIDC is enabled")
 		}
@@ -404,6 +400,21 @@ func (c *Config) Validate() error {
 	errs = append(errs, c.validateNotify()...)
 	errs = append(errs, c.validateCalendar()...)
 	return joinSorted(errs)
+}
+
+// validateServing holds the checks that stop only a plain "orbit serve" (and
+// that "orbit config check" reports), so that they never block migrate, backup,
+// restore, admin or serve --break-glass-admin.
+func (c *Config) validateServing() []string {
+	var problems []string
+	// The redirect address is built on http.public_url, and a sign-in code must
+	// not cross the network in the clear.
+	if c.Auth.OIDC.Enabled && !httpsOrLoopback(c.HTTP.PublicURL) {
+		problems = append(problems, "auth.oidc.enabled: needs an https http.public_url (plain http is allowed only for localhost, "+
+			"127.0.0.1 and [::1]); to get in meanwhile, start with --set auth.oidc.enabled=false, and add "+
+			"--set auth.password_login=true if password sign-in is off")
+	}
+	return problems
 }
 
 // uriPathProblem explains why a database.path with "?", "#" or "%" is refused.

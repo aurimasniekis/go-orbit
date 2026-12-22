@@ -101,8 +101,10 @@ with a password, if that account has one (`orbit admin set-password`).
 - **Client authentication.** Orbit uses `client_secret_basic`, and `client_secret_post` only when the provider's
   discovery document offers post and not basic. 0.4 tried both. A client registered as post-only at a provider that
   advertises both is now refused: allow `client_secret_basic` for it.
-- **`http.public_url`** must be https, or http on `localhost`, `127.0.0.1` or `[::1]`. Orbit does not start with OIDC
-  enabled and another http address.
+- **`http.public_url`** must be https, or http on `localhost`, `127.0.0.1` or `[::1]`. With OIDC enabled and another
+  http address, `orbit serve` does not start and `orbit config check` reports it; `migrate`, `backup`, `restore`,
+  `admin` and `serve --break-glass-admin` still run. To get in before the address is fixed, start with
+  `--set auth.oidc.enabled=false`, and add `--set auth.password_login=true` if password sign-in is off.
 - **Signatures.** ID tokens must be signed with RS256, ES256 or EdDSA.
 - **No proxy.** `HTTP_PROXY` and `HTTPS_PROXY` are not used for requests to the provider.
 - **No redirects.** The discovery, key set and token addresses must answer directly.
