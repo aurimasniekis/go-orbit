@@ -125,10 +125,20 @@ func TestUpgradeV040(t *testing.T) {
 			ctx := context.Background()
 			path := filepath.Join(t.TempDir(), "orbit.db")
 			v040.Write(t, path)
+			// The fixture has no sessions: a full one, one that waits for its
+			// code and one that ended.
+			rawExec(t, path, `INSERT INTO sessions(id, token_hash, user_id, method, second_factor_ok, csrf_token, created_at, auth_at,
+				last_seen_at, absolute_expires, ip, user_agent, revoked_at)
+				SELECT 'ses_' || n.column1, lower(hex(randomblob(32))), (SELECT min(id) FROM users), n.column2, n.column3, 'csrf', 1, 2, 3, 4,
+				n.column4, n.column5, n.column6 FROM (VALUES ('a', 'password', 1, '192.0.2.1', 'browser', NULL),
+				('b', 'password', 0, NULL, NULL, NULL), ('c', 'oidc', 1, NULL, NULL, 5)) n`)
 			raw := rawOpen(t, path)
 			cols := tableColumns(t, raw)
 			delete(cols, "oidc_flows") // dropped: sign-ins in flight start again
 			delete(cols, "api_tokens") // moved: compared below
+			delete(cols, "sessions")   // the same
+			sessions := list(t, raw, `SELECT concat_ws('|', id, token_hash, user_id, method, 1 - second_factor_ok, created_at, auth_at,
+				last_seen_at, absolute_expires, coalesce(ip, ''), coalesce(user_agent, ''), coalesce(revoked_at, 0)) FROM sessions ORDER BY id`)
 			tokens := list(t, raw, `SELECT concat_ws('|', id, token_hash, name, owner_id, prefix, last4, grants, root,
 				coalesce(expires_at, 0), created_at, coalesce(last_used_at, 0), coalesce(revoked_at, 0)) FROM api_tokens ORDER BY id`)
 			before, found := dump(t, raw, cols), search(t, raw, "tokyo")
@@ -154,6 +164,14 @@ func TestUpgradeV040(t *testing.T) {
 				json_extract(scope, '$.root'), expires_at, created_at, last_used_at, revoked_at) FROM auth_api_tokens ORDER BY id`)
 			if !slices.Equal(tokens, moved) {
 				t.Fatalf("API tokens: %v, was %v", moved, tokens)
+			}
+			movedSessions := list(t, db.R, `SELECT concat_ws('|', id, lower(hex(digest)), user_id, method, limited, created_at, auth_at,
+				last_seen_at, expires_at, ip, user_agent, revoked_at) FROM auth_sessions ORDER BY id`)
+			if len(sessions) != 3 || !slices.Equal(sessions, movedSessions) {
+				t.Fatalf("sessions: %v, was %v", movedSessions, sessions)
+			}
+			if n := list(t, db.R, `SELECT count(DISTINCT csrf_secret) FROM auth_sessions WHERE length(csrf_secret) = 32`)[0]; n != "3" {
+				t.Fatalf("%s different CSRF secrets, want 3", n)
 			}
 			if n := list(t, db.R, `SELECT count(*) FROM sqlite_master WHERE name LIKE 'audit_log%'`)[0]; n != "0" {
 				t.Fatalf("the old audit log is still there (%s)", n)

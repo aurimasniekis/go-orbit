@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 
+	"github.com/aurimasniekis/go-x/auth/session"
 	"github.com/aurimasniekis/go-x/auth/token"
 )
 
@@ -94,28 +95,22 @@ func (s *Service) PrincipalFor(ctx context.Context, c Credential) (*Principal, e
 		return &Principal{Kind: KindToken, UserID: u.ID, Username: u.Username, Role: u.Role, Perms: perms,
 			AuthMethod: "oauth", TokenID: c.TokenID, ClientID: clientID, Resource: resource}, nil
 	case c.SessionID != "":
-		sess, err := scanSession(s.db.R.QueryRowContext(ctx, `SELECT `+sessionCols+` FROM sessions WHERE id = ?`, c.SessionID))
-		if errors.Is(err, sql.ErrNoRows) {
+		sess, err := s.sessions.ValidateID(ctx, c.SessionID)
+		if errors.Is(err, session.ErrUnauthorized) || (err == nil && sess.UserID != c.UserID) {
 			return nil, ErrCredentialInvalid
 		}
 		if err != nil {
 			return nil, err
 		}
-		if sess.userID != c.UserID || sess.revoked || !now.Before(sess.ExpiresAt) || now.Sub(sess.LastSeenAt) > s.o.IdleTimeout {
-			return nil, ErrCredentialInvalid
-		}
-		u, err := s.userByID(ctx, s.db.R, sess.userID)
-		if errors.Is(err, ErrNotFound) {
+		u, err := s.sessionUser(ctx, sess)
+		if errors.Is(err, ErrSessionInvalid) {
 			return nil, ErrCredentialInvalid
 		}
 		if err != nil {
 			return nil, err
 		}
-		if u.Disabled || (sess.Method == "break_glass" && !s.PasswordLoginAllowed(u.Username)) {
-			return nil, ErrCredentialInvalid
-		}
-		return &Principal{Kind: KindUser, UserID: u.ID, Username: u.Username, Role: u.Role, Perms: permSet(RolePermissions(u.Role)),
-			AuthMethod: sess.Method, SessionID: sess.ID, Limit: s.limitFor(u, sess.Method, sess.SecondFactorOK), AuthAt: sess.authAt}, nil
+		p, _ := s.describeSession(u, sess, "")
+		return p, nil
 	}
 	return nil, ErrCredentialInvalid
 }

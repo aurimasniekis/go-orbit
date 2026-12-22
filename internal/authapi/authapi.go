@@ -111,14 +111,19 @@ func (h *Handlers) Register(a *api.API) {
 	api.Register(a, api.Op{ID: "verify-second-factor", Method: http.MethodPost, Path: "/auth/second-factor", Summary: "Complete sign-in with an authenticator or recovery code",
 		Tags: tags, Permission: auth.PermSession, AllowLimited: true, MaxBodyBytes: 1024},
 		func(ctx context.Context, in *codeIn) (*sessionOut, error) {
-			p, sess, err := browser(ctx)
+			_, sess, err := browser(ctx)
 			if err != nil {
 				return nil, err
 			}
-			if err := h.Auth.VerifySecondFactor(ctx, sess.ID, p.UserID, in.Body.Code); err != nil {
+			res, err := h.Auth.VerifySecondFactor(ctx, sess, in.Body.Code)
+			if err != nil {
 				return nil, err
 			}
-			return h.refreshed(ctx, sess.ID)
+			out := &sessionOut{Body: h.describe(ctx, res.Principal, res.Session)}
+			if res.Token != "" {
+				out.SetCookie = []http.Cookie{*h.Auth.SessionCookie(res.Token)}
+			}
+			return out, nil
 		})
 
 	api.Register(a, api.Op{ID: "sign-out", Method: http.MethodPost, Path: "/auth/sign-out", Summary: "Sign out this session",
@@ -128,7 +133,7 @@ func (h *Handlers) Register(a *api.API) {
 			if err != nil {
 				return nil, err
 			}
-			if err := h.Auth.SignOut(ctx, sess.ID); err != nil {
+			if err := h.Auth.SignOut(ctx, sess); err != nil {
 				return nil, err
 			}
 			return &noContent{SetCookie: []http.Cookie{*h.Auth.ClearSessionCookie()}}, nil
@@ -148,10 +153,10 @@ func (h *Handlers) Register(a *api.API) {
 			if err != nil {
 				return nil, err
 			}
-			if err := h.Auth.Reauthenticate(ctx, sess.ID, p.UserID, in.Body.Password, in.Body.Code); err != nil {
+			if err := h.Auth.Reauthenticate(ctx, sess, in.Body.Password, in.Body.Code); err != nil {
 				return nil, err
 			}
-			return h.refreshed(ctx, sess.ID)
+			return &sessionOut{Body: h.describe(ctx, p, sess)}, nil
 		})
 
 	type enrollOut struct{ Body auth.TOTPEnrollment }
@@ -188,7 +193,7 @@ func (h *Handlers) Register(a *api.API) {
 			if p.Limit == auth.LimitSecondFactor {
 				return nil, api.Forbidden("finish signing in first")
 			}
-			codes, err := h.Auth.ConfirmTOTPEnrollment(ctx, p.UserID, sess.ID, in.Body.Code)
+			codes, err := h.Auth.ConfirmTOTPEnrollment(ctx, p.UserID, sess, in.Body.Code)
 			if err != nil {
 				return nil, err
 			}
@@ -236,7 +241,7 @@ func (h *Handlers) Register(a *api.API) {
 			if err != nil {
 				return nil, err
 			}
-			return nil, h.Auth.ChangePassword(ctx, p.UserID, sess.ID, in.Body.CurrentPassword, in.Body.NewPassword)
+			return nil, h.Auth.ChangePassword(ctx, p.UserID, sess, in.Body.CurrentPassword, in.Body.NewPassword)
 		})
 
 	type sessionsOut struct {
@@ -333,22 +338,6 @@ type PermissionInfo struct {
 func (h *Handlers) getSession(ctx context.Context, _ *empty) (*struct{ Body SessionBody }, error) {
 	p := auth.FromContext(ctx)
 	return &struct{ Body SessionBody }{Body: h.describe(ctx, p, auth.SessionFromContext(ctx))}, nil
-}
-
-func (h *Handlers) refreshed(ctx context.Context, sessionID string) (*sessionOut, error) {
-	// Re-read the session so the response reflects the lifted limit.
-	p := auth.FromContext(ctx)
-	sess := auth.SessionFromContext(ctx)
-	u, err := h.Auth.GetUser(ctx, p.UserID)
-	if err != nil {
-		return nil, err
-	}
-	np := *p
-	np.Limit = auth.LimitNone
-	if h.Auth.Options().RequireTOTP && !u.TOTPEnabled && sess.Method != "oidc" {
-		np.Limit = auth.LimitTOTPEnrollment
-	}
-	return &sessionOut{Body: h.describe(ctx, &np, &auth.SessionInfo{ID: sessionID, UserID: p.UserID, CSRFToken: sess.CSRFToken, Method: sess.Method, Limit: np.Limit})}, nil
 }
 
 func (h *Handlers) describe(ctx context.Context, p *auth.Principal, info *auth.SessionInfo) SessionBody {

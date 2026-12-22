@@ -541,7 +541,7 @@ func TestUploadLinkCheckFailureIsNotRevoked(t *testing.T) {
 		{"token", "auth_api_tokens", func() uploadLink { return createUpload(t, token, body) }},
 		{"oauth grant", "oauth_grants", func() uploadLink { return createUpload(t, app, body) }},
 		{"oauth user", "users", func() uploadLink { return createUpload(t, app, body) }},
-		{"session", "sessions", bySession},
+		{"session", "auth_sessions", bySession},
 		{"session user", "users", bySession},
 	} {
 		t.Run(c.name, func(t *testing.T) {

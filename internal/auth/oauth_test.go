@@ -452,7 +452,7 @@ func TestOAuthUserStateRevokes(t *testing.T) {
 	bob := e.user("bob", RoleMember)
 	// The user's own password change keeps connected apps (D13).
 	cn := e.connect(bob)
-	if err := e.s.ChangePassword(e.session(bob), bob.ID, "ses_test", testPassword, "another long password"); err != nil {
+	if err := e.s.ChangePassword(e.session(bob), bob.ID, nil, testPassword, "another long password"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.s.AuthenticateOAuthToken(ctx, cn.tokens.AccessToken); err != nil {

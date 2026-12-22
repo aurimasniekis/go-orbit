@@ -340,6 +340,23 @@ every start checks it with `sqlstore.Verify`.
 The issuer is the operator's choice, unlike the addresses users type, and Google's endpoints are on another site.
 **Rejected.** go-x's public-addresses and same-site defaults, which break internal providers and Google.
 
+### Browser sessions are go-x auth/session
+**Decision.** Create, check, confirm, replace, end and purge are go-x `auth/session` over `auth/sqlstore`; the user's
+current state, roles, required enrolment and break-glass stay Orbit's, and so does the HTTP middleware (bearer tokens,
+loopback origins, CSRF per operation). The stored digest is a plain SHA-256 of the cookie value, for good, like the API
+tokens'. The table is `sqlstore.SchemaFor`'s plus a foreign key to `users` (drift-tested).
+- Only the second factor at sign-in replaces a session (new cookie, ID and CSRF token). Confirming the password or a code,
+  changing the password and enrolling an authenticator, also a required one, keep it.
+- The cookie of a refused session is left alone. Only signing out clears it.
+- A session that cannot be looked up is a server error, not a refusal.
+
+**Why.** Every signed-in browser stays signed in across the upgrade. A cookie seen before the second factor is worthless
+after it, while other tabs, upload links and calendar connections, which name the session, survive a confirmation. An answer
+to a request that was sent with the old cookie can arrive after the new cookie: clearing it there would sign the user out.
+**Rejected.** go-x's default hasher, which refuses every existing cookie; replacing the session at every confirmation;
+clearing the cookie on refusal, which saves a lookup per request of a signed-out browser and has that race; accepting the
+CSRF tokens of 0.4 for a while, which needs a secret in a column that is not meant for one.
+
 ### API tokens are go-x auth/token
 **Decision.** Issue, check, list and revoke are go-x `auth/token` over `auth/sqlstore`; grants, root, the limit to the
 creator's permissions and the owner's current role stay Orbit's, as the token's scope. The format stays

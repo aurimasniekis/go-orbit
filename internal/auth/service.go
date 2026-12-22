@@ -20,6 +20,7 @@ import (
 	"github.com/aurimasniekis/go-orbit/internal/platform/ratelimit"
 	"github.com/aurimasniekis/go-orbit/internal/platform/secretbox"
 	"github.com/aurimasniekis/go-orbit/internal/store"
+	"github.com/aurimasniekis/go-x/auth/session"
 	"github.com/aurimasniekis/go-x/auth/sqlstore"
 	"github.com/aurimasniekis/go-x/auth/token"
 	"github.com/aurimasniekis/go-x/clock"
@@ -53,14 +54,15 @@ type Options struct {
 
 // Service implements authentication and authorisation.
 type Service struct {
-	db      *store.DB
-	clock   clock.Clock
-	o       Options
-	log     *slog.Logger
-	metrics *obs.Metrics
-	acct    *ratelimit.Bucket
-	addr    *ratelimit.Bucket
-	oidc    *oidcClient
+	db       *store.DB
+	clock    clock.Clock
+	o        Options
+	log      *slog.Logger
+	metrics  *obs.Metrics
+	acct     *ratelimit.Bucket
+	addr     *ratelimit.Bucket
+	oidc     *oidcClient
+	sessions *session.Manager
 	// API tokens; tokenStore reads inside a transaction.
 	tokens     *token.Manager[tokenScope]
 	tokenStore sqlstore.TokenStore[tokenScope]
@@ -126,6 +128,7 @@ func New(db *store.DB, clk clock.Clock, o Options, log *slog.Logger, m *obs.Metr
 		acct: ratelimit.NewEvery(window/time.Duration(limit), limit, clk.Now),
 		addr: ratelimit.NewEvery(window/time.Duration(limit*4), limit*4, clk.Now),
 	}
+	s.sessions = s.newSessions()
 	s.tokens, s.tokenStore = s.newTokens()
 	if o.OIDC != nil {
 		s.oidc = s.newOIDCClient(*o.OIDC)
