@@ -179,8 +179,8 @@ func ValidColor(c string) bool {
 // MS converts a time to unix milliseconds.
 func MS(t time.Time) int64 { return t.UnixMilli() }
 
-// FromMS converts unix milliseconds to UTC time.
-func FromMS(v int64) time.Time { return time.UnixMilli(v).UTC() }
+// FromMS converts unix milliseconds to UTC time (see clock.FromMS).
+func FromMS(v int64) time.Time { return clock.FromMS(v) }
 
 // FromNullMS converts a nullable unix-milliseconds value.
 func FromNullMS(v sql.NullInt64) *time.Time {

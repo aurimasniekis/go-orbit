@@ -151,11 +151,77 @@ func TestEventHashIgnoresSequenceAndStamp(t *testing.T) {
 	a := Event{UID: "u", Summary: "s", Start: time.Unix(0, 0)}
 	b := a
 	b.Sequence, b.Stamp = 7, time.Now()
-	if a.Hash() != b.Hash() {
+	hash := func(e Event) string {
+		t.Helper()
+		h, err := e.Hash()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h
+	}
+	if hash(a) != hash(b) {
 		t.Fatal("sequence or stamp changed the hash")
 	}
 	b.Summary = "t"
-	if a.Hash() == b.Hash() {
+	if hash(a) == hash(b) {
 		t.Fatal("summary did not change the hash")
+	}
+	b.End = time.Date(10000, 1, 1, 0, 0, 0, 0, time.UTC)
+	if _, err := b.Hash(); err == nil {
+		t.Fatal("an unmarshallable event hashed")
+	}
+}
+
+// TestEventsAtTheEndOfTime: no event carries a date past year 9999.
+func TestEventsAtTheEndOfTime(t *testing.T) {
+	vilnius, err := time.LoadLocation("Europe/Vilnius")
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := BuildOptions{Loc: vilnius, DefaultDuration: time.Hour}
+	for _, tc := range []struct {
+		name                 string
+		it                   items.Item
+		ics, notICS          []string
+		googleStart, googEnd string
+	}{
+		{name: "timed", it: items.Item{DueAt: tp("9999-12-31T23:30:00Z")},
+			ics:         []string{"DTSTART:99991231T233000Z", "DTEND:99991231T235959Z"},
+			googleStart: "9999-12-31T23:30:00Z", googEnd: "9999-12-31T23:59:59Z"},
+		{name: "all-day", it: items.Item{AllDay: true, DueAt: tp("9999-12-31T12:00:00Z")},
+			ics: []string{"DTSTART;VALUE=DATE:99991231"}, notICS: []string{"DTEND"},
+			googleStart: "9999-12-31", googEnd: "9999-12-31"},
+		{name: "all-day, the next day in the locale's zone", it: items.Item{AllDay: true, DueAt: tp("9999-12-31T23:30:00Z")},
+			ics: []string{"DTSTART;VALUE=DATE:99991231"}, notICS: []string{"DTEND"},
+			googleStart: "9999-12-31", googEnd: "9999-12-31"},
+		{name: "all-day range to the last day", it: items.Item{AllDay: true, StartAt: tp("9999-12-29T12:00:00Z"), EndAt: tp("9999-12-31T12:00:00Z")},
+			ics:         []string{"DTSTART;VALUE=DATE:99991229", "DTEND;VALUE=DATE:99991231"},
+			googleStart: "9999-12-29", googEnd: "9999-12-31"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tc.it.ID, tc.it.Title = "itm_1", "T"
+			ev, err := BuildEvent(&tc.it, o)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := ev.Hash(); err != nil {
+				t.Fatal(err)
+			}
+			ics := string(ICS(ev))
+			for _, s := range tc.ics {
+				if !strings.Contains(ics, s+"\r\n") {
+					t.Errorf("no %q in\n%s", s, ics)
+				}
+			}
+			for _, s := range tc.notICS {
+				if strings.Contains(ics, s) {
+					t.Errorf("%q in\n%s", s, ics)
+				}
+			}
+			g := toGoogle("id", ev)
+			if start, end := g.Start.Date+g.Start.DateTime, g.End.Date+g.End.DateTime; start != tc.googleStart || end != tc.googEnd {
+				t.Errorf("google %s – %s", start, end)
+			}
+		})
 	}
 }

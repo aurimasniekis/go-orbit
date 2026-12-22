@@ -8,6 +8,13 @@ generated from Conventional Commits by the release workflow.
 
 ### Fixes
 
+- A date-time whose UTC value is outside years 0000-9999 (for example `9999-12-31T23:59:59-10:00`) is refused with
+  a validation error. It used to be saved, after which every response containing it failed. An item already stored
+  this way can be read again (its time shows clamped to the nearest end of the range), edited and deleted. Any
+  successful edit of such an item stores the clamped date.
+- A calendar event no longer ends in year 10000. For an item due in the last hour of 9999 the event ends at
+  9999-12-31T23:59:59Z; an all-day event on 9999-12-31 is written without an end (Google, which requires one, gets
+  the start date). Before, later edits of such items never reached the calendar.
 - `orbit restore` no longer replaces the database under a running server that happens to be idle. `serve` and
   `demo` now hold a lock on `<database.path>.lock`, and `restore` and `migrate` refuse while it is held. A second
   server on the same database refuses to start.

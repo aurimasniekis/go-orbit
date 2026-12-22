@@ -16,6 +16,8 @@ import (
 	"github.com/expr-lang/expr/ast"
 	"github.com/expr-lang/expr/file"
 	"github.com/expr-lang/expr/vm"
+
+	"github.com/aurimasniekis/go-orbit/internal/platform/clock"
 )
 
 // Env is what rule expressions see: the received Pulse event.
@@ -390,6 +392,22 @@ var timeLayouts = []string{time.RFC3339Nano, "2006-01-02T15:04:05", "2006-01-02 
 // ParseTime reads a time from RFC 3339 (or a date, or a date and time without
 // zone, taken as UTC), or unix seconds or milliseconds.
 func ParseTime(v any) (time.Time, error) {
+	t, err := parseTimeValue(v)
+	if err != nil {
+		return time.Time{}, err
+	}
+	return inRange(t)
+}
+
+// inRange refuses a time Orbit cannot store or return.
+func inRange(t time.Time) (time.Time, error) {
+	if !clock.InRange(t) {
+		return time.Time{}, errors.New("the time " + clock.RangeMessage)
+	}
+	return t, nil
+}
+
+func parseTimeValue(v any) (time.Time, error) {
 	switch x := v.(type) {
 	case time.Time:
 		return x.UTC(), nil
@@ -434,7 +452,7 @@ func parseTimeFn(params ...any) (any, error) {
 		if err != nil {
 			return nil, fmt.Errorf("%q does not match the layout %q", truncateRunes(s, 40), truncateRunes(layout, 40))
 		}
-		return t.UTC(), nil
+		return inRange(t.UTC())
 	}
 	return ParseTime(params[0])
 }

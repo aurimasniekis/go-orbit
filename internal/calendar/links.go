@@ -89,7 +89,10 @@ func (s *Service) Promote(ctx context.Context, itemID string, rev int64, in Prom
 		if err != nil {
 			return err
 		}
-		hash := ev.Hash()
+		hash, err := ev.Hash()
+		if err != nil {
+			return err
+		}
 		switch {
 		case cur == nil:
 			if _, err := tx.ExecContext(ctx, `INSERT INTO calendar_links(item_id, account_id, calendar_id, calendar_name, state, event_hash,
@@ -224,7 +227,10 @@ func (s *Service) resync(ctx context.Context, tx *sql.Tx, now time.Time, itemID 
 	if err != nil {
 		return err
 	}
-	hash := ev.Hash()
+	hash, err := ev.Hash()
+	if err != nil {
+		return err
+	}
 	if hash == cur.hash && cur.state != StateError {
 		return nil
 	}
@@ -302,6 +308,10 @@ func (s *Service) ItemRestored(ctx context.Context, tx *sql.Tx, now time.Time, s
 	if err != nil {
 		return err
 	}
+	hash, err := ev.Hash()
+	if err != nil {
+		return err
+	}
 	cur, err := loadLink(ctx, tx, sv.ItemID)
 	switch {
 	case err != nil:
@@ -309,11 +319,11 @@ func (s *Service) ItemRestored(ctx context.Context, tx *sql.Tx, now time.Time, s
 	case cur == nil:
 		_, err = tx.ExecContext(ctx, `INSERT INTO calendar_links(item_id, account_id, calendar_id, calendar_name, state, event_hash,
 			next_attempt_at, created_by, created_at, updated_at) VALUES (?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?)`,
-			sv.ItemID, m.AccountID, m.CalendarID, m.CalendarName, ev.Hash(), domain.MS(now), m.CreatedBy, domain.MS(now), domain.MS(now))
+			sv.ItemID, m.AccountID, m.CalendarID, m.CalendarName, hash, domain.MS(now), m.CreatedBy, domain.MS(now), domain.MS(now))
 		return err
 	case cur.accountID == m.AccountID && cur.calendarID == m.CalendarID:
 		// The removal has not run yet: write the event again instead.
-		return enqueue(ctx, tx, now, sv.ItemID, ev.Hash())
+		return enqueue(ctx, tx, now, sv.ItemID, hash)
 	}
 	return nil
 }
