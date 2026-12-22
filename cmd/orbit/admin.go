@@ -47,6 +47,9 @@ const adminUsage = `Usage: orbit admin <command> [flags]
   oauth-client list|create|update|rotate-secret|delete [flags]
       Manage OAuth clients for MCP apps; see orbit admin oauth-client --help.
 
+  audit verify [--head SEQ:HASH]
+      Check the hash chain of the audit log; see orbit admin audit --help.
+
 Admin commands create a new database but never upgrade an existing one: after
 moving to a new version, start the server or run orbit migrate first.
 
@@ -65,6 +68,9 @@ func cmdAdmin(args []string, stdout, stderr io.Writer) error {
 	sub, rest := args[0], args[1:]
 	if sub == "oauth-client" {
 		return cmdAdminOAuthClient(rest, stdout, stderr)
+	}
+	if sub == "audit" {
+		return cmdAdminAudit(rest, stdout, stderr)
 	}
 	if sub == "token" {
 		if len(rest) == 0 || rest[0] != "create" {

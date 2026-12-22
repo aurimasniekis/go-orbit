@@ -652,7 +652,7 @@ func TestCIMDRefreshChangedRedirectsDropsRequests(t *testing.T) {
 		t.Fatalf("request survived new redirect URIs: %v", err)
 	}
 	var details string
-	if err := e.s.db.R.QueryRow(`SELECT details FROM audit_log WHERE action = 'oauth.client.update' ORDER BY rowid DESC LIMIT 1`).Scan(&details); err != nil {
+	if err := e.s.db.R.QueryRow(`SELECT details FROM audit_events WHERE action = 'oauth.client.update' ORDER BY seq DESC LIMIT 1`).Scan(&details); err != nil {
 		t.Fatal(err)
 	}
 	var m map[string]any

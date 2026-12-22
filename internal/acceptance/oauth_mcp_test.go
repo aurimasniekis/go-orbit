@@ -130,7 +130,7 @@ func TestOAuthMCPToolsAndAudit(t *testing.T) {
 	// Writes are audited with the grant as token, via mcp and the client.
 	for _, q := range []struct{ action, target string }{{"api.write", "capture-item"}, {"item.create", it.ID}} {
 		var via, kind, token, details string
-		if err := e.App.DB.R.QueryRow(`SELECT via, actor_kind, coalesce(token_id, ''), details FROM audit_log WHERE action = ? AND target_id = ?`,
+		if err := e.App.DB.R.QueryRow(`SELECT via, actor_kind, actor_run, details FROM audit_events WHERE action = ? AND target_id = ?`,
 			q.action, q.target).Scan(&via, &kind, &token, &details); err != nil {
 			t.Fatalf("%s: %v", q.action, err)
 		}

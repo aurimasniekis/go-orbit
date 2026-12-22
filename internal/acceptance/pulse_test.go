@@ -297,7 +297,7 @@ func TestPulseRuleCreatesItemsEndToEnd(t *testing.T) {
 	}
 	// The item is the rule owner's and its creation is audited for them via pulse.
 	var via, actor string
-	_ = e.App.DB.R.QueryRow(`SELECT via, actor_id FROM audit_log WHERE action = 'item.create' AND target_id = ?`, l.Items[0].ItemID).Scan(&via, &actor)
+	_ = e.App.DB.R.QueryRow(`SELECT via, actor_id FROM audit_events WHERE action = 'item.create' AND target_id = ?`, l.Items[0].ItemID).Scan(&via, &actor)
 	if via != "pulse" || actor != it.OwnerID {
 		t.Fatalf("audit via=%s actor=%s owner=%s", via, actor, it.OwnerID)
 	}

@@ -234,7 +234,7 @@ func TestTrashPurgeAfterRetention(t *testing.T) {
 	}
 	// Idempotent: a second run has nothing to do.
 	runJob(t, e, "items.trash.purge")
-	if n := countRows(t, e, `SELECT count(*) FROM audit_log WHERE action = 'item.purge'`); n != 105 {
+	if n := countRows(t, e, `SELECT count(*) FROM audit_events WHERE action = 'item.purge'`); n != 105 {
 		t.Fatalf("%d purge audit entries", n)
 	}
 	// The last one goes with its file.

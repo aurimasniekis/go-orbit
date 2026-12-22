@@ -36,6 +36,17 @@ the outbox event, all in one transaction. HTTP handlers only translate.
 **Why.** An audit entry, a live update and an event exist exactly when the change committed. No dual-write gaps.
 **Rejected.** Publishing events or audit entries after commit from the handler.
 
+### The audit log is a hash chain that starts empty
+**Decision.** Entries are appended with go-x auditchain in the change's transaction; a failure that belongs to no
+change (a failed sign-in, a denied token call) gets a transaction of its own. `audit.Record` takes a `*store.Tx`, so
+an append outside one does not compile: two such appends read the same head and one entry is lost. The upgrade starts
+an empty chain and drops the old table; the copy made before it keeps the old entries. `orbit admin audit verify`
+checks the chain. Details stay unsealed, and nothing is pruned.
+**Why.** An edited, deleted or reordered entry shows. Imported entries would look covered by the chain although
+nothing vouches for what happened to them before.
+**Rejected.** Importing the old entries; keeping them in a second, read-only table; a keyed or externally anchored
+chain (the head is printed for the operator to keep).
+
 ### Write transactions may run twice
 **Decision.** Writes go through one function, `store.DB.Tx` (go-x sqlitedb). It takes the write lock at the start and,
 when SQLite reports the database busy, rolls back and runs the function again, three attempts in all so that a request

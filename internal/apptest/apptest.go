@@ -249,7 +249,7 @@ func (e *Env) NewMember(username string) *Client {
 // AuditActions returns the audit actions recorded so far, newest first.
 func (e *Env) AuditActions() []string {
 	e.T.Helper()
-	rows, err := e.App.DB.R.Query(`SELECT action || ':' || outcome FROM audit_log ORDER BY id DESC`)
+	rows, err := e.App.DB.R.Query(`SELECT action || ':' || outcome FROM audit_events ORDER BY at DESC, seq DESC`)
 	if err != nil {
 		e.T.Fatal(err)
 	}

@@ -191,7 +191,7 @@ func TestUploadLinkAttachesFileWithoutOtherCredentials(t *testing.T) {
 
 	// The upload acted as the MCP token: audited with the token, via mcp.
 	var actor, token, via, details string
-	if err := e.App.DB.R.QueryRow(`SELECT actor_kind, coalesce(token_id, ''), via, details FROM audit_log WHERE action = 'attachment.upload' AND target_id = ?`, at.ID).
+	if err := e.App.DB.R.QueryRow(`SELECT actor_kind, actor_run, via, details FROM audit_events WHERE action = 'attachment.upload' AND target_id = ?`, at.ID).
 		Scan(&actor, &token, &via, &details); err != nil {
 		t.Fatal(err)
 	}
@@ -369,7 +369,7 @@ func TestUploadLinkOtherCredentials(t *testing.T) {
 		t.Fatalf("oauth upload %d %s", st, body)
 	}
 	var token string
-	if err := e.App.DB.R.QueryRow(`SELECT coalesce(token_id, '') FROM audit_log WHERE action = 'attachment.upload' AND target_id = ?`, at.ID).Scan(&token); err != nil || token != g.grantID {
+	if err := e.App.DB.R.QueryRow(`SELECT actor_run FROM audit_events WHERE action = 'attachment.upload' AND target_id = ?`, at.ID).Scan(&token); err != nil || token != g.grantID {
 		t.Fatalf("oauth upload audited as %q %v", token, err)
 	}
 	l = createUpload(t, cs, map[string]any{"item_id": it.ID})

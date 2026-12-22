@@ -443,8 +443,8 @@ func TestDeleteFolderWithViews(t *testing.T) {
 		{`SELECT count(*) FROM view_folders WHERE owner_id = 'usr_ann'`, "", "2"},
 		{`SELECT count(*) FROM event_outbox WHERE type = 'orbit.view.deleted.v1'`, "", "3"},
 		{`SELECT count(*) FROM event_outbox WHERE type = 'orbit.view_folder.deleted.v1'`, "", "3"},
-		{`SELECT count(*) FROM audit_log WHERE action = 'view.delete'`, "", "3"},
-		{`SELECT details FROM audit_log WHERE action = 'view_folder.delete'`, "",
+		{`SELECT count(*) FROM audit_events WHERE action = 'view.delete'`, "", "3"},
+		{`SELECT details FROM audit_events WHERE action = 'view_folder.delete'`, "",
 			`{"deleted_folders":3,"deleted_views":3,"mode":"delete_views","moved_folders":1,"moved_views":2}`},
 		{`SELECT group_concat(DISTINCT CASE scope WHEN '' THEN 'household' ELSE 'private' END) FROM changes WHERE seq > ? AND action = 'deleted'`, seq, "household"},
 	} {

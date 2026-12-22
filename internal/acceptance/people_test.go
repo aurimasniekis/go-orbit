@@ -485,7 +485,7 @@ func assertNoSecrets(t *testing.T, e *apptest.Env, logs *lockedBuffer, secrets [
 		}
 	}
 	var audits int
-	_ = e.App.DB.R.QueryRow(`SELECT count(*) FROM audit_log WHERE action LIKE 'person.%'`).Scan(&audits)
+	_ = e.App.DB.R.QueryRow(`SELECT count(*) FROM audit_events WHERE action LIKE 'person.%'`).Scan(&audits)
 	if audits == 0 {
 		t.Error("no person audit rows were checked")
 	}

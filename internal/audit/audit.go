@@ -5,8 +5,12 @@ package audit
 
 import (
 	"context"
+	"encoding/json"
 	"maps"
+	"net/netip"
 	"time"
+
+	goaudit "github.com/aurimasniekis/go-x/audit"
 
 	"github.com/aurimasniekis/go-orbit/internal/obs"
 	"github.com/aurimasniekis/go-orbit/internal/platform/ids"
@@ -76,11 +80,11 @@ func Via(ctx context.Context) string {
 	return "http"
 }
 
-// Record writes an entry using the principal and request metadata on ctx.
-// Pass the change's transaction so the audit row commits atomically with it.
-// For API-token callers it records that interactive steps (2FA,
-// re-authentication) were skipped.
-func Record(ctx context.Context, ex store.Execer, now time.Time, e Entry) error {
+// Record adds an entry to the audit chain, using the principal and request
+// metadata on ctx. It takes the change's transaction, so that the entry commits
+// atomically with it. For API-token callers the entry carries the token's ID,
+// which also says that interactive steps (2FA, re-authentication) were skipped.
+func Record(ctx context.Context, tx *store.Tx, now time.Time, e Entry) error {
 	a := ActorFrom(ctx)
 	m := reqmeta.From(ctx)
 	if e.Outcome == "" {
@@ -100,30 +104,37 @@ func Record(ctx context.Context, ex store.Execer, now time.Time, e Entry) error 
 			e.Details = d
 		}
 	}
-	details := "{}"
-	if len(e.Details) > 0 {
-		if b, err := obs.RedactJSON(e.Details); err == nil {
-			details = string(b)
-		}
-		if len(details) > maxDetailsBytes {
-			details = `{"truncated":true}`
-		}
-	}
-	skipped := 0
-	if a.Kind == "token" {
-		skipped = 1
-	}
-	_, err := ex.ExecContext(ctx, `INSERT INTO audit_log(id, at, actor_id, actor_kind, token_id, via, action, target_kind, target_id,
-		outcome, interactive_skipped, ip, user_agent, request_id, details) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		ids.NewAt(ids.Audit, now), now.UnixMilli(), actorID, actorKind, nullable(a.TokenID), Via(ctx), e.Action,
-		nullable(e.TargetKind), nullable(e.TargetID), e.Outcome, skipped, nullable(m.IP), nullable(m.UserAgent),
-		nullable(obs.RequestID(ctx)), details)
-	return err
+	ip, _ := netip.ParseAddr(m.IP) // the zero address is stored as no address
+	return store.AppendAudit(ctx, tx, goaudit.Event{
+		ID: ids.NewAt(ids.Audit, now), Time: now, Action: e.Action, Outcome: goaudit.Outcome(e.Outcome),
+		// The token ID goes in Run, the nearest field auditchain has for it.
+		Actor:   goaudit.Actor{Kind: actorKind, ID: actorID, Run: a.TokenID},
+		Target:  goaudit.Target{Kind: e.TargetKind, ID: e.TargetID},
+		Meta:    goaudit.Meta{RequestID: obs.RequestID(ctx), IP: ip, UserAgent: m.UserAgent, Via: Via(ctx)},
+		Details: details(e.Details),
+	})
 }
 
-func nullable(s string) any {
-	if s == "" {
+// details redacts and bounds the details of an entry. The values stay encoded,
+// so that they are stored exactly as redacted.
+func details(d map[string]any) map[string]any {
+	if len(d) == 0 {
 		return nil
 	}
-	return s
+	b, err := obs.RedactJSON(d)
+	if err != nil {
+		return nil
+	}
+	if len(b) > maxDetailsBytes {
+		return map[string]any{"truncated": true}
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return nil
+	}
+	out := make(map[string]any, len(raw))
+	for k, v := range raw {
+		out[k] = v
+	}
+	return out
 }

@@ -42,7 +42,7 @@ func TestSignInRateLimitedPerAccount(t *testing.T) {
 func TestSignInAuditKeepsSessionID(t *testing.T) {
 	e := apptest.Start(t)
 	var n int
-	if err := e.App.DB.R.QueryRow(`SELECT count(*) FROM audit_log WHERE action = 'auth.sign_in'
+	if err := e.App.DB.R.QueryRow(`SELECT count(*) FROM audit_events WHERE action = 'auth.sign_in'
 		AND json_extract(details, '$.session_id') IN (SELECT id FROM sessions)`).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +245,7 @@ func TestTokensShownOnceHashedLimitedRevocableAudited(t *testing.T) {
 		}
 	}
 	var leaked int
-	_ = e.App.DB.R.QueryRow(`SELECT count(*) FROM audit_log WHERE details LIKE ?`, "%"+created.Token[13:]+"%").Scan(&leaked)
+	_ = e.App.DB.R.QueryRow(`SELECT count(*) FROM audit_events WHERE details LIKE ?`, "%"+created.Token[13:]+"%").Scan(&leaked)
 	if leaked != 0 {
 		t.Fatal("token value in audit log")
 	}
@@ -256,7 +256,7 @@ func TestRootTokenWriteIsAuditedAsNonInteractive(t *testing.T) {
 	root := e.WithToken(e.CreateToken("terraform", true))
 	root.MustDo(http.MethodPost, "/users", map[string]any{"username": "bot-made", "role": "member"}, 201, nil)
 	var skipped int
-	_ = e.App.DB.R.QueryRow(`SELECT interactive_skipped FROM audit_log WHERE action = 'api.write' AND target_id = 'create-user'`).Scan(&skipped)
+	_ = e.App.DB.R.QueryRow(`SELECT actor_run != '' FROM audit_events WHERE action = 'api.write' AND target_id = 'create-user'`).Scan(&skipped)
 	if skipped != 1 {
 		t.Fatal("token write not audited with interactive_skipped")
 	}

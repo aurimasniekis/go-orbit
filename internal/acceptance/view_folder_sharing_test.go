@@ -278,7 +278,7 @@ func TestDeleteFolderWithViewsOverHTTP(t *testing.T) {
 		t.Fatalf("bob after delete: %+v", list.Items)
 	}
 	var n int
-	if err := e.App.DB.R.QueryRow(`SELECT count(*) FROM audit_log WHERE action = 'view.delete'`).Scan(&n); err != nil || n != 2 {
+	if err := e.App.DB.R.QueryRow(`SELECT count(*) FROM audit_events WHERE action = 'view.delete'`).Scan(&n); err != nil || n != 2 {
 		t.Fatalf("view.delete audit rows: %d %v", n, err)
 	}
 }

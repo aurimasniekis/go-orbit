@@ -278,7 +278,7 @@ func TestTelegramLinkCaptureAndButtons(t *testing.T) {
 	secret := strings.SplitN(tgToken, ":", 2)[1]
 	for _, q := range []string{
 		`SELECT count(*) FROM notifications WHERE instr(coalesce(last_error, ''), ?) > 0`,
-		`SELECT count(*) FROM audit_log WHERE instr(coalesce(details, ''), ?) > 0`,
+		`SELECT count(*) FROM audit_events WHERE instr(details, ?) > 0`,
 	} {
 		if n := countRows(t, e, q, secret); n != 0 {
 			t.Fatalf("token stored: %s", q)

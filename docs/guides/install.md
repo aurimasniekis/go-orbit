@@ -56,6 +56,7 @@ orbit admin token create --username you --name ci --grants items.read --expires 
 orbit admin token create --username you --name terraform --root  # every administrative permission
 orbit admin oauth-client create --name "My assistant" --redirect-uri https://app.example.com/callback --confidential
 orbit admin oauth-client list                                    # also update, rotate-secret and delete; see --help
+orbit admin audit verify                                         # check the hash chain of the audit log
 ```
 
 `orbit admin` creates a new database but never upgrades an existing one. After you move to a new version, start the

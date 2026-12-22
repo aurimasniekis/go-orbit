@@ -86,7 +86,17 @@ func checkAdminRefused(t *testing.T, db string) {
 
 func TestAdminRefusesOldDatabase(t *testing.T) {
 	t.Run("0.4.0", func(t *testing.T) {
-		checkAdminRefused(t, v040Env(t))
+		db := v040Env(t)
+		checkAdminRefused(t, db)
+		// Nor does audit verify, which only needs the schema to be current.
+		verifyFails(t, "needs an upgrade")
+		if _, errs, code := runCLI(t, "migrate"); code != 0 {
+			t.Fatalf("migrate: %d %s", code, errs)
+		}
+		if n := query(t, db, `SELECT count(*) FROM sqlite_master WHERE name LIKE 'audit_log%'`); n != "0" {
+			t.Fatalf("audit_log still there: %s", n)
+		}
+		verifyOK(t)
 	})
 	// As a server leaves it: in WAL mode, which the fixture, a backup, is not.
 	t.Run("0.4.0 in WAL mode", func(t *testing.T) {

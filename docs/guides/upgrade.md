@@ -49,7 +49,7 @@ This also holds for an `admin` command run in a new container from a newer image
   `database.backup_before_migrate: false` to switch this off. The copy holds the database only, not the secret key
   or the attachment files, so it does not replace step 2.
 - An existing copy with the same name is kept, not overwritten. Remove old `.pre-*.bak` files once the new
-  version works.
+  version works, unless you keep one for its [audit history](#the-audit-history-starts-anew).
 
 ### From 0.4 and older: a new migrations table
 
@@ -86,7 +86,8 @@ Authenticators, webhooks, calendars and push keep working.
   start until it succeeds. Until then the old secrets can still be read in the database file.
 - A value that the key cannot open stays as it is, with the warning `secrets.unreadable` in the log.
 - The `.bak` copies, and backups made by 0.4 and older, still hold authenticator secrets in the clear. Delete the
-  copies once the new version works, and keep older backups private.
+  copies once the new version works (but see [the audit history](#the-audit-history-starts-anew)), and keep older
+  backups private.
 
 ### From 0.4 and older: events and live updates
 
@@ -99,6 +100,19 @@ done:
 - Queued webhook deliveries are not touched: body, event id and signature stay the same.
 - Open tabs reconnect and catch up on what changed during the upgrade. A tab still on the 0.4 web UI keeps getting live
   updates until it is reloaded.
+
+### The audit history starts anew
+
+The audit log is now a hash chain ([security.md](security.md#audit-log)). The upgrade creates an empty one and drops
+the old audit log. **The old entries are not imported**: after the upgrade the API, MCP and the web UI list only what
+happened since.
+
+- The `.pre-<version>.bak` copy written before the upgrade keeps the old entries, in its table `audit_log`. **If you
+  need that history, keep the copy**, or a backup made before the upgrade: deleting it deletes the history. Store it
+  privately; a copy of a 0.4 database holds authenticator secrets in the clear (above).
+- With `database.backup_before_migrate: false` no copy is written. Back up first, or the old entries are gone.
+- To read them, open the copy with the `sqlite3` shell: `SELECT * FROM audit_log ORDER BY id`. Do not start a server
+  on the copy to do this: the new version would upgrade it.
 
 ### From 0.4 and older: single sign-on
 

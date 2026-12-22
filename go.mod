@@ -6,6 +6,8 @@ require (
 	github.com/SherClockHolmes/webpush-go v1.4.0
 	github.com/aurimasniekis/go-pulse v0.1.9
 	github.com/aurimasniekis/go-x/apperr v0.3.0
+	github.com/aurimasniekis/go-x/audit v0.3.1
+	github.com/aurimasniekis/go-x/auditchain v0.5.0
 	github.com/aurimasniekis/go-x/auth/oidc v0.2.1
 	github.com/aurimasniekis/go-x/auth/otp v0.2.0
 	github.com/aurimasniekis/go-x/auth/password v0.1.2

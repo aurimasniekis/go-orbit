@@ -73,7 +73,7 @@ func TestArrange(t *testing.T) {
 	if want := "A(3)\n  B(0)\n    C(0)"; tree != want {
 		t.Fatalf("tree:\n%s", tree)
 	}
-	if n := e.scalar(t, `SELECT count(*) FROM audit_log WHERE action = 'view.arrange'`); n != "1" {
+	if n := e.scalar(t, `SELECT count(*) FROM audit_events WHERE action = 'view.arrange'`); n != "1" {
 		t.Fatalf("audit rows %s", n)
 	}
 

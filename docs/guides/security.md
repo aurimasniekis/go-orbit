@@ -363,6 +363,29 @@ The audit log records who did what: the actor, the token id for token calls, the
 `pulse`, `telegram`, `system`), the client address, the request id, the action and its target. Read it at
 `GET /api/v1/audit` or with the `list_audit` tool (permission `audit.read`).
 
+Entries form a hash chain (go-x auditchain): each holds the SHA-256 hash of itself and of the entry before it. Check
+it on the server, also while it runs:
+
+```shell
+orbit admin audit verify
+orbit admin audit verify --head 1234:6f1c…   # a head printed by an earlier check
+```
+
+It prints the number of entries and the head, the newest entry as `SEQ:HASH`, and exits with an error when an entry
+was edited, deleted or reordered. It needs the database only, not the secret key.
+
+What the chain does not show on its own:
+
+- **Removal of the newest entries**, and **a rewrite of the whole chain** by someone who can write the database: the
+  hashes use no key. To notice either, keep the head somewhere those writers cannot reach (another machine, a log
+  service) and pass it as `--head` later: the check then fails unless that entry is still there with that hash.
+  Entries added after the head you kept are covered by the next head you keep.
+- That an entry was true when written, or that something was recorded at all.
+
+Restoring a backup takes the chain back with it: a head recorded after that backup no longer matches. Record a new one
+after a restore. The chain starts at the upgrade that introduced it
+([upgrade.md](upgrade.md#the-audit-history-starts-anew)).
+
 Recorded:
 
 - sign-in success and failure, the second-factor step, re-authentication, sign-out, session revocation;

@@ -357,9 +357,11 @@ func (s *Service) PurgeSessions(ctx context.Context) error {
 	return err
 }
 
-// auditDirect records an entry outside a business transaction (failures).
+// auditDirect records an entry that belongs to no change (failures), in a
+// transaction of its own. Never call it from inside a transaction: it would
+// wait for the writer that transaction holds.
 func (s *Service) auditDirect(ctx context.Context, e audit.Entry) {
-	if err := audit.Record(ctx, s.db.W, s.now(), e); err != nil {
+	if err := s.tx(ctx, func(tx *store.Tx) error { return audit.Record(ctx, tx, s.now(), e) }); err != nil {
 		s.log.WarnContext(ctx, "audit.write_failed", "action", e.Action, "err", err)
 	}
 }

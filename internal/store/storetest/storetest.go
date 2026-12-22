@@ -70,7 +70,7 @@ func (b *BusyCommits) retry(string, int, error) {
 func Records(t testing.TB, db *sql.DB) [3]int64 {
 	t.Helper()
 	var n [3]int64
-	if err := db.QueryRowContext(context.Background(), `SELECT (SELECT count(*) FROM audit_log), (SELECT count(*) FROM changes), (SELECT count(*) FROM event_outbox)`).
+	if err := db.QueryRowContext(context.Background(), `SELECT (SELECT count(*) FROM audit_events), (SELECT count(*) FROM changes), (SELECT count(*) FROM event_outbox)`).
 		Scan(&n[0], &n[1], &n[2]); err != nil {
 		t.Fatal(err)
 	}
