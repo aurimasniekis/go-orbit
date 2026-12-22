@@ -16,8 +16,8 @@ github.com/aurimasniekis/go-x/auth/password v0.1.2 h1:iuuYZpowQw7a2IAtl+FxdzJvnU
 github.com/aurimasniekis/go-x/auth/password v0.1.2/go.mod h1:w3V9rZlCrfrBzVarqbcY2o9arQ8mUhTeCYuzURObcy0=
 github.com/aurimasniekis/go-x/auth/session v0.4.0 h1:IpAcx6X2DaCsK0/a2cfMGLC0rWNft7+mg0cRvlGIXrM=
 github.com/aurimasniekis/go-x/auth/session v0.4.0/go.mod h1:A6suvC3ECU4CnHOPT9R+S+fzScrY8smCuFk8LkBgbLo=
-github.com/aurimasniekis/go-x/auth/sqlstore v0.4.0 h1:PPHEh0NnwVZjqHkNfFVdahmywhPxGugTncAN4nH1oKc=
-github.com/aurimasniekis/go-x/auth/sqlstore v0.4.0/go.mod h1:o16TeRGFIzYBT34DPFFwWS7vA52LXb97QahJz2OdVnE=
+github.com/aurimasniekis/go-x/auth/sqlstore v0.5.0 h1:Pm0nyxwN45iL679cWisBD2iNhi6cBj2ELa8d3BMQ9Ac=
+github.com/aurimasniekis/go-x/auth/sqlstore v0.5.0/go.mod h1:o16TeRGFIzYBT34DPFFwWS7vA52LXb97QahJz2OdVnE=
 github.com/aurimasniekis/go-x/auth/token v0.5.0 h1:gdgF48gPhalifQ1mdlCTn1wUzGk5AZndkgedkNwSlD4=
 github.com/aurimasniekis/go-x/auth/token v0.5.0/go.mod h1:4UCKoezkUOmjd7E2BAn7p88db5+br/xCD1zxpRhuxNM=
 github.com/aurimasniekis/go-x/backoff v0.2.0 h1:yXrxMitNe1Lm8tPmDYpLQiqJZIkCzcKJcxRGCDSGQNY=

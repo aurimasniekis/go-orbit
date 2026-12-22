@@ -9,7 +9,7 @@ require (
 	github.com/aurimasniekis/go-x/auth/oidc v0.2.1
 	github.com/aurimasniekis/go-x/auth/otp v0.2.0
 	github.com/aurimasniekis/go-x/auth/password v0.1.2
-	github.com/aurimasniekis/go-x/auth/sqlstore v0.4.0
+	github.com/aurimasniekis/go-x/auth/sqlstore v0.5.0
 	github.com/aurimasniekis/go-x/backoff v0.2.0
 	github.com/aurimasniekis/go-x/cli v0.2.1
 	github.com/aurimasniekis/go-x/clock v0.1.1

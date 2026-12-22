@@ -352,7 +352,7 @@ func (s *Service) PurgeSessions(ctx context.Context) error {
 	if _, err := s.db.W.ExecContext(ctx, `DELETE FROM sessions WHERE absolute_expires < ? OR revoked_at < ?`, cutoff, cutoff); err != nil {
 		return err
 	}
-	_, err := sqlstore.OIDCStates(s.db.SQLite()).Purge(ctx, s.now())
+	_, err := sqlstore.Purge(ctx, s.db.SQLite(), s.now(), sqlstore.PurgeOptions{Stores: sqlstore.NewStoreSet(sqlstore.StoreOIDCStates)})
 	return err
 }
 
