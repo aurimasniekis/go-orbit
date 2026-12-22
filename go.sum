@@ -50,6 +50,8 @@ github.com/aurimasniekis/go-x/logger v0.2.1 h1:fVUiDIRaA7muy9T7QiRtGw0zIJjlVhsrL
 github.com/aurimasniekis/go-x/logger v0.2.1/go.mod h1:cCa/cwbFaIprec6X8v2t3Fp9F7ppcDzBe3TDV80sWYY=
 github.com/aurimasniekis/go-x/mcpserver v0.4.1 h1:XYW3TscjIGkIxaoxQ5lZMhl8bTjHJ9tXBad5EXbb+4A=
 github.com/aurimasniekis/go-x/mcpserver v0.4.1/go.mod h1:0o9lxDJlaCzmKWOFUJIukotgeVYpDBwNnhltfGnuIww=
+github.com/aurimasniekis/go-x/mcpserver v0.5.0 h1:t+jgKVcPklDGx/06NvnCpJULy3HJVrg7ZeE3bMm9mag=
+github.com/aurimasniekis/go-x/mcpserver v0.5.0/go.mod h1:0o9lxDJlaCzmKWOFUJIukotgeVYpDBwNnhltfGnuIww=
 github.com/aurimasniekis/go-x/metrics v0.2.0 h1:HyCzIfG4xIor5FPXKS0VAhRfc4luJiCm536k3HVu1jk=
 github.com/aurimasniekis/go-x/metrics v0.2.0/go.mod h1:90x08C++LFiiWyJ5sF3mbrxPPSQaYC4mwyg0bFjUSLo=
 github.com/aurimasniekis/go-x/netpolicy v0.3.2 h1:zylQ+nZ65USdnKx39jCNPZm2cQpF34XUM8mRmdaNxhQ=
