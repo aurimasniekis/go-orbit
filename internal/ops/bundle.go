@@ -204,11 +204,17 @@ func RestoreAll(ctx context.Context, src, dst string, o RestoreOptions) (*Restor
 	res := &RestoreResult{}
 	stamp := time.Now().UTC().Format("20060102T150405Z")
 	keptKey := o.SecretKeyFile + ".replaced-" + stamp
+	keptBlobs := o.BlobDir + ".replaced-" + stamp
 	// As for the database, and before anything moves: a rename would replace
-	// the key an earlier restore kept.
+	// the key or the attachment folder an earlier restore kept.
 	if keyErr == nil {
 		if _, err := os.Lstat(keptKey); !errors.Is(err, os.ErrNotExist) {
 			return res, fmt.Errorf("%s already exists or cannot be checked; try the restore again", keptKey)
+		}
+	}
+	if blobsErr == nil && o.BlobDir != "" {
+		if _, err := os.Lstat(keptBlobs); !errors.Is(err, os.ErrNotExist) {
+			return res, fmt.Errorf("%s already exists or cannot be checked; try the restore again", keptBlobs)
 		}
 	}
 	moved, err := restoreDatabase(ctx, src, dst)
@@ -246,11 +252,10 @@ func RestoreAll(ctx context.Context, src, dst string, o RestoreOptions) (*Restor
 	}
 	if blobsErr == nil && o.BlobDir != "" {
 		if _, err := os.Stat(o.BlobDir); err == nil {
-			old := o.BlobDir + ".replaced-" + stamp
-			if err := os.Rename(o.BlobDir, old); err != nil {
+			if err := os.Rename(o.BlobDir, keptBlobs); err != nil {
 				return res, fmt.Errorf("move current attachment files aside: %w", err)
 			}
-			res.MovedBlobs = old
+			res.MovedBlobs = keptBlobs
 		}
 		if err := installBlobs(blobsDir, o.BlobDir); err != nil {
 			return res, fmt.Errorf("install attachment files: %w", err)

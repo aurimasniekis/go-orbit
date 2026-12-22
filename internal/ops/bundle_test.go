@@ -147,6 +147,67 @@ func TestRestoreAllKeepsEarlierKeys(t *testing.T) {
 	assertNoCopies(t, dbPath)
 }
 
+// TestRestoreAllRefusesTakenBlobsName: an attachment folder an earlier
+// restore kept is not replaced, and the refusal comes before the database
+// moves.
+func TestRestoreAllRefusesTakenBlobsName(t *testing.T) {
+	ctx := context.Background()
+	_, dbPath, blobs, key := dataDir(t)
+	bak := filepath.Join(t.TempDir(), "b.db")
+	if _, err := BackupAll(ctx, dbPath, bak, BackupOptions{BlobDir: blobs, SecretKeyFile: key}); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, key, []byte("current"))
+	current := readFile(t, dbPath)
+	listing := func(dir string) []string {
+		var out []string
+		err := filepath.WalkDir(dir, func(p string, _ os.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			rel, err := filepath.Rel(dir, p)
+			if err != nil {
+				return err
+			}
+			out = append(out, rel)
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	before := listing(blobs)
+	var taken []string
+	for i := range 60 {
+		name := blobs + ".replaced-" + time.Now().UTC().Add(time.Duration(i)*time.Second).Format("20060102T150405Z")
+		if err := os.Mkdir(name, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		writeFile(t, filepath.Join(name, "earlier"), []byte("earlier"))
+		taken = append(taken, name)
+	}
+	res, err := RestoreAll(ctx, bak, dbPath, RestoreOptions{BlobDir: blobs, SecretKeyFile: key})
+	if err == nil || !strings.Contains(err.Error(), "already exists") {
+		t.Fatalf("restore onto a taken attachment name: %+v %v", res, err)
+	}
+	if res.MovedDatabase != "" || res.MovedBlobs != "" || res.MovedKey != "" || res.BlobsRestored {
+		t.Fatalf("a refused restore moved: %+v", res)
+	}
+	if !bytes.Equal(readFile(t, dbPath), current) || string(readFile(t, key)) != "current" {
+		t.Fatal("a refused restore changed the data")
+	}
+	if got := listing(blobs); strings.Join(got, "\n") != strings.Join(before, "\n") {
+		t.Fatalf("attachment files changed: %v, was %v", got, before)
+	}
+	for _, name := range taken {
+		if string(readFile(t, filepath.Join(name, "earlier"))) != "earlier" {
+			t.Fatalf("%s was replaced", name)
+		}
+	}
+	assertNoCopies(t, dbPath)
+}
+
 func TestBackupWithExternalKey(t *testing.T) {
 	ctx := context.Background()
 	_, dbPath, blobs, key := dataDir(t)
