@@ -38,14 +38,19 @@ export function sessionUser(qc: QueryClient): string | undefined {
   return s?.authenticated && !s.limit ? s.user?.id : undefined
 }
 
-/** snapshot dehydrates the persisted queries; undefined when nobody is signed in. */
+/**
+ * snapshot dehydrates the persisted queries; undefined when nobody is signed in.
+ * A query whose refetch failed still has its last good data and is stored as
+ * successful: the server being unreachable must not drop it from the copy.
+ */
 export function snapshot(qc: QueryClient, now: number = Date.now()): Persisted | undefined {
   const userId = sessionUser(qc)
   if (!userId) return undefined
-  const state = dehydrate(qc, { shouldDehydrateQuery: (q) => q.state.status === 'success' && isPersisted(q.queryKey) })
+  const state = dehydrate(qc, { shouldDehydrateQuery: (q) => q.state.data !== undefined && isPersisted(q.queryKey) })
   state.mutations = []
   for (const q of state.queries) {
     delete (q as { meta?: unknown }).meta
+    if (q.state.status === 'error') q.state = { ...q.state, status: 'success', error: null, fetchFailureCount: 0, fetchFailureReason: null }
     if (q.queryKey[0] === 'session') {
       // The CSRF token and session id stay in memory only.
       const { csrf_token: _c, session_id: _s, ...rest } = q.state.data as SessionLike
@@ -71,6 +76,10 @@ export async function clearPersisted(dbName: string = DB_NAME): Promise<void> {
  * fetched first) only that user's copy is used, without the stored session;
  * without it (no connection) the stored session comes back too, so the app
  * opens signed in to read what it last saw.
+ *
+ * Restored lists are marked stale: the copy is written a moment after a
+ * change, so a quick reload can bring back one from before the last write.
+ * They show at once and are fetched again when there is a connection.
  */
 export async function restore(qc: QueryClient, opts: { userId?: string; now?: number; dbName?: string } = {}): Promise<boolean> {
   const dbName = opts.dbName ?? DB_NAME
@@ -88,6 +97,7 @@ export async function restore(qc: QueryClient, opts: { userId?: string; now?: nu
   }
   const state: DehydratedState = opts.userId ? { ...p.state, queries: p.state.queries.filter((q) => q.queryKey[0] !== 'session') } : p.state
   hydrate(qc, state)
+  void qc.invalidateQueries({ predicate: (q) => isPersisted(q.queryKey) && q.queryKey[0] !== 'session' })
   return true
 }
 
