@@ -295,8 +295,8 @@ func (s *Service) AuthenticateOAuthToken(ctx context.Context, raw string) (*Prin
 	// One attempt each, at most once a minute: a busy database must not hold
 	// up the request for this.
 	if now := s.now(); now.Sub(g.LastUsedAt) > time.Minute {
-		_, _ = s.db.W.ExecContext(ctx, `UPDATE auth_oauth_grants SET last_used_at = ? WHERE id = ?`, ms(now), g.ID)
-		_, _ = s.db.W.ExecContext(ctx, `UPDATE auth_oauth_clients SET last_used_at = ? WHERE id = ?`, ms(now), g.ClientID)
+		_ = s.oauthStore.TouchGrant(ctx, g.ID, now)
+		_ = s.oauthStore.MarkClientUsed(ctx, g.ClientID, now)
 	}
 	return p, nil
 }
