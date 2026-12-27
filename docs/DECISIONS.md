@@ -176,7 +176,7 @@ reserved label (a typo would change behaviour).
 **Decision.** A repeating item is an ordinary item with a rule (`repeat`). Finishing or skipping it creates the next
 item in the same transaction, linked by `repeat_prev_id`, which a unique index keeps to one next item. The pattern is
 counted from the item's dates when the rule was saved (`repeat_anchor`) and the slot it gave each item
-(`repeat_slot`), not from the current due date, though the current date is never given again. Missed slots give one next item, on the next future slot. The next item's
+(`repeat_slot`), not from the current due date, though the current date is never given again. An all-day item finished late also covers today's slot. Missed slots give one next item, on the next future slot. The next item's
 attachments are new rows that name the same stored files; the purge removes a file with its last row. Reopening deletes
 the next item only if nobody has touched it ([core-api.md](contracts/core-api.md#repeating-items)).
 **Why.** Each occurrence is a real item, with its own history, reminders, notes and calendar event, so lists, filters,

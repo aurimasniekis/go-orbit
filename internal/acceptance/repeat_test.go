@@ -169,6 +169,42 @@ func TestRepeatMoved(t *testing.T) {
 	}
 }
 
+// TestRepeatLate: finishing an all-day item late covers today's slot too; an
+// item with a time still to come today gets it.
+func TestRepeatLate(t *testing.T) {
+	for name, tc := range map[string]struct {
+		allDay       bool
+		rule         map[string]any
+		finish, want int // days after the item's date
+	}{
+		"all day, weekday": {true, every(1, "week", "weekdays", []string{"mon"}), 7, 14},
+		"all day, daily":   {true, every(1, "day"), 1, 2},
+		"timed, weekday":   {false, every(1, "week", "weekdays", []string{"mon"}), 7, 7},
+		"timed, daily":     {false, every(1, "day"), 1, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := start(t)
+			c := e.WithToken(e.CreateToken("clock", true))
+			// A Monday after the clock's now, at midnight or 10:00.
+			now := e.Clock.Now().UTC()
+			day := time.Date(now.Year(), now.Month(), now.Day()+14-(int(now.Weekday())+6)%7, 0, 0, 0, 0, time.UTC)
+			due := day
+			if !tc.allDay {
+				due = day.Add(10 * time.Hour)
+			}
+			it := createRep(t, c, map[string]any{"title": "Bins", "due_at": due, "all_day": tc.allDay, "repeat": tc.rule})
+			e.Clock.Set(day.AddDate(0, 0, tc.finish).Add(9 * time.Hour))
+			want := due.AddDate(0, 0, tc.want)
+			if got := getRep(t, c, it.ID); !sameTime(got.NextDueAt, want) {
+				t.Fatalf("next_due_at %v, want %v", got.NextDueAt, want)
+			}
+			if next := finishRep(t, c, it.ID); !sameTime(next.DueAt, want) {
+				t.Fatalf("next item due %v, want %v", next.DueAt, want)
+			}
+		})
+	}
+}
+
 // TestRepeatFineTimes: a date finer than a millisecond still moves on.
 func TestRepeatFineTimes(t *testing.T) {
 	e := start(t)
