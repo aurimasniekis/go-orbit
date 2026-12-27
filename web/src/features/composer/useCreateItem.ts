@@ -32,7 +32,7 @@ export function useComposerSubmit() {
         if (s.uploads.some((u) => u.status === 'uploading')) return { ok: false, error: 'Wait for the uploads to finish.' }
         if (s.uploads.some((u) => u.status === 'error')) return { ok: false, error: 'Remove or retry the upload that failed first.' }
       }
-      const kind = s.kind ?? composerStore.state.defaults.kind
+      const kind = s.kind ?? s.viewKind ?? composerStore.state.defaults.kind
       const built = buildCreateInput(s.text, {
         kind,
         now: new Date(),
@@ -42,7 +42,7 @@ export function useComposerSubmit() {
       })
       if (!built.ok) return built
       // A refused draft comes back as what it was sent as, wherever it is reopened.
-      const snapshot = { ...toDraft(s), kind }
+      const snapshot = { ...toDraft(s), viewKind: kind }
       resetDraft()
       if (!keepOpen) closeComposer()
       void createFromComposer(built.input).then(

@@ -293,7 +293,7 @@ function Body({ item, editor }: { item: Item; editor: ItemEditor }) {
               value={item.kind}
               onValueChange={(kind) => edit({ kind }, { immediate: true })}
               options={KIND_OPTIONS}
-              className="ml-2"
+              className="ml-2 pointer-coarse:[&_button]:h-11"
             />
           </DetailRow>
           <DetailRow icon={CircleDot} label="Status" htmlFor="insp-status">

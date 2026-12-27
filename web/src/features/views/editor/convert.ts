@@ -1,11 +1,13 @@
-import { etagFor, getItem, listItems, updateItem } from '@/features/items/api'
+import { etagFor, listItems, updateItem } from '@/features/items/api'
 import { ApiError, errorMessage } from '@/lib/api/client'
 import type { Item } from '@/lib/api/types'
+import { isQueued } from '@/lib/offline/items'
 
 /**
  * "Turn these items into notes" in the view settings. Each item gets the
  * normal update (so reminders that already passed stay silent); one that
- * cannot be changed is reported by name and the rest carry on.
+ * cannot be changed is reported by name and the rest carry on. It stops when
+ * a change cannot be sent: a bulk change does not go on into the offline queue.
  */
 
 /** tasksFilter narrows a view's filter to the items that are still tasks. */
@@ -28,27 +30,35 @@ export async function listTasks(filter: string, signal?: AbortSignal): Promise<I
 export interface Converted {
   changed: number
   failed: { title: string; reason: string }[]
+  /** Set when it stopped early: items not changed yet, and how many of them wait in the offline queue. */
+  stopped?: { left: number; queued: number }
 }
 
-async function toNote(item: Item): Promise<void> {
+/** 'skipped': no longer a task the view matches. */
+type Outcome = 'changed' | 'queued' | 'skipped'
+
+async function toNote(item: Item, filter: string): Promise<Outcome> {
+  const patch = async (it: Item): Promise<Outcome> => (isQueued(await updateItem(it.id, { kind: 'note' }, etagFor(it.revision))) ? 'queued' : 'changed')
   try {
-    await updateItem(item.id, { kind: 'note' }, etagFor(item.revision))
+    return await patch(item)
   } catch (e) {
     if (!(e instanceof ApiError && e.status === 412)) throw e
-    // Changed since it was listed: apply to the latest copy, once.
-    const latest = await getItem(item.id)
-    await updateItem(item.id, { kind: 'note' }, etagFor(latest.revision))
+    // Changed since it was listed: apply to the latest copy, once, if it is still here.
+    const latest = (await listTasks(filter)).find((i) => i.id === item.id)
+    return latest ? patch(latest) : 'skipped'
   }
 }
 
-export async function turnIntoNotes(items: readonly Item[]): Promise<Converted> {
+export async function turnIntoNotes(items: readonly Item[], filter: string): Promise<Converted> {
   const out: Converted = { changed: 0, failed: [] }
   // One at a time: a large view must not run into the rate limit.
-  for (const item of items) {
+  for (const [i, item] of items.entries()) {
     try {
-      await toNote(item)
-      out.changed++
+      const outcome = await toNote(item, filter)
+      if (outcome === 'queued') return { ...out, stopped: { left: items.length - i, queued: 1 } }
+      if (outcome === 'changed') out.changed++
     } catch (e) {
+      if (e instanceof ApiError && e.status === 0) return { ...out, stopped: { left: items.length - i, queued: 0 } }
       out.failed.push({ title: item.title || 'Untitled', reason: errorMessage(e) })
     }
   }
@@ -59,7 +69,12 @@ export const countItems = (n: number) => `${n} ${n === 1 ? 'item' : 'items'}`
 
 /** convertSummary says how many changed and names every one that did not. */
 export function convertSummary(r: Converted): string {
-  const done = `Turned ${countItems(r.changed)} into ${r.changed === 1 ? 'a note' : 'notes'}.`
-  if (!r.failed.length) return done
-  return `${done} Could not change ${r.failed.map((f) => `“${f.title}” (${f.reason})`).join(', ')}.`
+  let out = `Turned ${countItems(r.changed)} into ${r.changed === 1 ? 'a note' : 'notes'}.`
+  if (r.failed.length) out += ` Could not change ${r.failed.map((f) => `“${f.title}” (${f.reason})`).join(', ')}.`
+  if (r.stopped) {
+    const { left, queued } = r.stopped
+    out += ` Stopped because a change could not be sent: ${countItems(left)} ${left === 1 ? 'is' : 'are'} left.`
+    if (queued) out += ` ${queued} of them is waiting to sync.`
+  }
+  return out
 }

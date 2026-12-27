@@ -102,10 +102,11 @@ export function createItemActions(qc: QueryClient, opts: { undoMs?: number } = {
   async function reopen(item: Item, status: ItemStatus = 'open') {
     await optimistic(
       item.id,
-      () => patchItemInCaches(qc, item.id, (it) => applyPatch(it, { status })),
+      () => patchItemInCaches(qc, item.id, (it) => applyPatch(it, { status: isNote(it) ? 'open' : status })),
       async () => {
         const res = await reopenItem(item.id)
-        if (status === 'open' || res.status === status) return res
+        // Turned into a note since: it has no earlier status to go back to.
+        if (status === 'open' || res.status === status || isNote(res)) return res
         return updateItem(item.id, { status }, etagFor(res.revision))
       },
     )

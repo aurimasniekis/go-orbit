@@ -25,6 +25,8 @@ export interface Draft {
   attachments: DraftAttachment[]
   /** Task or note, when the user used the switch; unset follows the view. */
   kind?: 'task' | 'note'
+  /** The view's kind as shown when the draft was written; used while `kind` is unset. */
+  viewKind?: 'task' | 'note'
   /** The view's starting text, while it is all there is. */
   startText?: string
 }
@@ -57,6 +59,7 @@ export function loadDraft(store: Storage | undefined = storage()): Draft {
       dateRoles: d.dateRoles && typeof d.dateRoles === 'object' ? d.dateRoles : {},
       attachments: Array.isArray(d.attachments) ? d.attachments.filter((a) => a && typeof a.id === 'string') : [],
       ...(d.kind === 'task' || d.kind === 'note' ? { kind: d.kind } : {}),
+      ...(d.viewKind === 'task' || d.viewKind === 'note' ? { viewKind: d.viewKind } : {}),
       ...(typeof d.startText === 'string' ? { startText: d.startText } : {}),
     }
   } catch {

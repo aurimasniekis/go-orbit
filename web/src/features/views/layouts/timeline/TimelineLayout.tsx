@@ -152,6 +152,7 @@ function Entry({ e, p, tone, past, undated }: { e: TimelineEntry; p: LayoutProps
           }}
           className={cn('flex h-8 min-w-0 items-center gap-2 rounded-md px-2.5 text-left text-[13px] transition-opacity hover:opacity-90 pointer-coarse:h-10', toneBar[tone])}
         >
+          {isNote(item) && <NoteMarker item={item} />}
           <span className="min-w-0 flex-1 truncate">
             {e.kind === 'end' ? 'Ends · ' : ''}
             {item.title}

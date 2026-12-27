@@ -8,6 +8,7 @@ import { Segmented } from '@/components/ui/segmented'
 import { invalidateAfterWrite } from '@/features/items/mutations'
 import { announce } from '@/lib/announce'
 import { qk } from '@/lib/api/queries'
+import { useSession } from '@/lib/session'
 import type { NewItemOptions } from '../options'
 import { convertSummary, countItems, listTasks, turnIntoNotes } from './convert'
 import { Row, Section } from './sections'
@@ -30,7 +31,7 @@ export function NewItemsSection({ value, onChange, filter }: NewItemsSectionProp
   return (
     <Section title="New items" className="mt-5">
       <Row label="New items here are">
-        <Segmented label="New items here are" value={value.kind} onValueChange={(kind) => onChange({ ...value, kind })} options={KINDS} />
+        <Segmented label="New items here are" value={value.kind} onValueChange={(kind) => onChange({ ...value, kind })} options={KINDS} className="pointer-coarse:[&_button]:h-11" />
       </Row>
       <Row label="Starting text" htmlFor={id}>
         <Input id={id} className="w-44" value={value.text} maxLength={200} placeholder="#links" autoCapitalize="none" onChange={(e) => onChange({ ...value, text: e.target.value })} />
@@ -48,14 +49,18 @@ function Convert({ filter }: { filter: string }) {
   const [busy, setBusy] = React.useState(false)
   const [result, setResult] = React.useState<{ text: string; failed: boolean } | null>(null)
   const n = tasks.data?.length ?? 0
+  const me = useSession().data?.user?.id
+  // Household items and items that mention you are editable, so they are converted too.
+  const others = me ? (tasks.data ?? []).filter((i) => i.owner_id !== me).length : 0
 
   const run = async () => {
     setConfirm(false)
     setBusy(true)
-    const r = await turnIntoNotes(tasks.data ?? [])
+    const r = await turnIntoNotes(tasks.data ?? [], filter)
     const text = convertSummary(r)
-    setResult({ text, failed: r.failed.length > 0 })
-    announce(text, r.failed.length ? 'error' : 'success')
+    const failed = r.failed.length > 0 || !!r.stopped
+    setResult({ text, failed })
+    announce(text, failed ? 'error' : 'success')
     invalidateAfterWrite(qc)
     await qc.invalidateQueries({ queryKey: qk.items })
     setBusy(false)
@@ -78,7 +83,12 @@ function Convert({ filter }: { filter: string }) {
         open={confirm}
         onOpenChange={setConfirm}
         title={`Turn ${countItems(n)} into notes?`}
-        description="This happens now, without saving the view. Notes have no checkmark; done and in-progress items become open notes. You can turn any of them back into a task."
+        description={
+          <>
+            This happens now, without saving the view. Notes have no checkmark; done and in-progress items become open notes. You can turn any of them back into a task.
+            {others > 0 && <span className="mt-2 block">Includes {countItems(others)} owned by others.</span>}
+          </>
+        }
         confirmLabel="Turn into notes"
         onConfirm={run}
       />

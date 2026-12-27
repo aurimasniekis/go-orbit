@@ -34,8 +34,10 @@ swipe to the right, a drag into a Done or In progress column and a tap in the Ai
   composer then starts on Note while that view is open, also offline and from the command palette's quick capture.
   **Starting text** (for example `#links`) is put in the empty composer, so that new items match the view's filter.
 - **Convert what is already there:** **Turn the N items here into notes**, in the same section, changes every task the
-  view's filter matches, after a confirmation. It happens at once, without saving the view, and names any item it
-  could not change. Reminders that already passed are not sent again.
+  view's filter matches, after a confirmation, which says how many of them others own. It happens at once, without
+  saving the view, and names any item it could not change. An item that changed meanwhile and no longer matches is left
+  alone. If a change cannot be sent (for example the connection drops), it stops and says how many were changed and how
+  many are left. Reminders that already passed are not sent again.
 
 For a link list, start from the **Notes & links** template.
 

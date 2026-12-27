@@ -36,6 +36,20 @@ describe('notes have no done state', () => {
     expect(toastMock).toHaveBeenLastCalledWith(expect.stringContaining('no done state'), {})
   })
 
+  it('the Undo of a completed item sends no status once it is a note', async () => {
+    const qc = new QueryClient()
+    const actions = createItemActions(qc)
+    const task = makeItem({ status: 'in_progress' })
+    fetchMock.mockResolvedValueOnce(jsonResponse(200, makeItem({ status: 'done', revision: 2 })))
+    await actions.complete(task)
+    const undo = (toastMock.mock.calls[0] as unknown as [string, { action: { onClick: () => void } }])[1].action.onClick
+    fetchMock.mockClear()
+    undo()
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalled())
+    await new Promise((r) => setTimeout(r, 20))
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+  })
+
   it('shows the note icon, not a checkbox, with a link icon for a link', () => {
     const { rerender } = render(<ItemCheck item={makeItem({ kind: 'note' })} onToggle={() => {}} />)
     expect(screen.queryByRole('checkbox')).toBeNull()

@@ -22,6 +22,9 @@ export function setViewDefaults(d: NewItemDefaults): () => void {
 
 export const currentViewDefaults = (): NewItemDefaults => viewDefaults
 
+/** withViewText puts the view's starting text before captured text, so the item matches the view. */
+export const withViewText = (text: string) => (viewDefaults.text ? `${viewDefaults.text} ${text}` : text)
+
 export interface ComposerState {
   open: boolean
   /** Prefilled text, e.g. the palette query ("Capture: …"). Empty keeps the saved draft. */
@@ -74,15 +77,19 @@ export interface CreatedItem {
   kind?: 'task' | 'note'
 }
 
-export type Navigate = (to: string, search?: Record<string, string>) => void
+export type Navigate = (to: string, search?: Record<string, string>, keepSearch?: boolean) => void
 export type ItemOpener = (item: CreatedItem, navigate: Navigate) => void
 
 /**
  * defaultItemOpener opens the item's inspector (`?item=itm_…`) on the smart
  * view it shows up in: Today when it is due or starts before tomorrow,
  * Upcoming when later, else Anytime. A note is not in Anytime, and is in
- * Today only on its own day: otherwise it opens over the current page.
+ * Today only on its own day: otherwise it opens over the current page, or in
+ * Search when this page has no item panel.
  */
+/** Pages that show the item panel. */
+const PANEL_PATH = /^\/(inbox|today|upcoming|anytime|trash|mcp|search|(views|folders)\/[^/]+)\/?$/
+
 export const defaultItemOpener: ItemOpener = (item, navigate) => {
   const at = item.due_at ?? item.start_at
   const tomorrow = new Date()
@@ -91,7 +98,10 @@ export const defaultItemOpener: ItemOpener = (item, navigate) => {
     const today = new Date()
     today.setHours(0, 0, 0, 0)
     if (!at || new Date(at) < today) {
-      navigate(window.location.pathname, { item: item.id })
+      const here = window.location.pathname
+      // Keep the current page's own parameters (the Search query).
+      if (PANEL_PATH.test(here)) navigate(here, { item: item.id }, true)
+      else navigate('/search', { item: item.id })
       return
     }
   }
