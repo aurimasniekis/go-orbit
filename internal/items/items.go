@@ -552,60 +552,10 @@ func (s *Service) Create(ctx context.Context, in CreateItemInput, o CreateOption
 				return err
 			}
 		}
-		id = ids.NewAt(ids.Item, now)
-		var triaged, completed any
-		if source == "user" || o.Triaged {
-			triaged = domain.MS(now)
-		}
-		if f.status == "done" {
-			completed = domain.MS(now)
-		}
-		place, lat, lng := placeCols(f.place)
-		if _, err := tx.ExecContext(ctx, `INSERT INTO items(id, owner_id, title, body_md, status, labels, tags, mentions, due_at, start_at, end_at,
-			all_day, place, place_lat, place_lng, source, source_meta, source_event_id, triaged_at, completed_at, visibility, sort_key, created_at, updated_at, kind)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			id, owner, f.title, f.body, f.status, jsonText(f.labels), jsonText(f.tags), jsonText(f.mentions), nullTime(f.due), nullTime(f.start),
-			nullTime(f.end), f.allDay, place, lat, lng, source, jsonText(f.meta), domain.NullString(o.SourceEventID), triaged, completed,
-			f.visibility, f.sortKey, domain.MS(now), domain.MS(now), f.kind); err != nil {
-			if domain.IsForeignKey(err) {
-				return domain.Invalid("owner_id", "unknown user")
-			}
+		var err error
+		if id, err = s.insertTx(ctx, tx, now, f, insert{owner: owner, source: source, sourceEventID: o.SourceEventID, triaged: o.Triaged,
+			reminders: in.Reminders, attachmentIDs: in.AttachmentIDs}); err != nil {
 			return err
-		}
-		if err := s.writeIndexes(ctx, tx, now, id, f); err != nil {
-			return err
-		}
-		if len(in.Reminders) > 0 {
-			for i := range in.Reminders {
-				in.Reminders[i].ID = ""
-			}
-			if err := reminders.ReplaceTx(ctx, tx, now, itemTimes(id, owner, f), in.Reminders); err != nil {
-				return err
-			}
-		}
-		if len(in.AttachmentIDs) > 0 {
-			uid := p.UserID
-			if err := attachments.LinkTx(ctx, tx, now, id, uid, in.AttachmentIDs); err != nil {
-				return err
-			}
-		}
-		if err := s.mentionsSaved(ctx, tx, now, id, owner, true, f); err != nil {
-			return err
-		}
-		if err := domain.Audit(ctx, tx, now, "item.create", "item", id, map[string]any{"source": source}); err != nil {
-			return err
-		}
-		if err := changes.Record(ctx, tx, now, changes.Change{Kind: changes.KindItem, ID: id, Action: changes.Created, OwnerID: owner,
-			Household: f.visibility == "household"}); err != nil {
-			return err
-		}
-		if err := s.Events.Append(ctx, tx, now, EvCreated, id, s.event(id, f, source)); err != nil {
-			return err
-		}
-		if f.status == "done" {
-			if err := s.Events.Append(ctx, tx, now, EvCompleted, id, s.event(id, f, source)); err != nil {
-				return err
-			}
 		}
 		if idem != nil {
 			if _, err := tx.ExecContext(ctx, `INSERT INTO idempotency_keys(principal, key, request_hash, item_id, created_at) VALUES (?, ?, ?, ?, ?)`,
@@ -627,6 +577,75 @@ func (s *Service) Create(ctx context.Context, in CreateItemInput, o CreateOption
 		return nil, domain.Conflict("the item created with this Idempotency-Key was deleted; use a new key")
 	}
 	return it, err
+}
+
+// insert is a new item's data besides its fields.
+type insert struct {
+	owner, source, sourceEventID string
+	triaged                      bool
+	reminders                    []reminders.ReminderInput
+	attachmentIDs                []string
+}
+
+// insertTx writes a new item with validated fields and everything that goes
+// with it: index rows, reminders, attachments, mentions, audit entry, change
+// and events. It returns the item's id.
+func (s *Service) insertTx(ctx context.Context, tx *sql.Tx, now time.Time, f *fields, in insert) (string, error) {
+	id := ids.NewAt(ids.Item, now)
+	var triaged, completed any
+	if in.source == "user" || in.triaged {
+		triaged = domain.MS(now)
+	}
+	if f.status == "done" {
+		completed = domain.MS(now)
+	}
+	place, lat, lng := placeCols(f.place)
+	if _, err := tx.ExecContext(ctx, `INSERT INTO items(id, owner_id, title, body_md, status, labels, tags, mentions, due_at, start_at, end_at,
+		all_day, place, place_lat, place_lng, source, source_meta, source_event_id, triaged_at, completed_at, visibility, sort_key, created_at, updated_at, kind)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, in.owner, f.title, f.body, f.status, jsonText(f.labels), jsonText(f.tags), jsonText(f.mentions), nullTime(f.due), nullTime(f.start),
+		nullTime(f.end), f.allDay, place, lat, lng, in.source, jsonText(f.meta), domain.NullString(in.sourceEventID), triaged, completed,
+		f.visibility, f.sortKey, domain.MS(now), domain.MS(now), f.kind); err != nil {
+		if domain.IsForeignKey(err) {
+			return "", domain.Invalid("owner_id", "unknown user")
+		}
+		return "", err
+	}
+	if err := s.writeIndexes(ctx, tx, now, id, f); err != nil {
+		return "", err
+	}
+	if len(in.reminders) > 0 {
+		for i := range in.reminders {
+			in.reminders[i].ID = ""
+		}
+		if err := reminders.ReplaceTx(ctx, tx, now, itemTimes(id, in.owner, f), in.reminders); err != nil {
+			return "", err
+		}
+	}
+	if len(in.attachmentIDs) > 0 {
+		if err := attachments.LinkTx(ctx, tx, now, id, auth.FromContext(ctx).UserID, in.attachmentIDs); err != nil {
+			return "", err
+		}
+	}
+	if err := s.mentionsSaved(ctx, tx, now, id, in.owner, true, f); err != nil {
+		return "", err
+	}
+	if err := domain.Audit(ctx, tx, now, "item.create", "item", id, map[string]any{"source": in.source}); err != nil {
+		return "", err
+	}
+	if err := changes.Record(ctx, tx, now, changes.Change{Kind: changes.KindItem, ID: id, Action: changes.Created, OwnerID: in.owner,
+		Household: f.visibility == "household"}); err != nil {
+		return "", err
+	}
+	if err := s.Events.Append(ctx, tx, now, EvCreated, id, s.event(id, f, in.source)); err != nil {
+		return "", err
+	}
+	if f.status == "done" {
+		if err := s.Events.Append(ctx, tx, now, EvCompleted, id, s.event(id, f, in.source)); err != nil {
+			return "", err
+		}
+	}
+	return id, nil
 }
 
 // IdempotencyTTL is how long an Idempotency-Key is remembered.
