@@ -366,7 +366,8 @@ func (s *Server) MCPServer(fixedToken string) *sdk.Server {
 			"attach with base64 or a public URL is only for files of a few KB). Read orbit://label-keys first and reuse existing label " +
 			"keys, values and tags. Items you create land in the user's Inbox for review. " +
 			"An item is a task by default; set kind note for something to keep rather than do, such as a link, a reference or an idea: a note " +
-			"is never done (archive it instead). Read tools are safe; tools marked [changes data] or " +
+			"is never done (archive it instead). For a chore or anything else that comes back, set repeat on one item: completing it creates the next, " +
+			"so do not create it again yourself; skip_item moves on without doing it. Read tools are safe; tools marked [changes data] or " +
 			"[DESTRUCTIVE] modify the user's records, so confirm intent before deleting.",
 	})
 	for _, t := range s.tools {

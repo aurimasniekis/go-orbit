@@ -8,6 +8,11 @@ generated from Conventional Commits by the release workflow.
 
 ### Features
 
+- Items can repeat (`repeat`): every few days, weeks, months or years on a fixed schedule, or counted from when they were
+  finished. Finishing one, from anywhere, creates the next with the same details, offset reminders and files; the files
+  are shared, not copied. `skip-item` (MCP `skip_item`) moves on without doing it, and reopening takes the next one
+  back if nobody has changed it. It works in the API, MCP and Pulse rules, with a `repeats` filter field; the web app
+  does not show the rule yet.
 - Items are tasks or notes (`kind`). A note is something to keep that is never done: it is `open` or `archived`, is
   not in Anytime or on the app badge, shows in Today only on its own date, and its notifications have no Done action.
   `kind` works in the API, capture, MCP, filters and Pulse rules; the web app does not use it yet. Existing items are

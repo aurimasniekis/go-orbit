@@ -53,7 +53,8 @@ Each time an item is created or updated, in the same transaction:
   `when`. A persona that is skipped fires on the first later save where both hold.
 - An `item.mentioned` event is written for each new mention (`events.md`), and an `item.mention` audit entry.
 
-"Newly" means once per mention: later edits do not fire again, but removing the mention and adding it back does.
+"Newly" means once per mention: later edits do not fire again, but removing the mention and adding it back does. The
+next item of a repeating one is not a new mention: the people the finished item mentioned keep access, and nothing fires.
 Handles that match no person are stored on the item and returned by `list-mentions`, and fire nothing.
 
 Visibility everywhere (lists, search, facets, attachments, `GET /watch`) is: own items, household items, and items

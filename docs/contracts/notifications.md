@@ -37,6 +37,8 @@ in `events.md`.
 Items carry `reminders: [Reminder]`. `create-item` accepts `reminders: [{ at | offset, anchor?, channels? }]`
 (at most 20). `update-item` accepts `reminders` with replace semantics: entries with an `id` keep and redefine that
 reminder, entries without one are added, the item's other reminders are deleted; omit the field to leave them.
+The next item of a repeating one gets copies of the offset reminders. A copy whose time has already passed is `fired`
+from the start and sends nothing. Reminders at a fixed time (Snooze adds those too) and snoozes are not copied.
 The filter field `has_reminders` is true when an item has any reminder.
 
 | Operation | Method and path | MCP | Notes |

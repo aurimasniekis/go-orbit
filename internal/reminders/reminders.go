@@ -316,15 +316,20 @@ func recordReminder(ctx context.Context, tx *sql.Tx, now time.Time, id, action s
 }
 
 func insertTx(ctx context.Context, tx *sql.Tx, now time.Time, it ItemTimes, sp spec) (string, error) {
-	id := ids.NewAt(ids.Reminder, now)
 	fire := scheduleAt(sp.at, sp.anchor, sp.offset, it)
 	if err := checkFire(fire); err != nil {
 		return "", err
 	}
-	next := nextFire(fire, nil, nil, it.Status)
-	if _, err := tx.ExecContext(ctx, `INSERT INTO reminders(id, item_id, at, anchor, offset_ms, channels, fire_at, next_fire_at, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, it.ID, nullMS(sp.at), domain.NullString(sp.anchor), nullMS(sp.offset), jsonText(sp.channels),
-		nullMS(fire), nullMS(next), domain.MS(now), domain.MS(now)); err != nil {
+	return insertRow(ctx, tx, now, it, sp, fire, nil)
+}
+
+// insertRow writes a new reminder that fires at fire, or that already fired.
+func insertRow(ctx context.Context, tx *sql.Tx, now time.Time, it ItemTimes, sp spec, fire, fired *int64) (string, error) {
+	id := ids.NewAt(ids.Reminder, now)
+	next := nextFire(fire, nil, fired, it.Status)
+	if _, err := tx.ExecContext(ctx, `INSERT INTO reminders(id, item_id, at, anchor, offset_ms, channels, fire_at, fired_at, next_fire_at, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, id, it.ID, nullMS(sp.at), domain.NullString(sp.anchor), nullMS(sp.offset), jsonText(sp.channels),
+		nullMS(fire), nullMS(fired), nullMS(next), domain.MS(now), domain.MS(now)); err != nil {
 		return "", err
 	}
 	return id, recordReminder(ctx, tx, now, id, changes.Created, it)
@@ -451,6 +456,44 @@ func SkipPassedTx(ctx context.Context, tx *sql.Tx, now time.Time, itemID string)
 	_, err := tx.ExecContext(ctx, `UPDATE reminders SET fired_at = next_fire_at, next_fire_at = NULL, updated_at = ?, revision = revision + 1
 		WHERE item_id = ? AND next_fire_at IS NOT NULL AND next_fire_at <= ?`, domain.MS(now), itemID, domain.MS(now))
 	return err
+}
+
+// CopyTx gives item to the offset reminders of item from, the one before it in
+// a repeating series. Reminders at a fixed time stay behind (Snooze makes
+// those too), and so does a snooze. One whose time has already passed is
+// copied as fired, so it does not go off at once.
+func CopyTx(ctx context.Context, tx *sql.Tx, now time.Time, from string, to ItemTimes) error {
+	rows, err := listRows(ctx, tx, `r.item_id = ? AND r.offset_ms IS NOT NULL`, from)
+	if err != nil {
+		return err
+	}
+	for _, r := range rows {
+		sp := spec{anchor: r.anchor, offset: r.offset, channels: r.Channels}
+		fire := scheduleAt(nil, sp.anchor, sp.offset, to)
+		if checkFire(fire) != nil {
+			continue // at the end of the calendar: finishing the item matters more
+		}
+		var fired *int64
+		if fire != nil && *fire <= domain.MS(now) {
+			fired = fire
+		}
+		if _, err := insertRow(ctx, tx, now, to, sp, fire, fired); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// OnlyCopied reports whether item to still has exactly the reminders CopyTx
+// gave it at the given time: none added, changed, snoozed or removed. One that
+// has only fired is not a change.
+func OnlyCopied(ctx context.Context, tx *sql.Tx, from, to string, at time.Time) (bool, error) {
+	var changed bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM reminders WHERE item_id = ?1 AND (created_at != ?3 OR offset_ms IS NULL
+			OR snoozed_until IS NOT NULL OR (revision > 1 AND NOT (revision = 2 AND fired_at IS updated_at))))
+		OR (SELECT count(*) FROM reminders WHERE item_id = ?1) <
+			(SELECT count(*) FROM reminders WHERE item_id = ?2 AND offset_ms IS NOT NULL AND created_at <= ?3)`, to, from, domain.MS(at)).Scan(&changed)
+	return !changed, err
 }
 
 // ---------- reminder operations ----------

@@ -38,19 +38,20 @@ import (
 	"github.com/aurimasniekis/go-orbit/internal/platform/ids"
 	"github.com/aurimasniekis/go-orbit/internal/query"
 	"github.com/aurimasniekis/go-orbit/internal/reminders"
+	"github.com/aurimasniekis/go-orbit/internal/repeat"
 	"github.com/aurimasniekis/go-orbit/internal/store"
 )
 
 // Events.
 var (
 	EvCreated = events.Register(events.Kind{Entity: "item", Action: "created", Version: 1,
-		Trigger: "An item is created (UI, API, MCP, capture, Pulse or Telegram).", Example: ItemEvent{}})
+		Trigger: "An item is created (UI, API, MCP, capture, Pulse or Telegram), or a repeating item is finished or skipped and this is the next one (it has previous_item_id).", Example: ItemEvent{}})
 	EvUpdated = events.Register(events.Kind{Entity: "item", Action: "updated", Version: 1,
-		Trigger: "An item changes, except a change to done (see item.completed).", Example: ItemEvent{}})
+		Trigger: "An item changes, except a change to done (see item.completed). A repeating item that was skipped has next_item_id.", Example: ItemEvent{}})
 	EvCompleted = events.Register(events.Kind{Entity: "item", Action: "completed", Version: 1,
-		Trigger: "An item's status changes to done.", Example: ItemEvent{}})
+		Trigger: "An item's status changes to done. When that created the next item of a repeating one, it has next_item_id.", Example: ItemEvent{}})
 	EvDeleted = events.Register(events.Kind{Entity: "item", Action: "deleted", Version: 1,
-		Trigger: "An item is deleted for good: from the trash (delete-forever, empty-trash) or by the purge trash.retention after it was trashed (the payload is its last state).", Example: ItemEvent{}})
+		Trigger: "An item is deleted for good: from the trash (delete-forever, empty-trash) or by the purge trash.retention after it was trashed (the payload is its last state); or reopening a repeating item takes back the next one, which nobody had changed.", Example: ItemEvent{}})
 )
 
 // Limits.
@@ -91,6 +92,9 @@ type Saved struct {
 	ItemID  string
 	OwnerID string
 	Created bool
+	// PreviousID is set on a created item that is the next one of a repeating
+	// item: whoever that item mentioned was told already.
+	PreviousID string
 	// Handles are the mentioned handles: the mentions field plus @handle
 	// tokens in the title and notes, lower-case and without duplicates.
 	Handles []string
@@ -140,7 +144,7 @@ func (s *Service) saved(ctx context.Context, tx *sql.Tx, id, owner string, creat
 			if r := rm[id]; r != nil {
 				it.Reminders = r
 			}
-			return it, nil
+			return it, s.withSeries(ctx, tx, []*Item{it})
 		}}
 }
 
@@ -149,18 +153,18 @@ func New(d domain.Deps) *Service { return &Service{Deps: d} }
 
 const cols = `i.id, i.owner_id, i.title, i.body_md, i.status, i.labels, i.tags, i.mentions, i.due_at, i.start_at, i.end_at, i.all_day,
 	i.place, i.source, i.source_meta, i.source_event_id, i.triaged_at, i.completed_at, i.visibility, i.sort_key, i.created_at, i.updated_at, i.revision,
-	i.trashed_at, i.trashed_by, i.kind`
+	i.trashed_at, i.trashed_by, i.kind, i.repeat, i.repeat_anchor, i.repeat_slot, i.repeat_prev_id`
 
 func scanItem(sc store.Scanner, extra ...any) (Item, error) {
 	var it Item
 	var lab, tags, ments, meta string
 	var place, eventID sql.NullString
-	var due, start, end, triaged, completed, trashed sql.NullInt64
-	var trashedBy sql.NullString
+	var due, start, end, triaged, completed, trashed, slot sql.NullInt64
+	var trashedBy, rule, anchor, previous sql.NullString
 	var created, updated int64
 	dest := []any{&it.ID, &it.OwnerID, &it.Title, &it.BodyMD, &it.Status, &lab, &tags, &ments, &due, &start, &end, &it.AllDay,
 		&place, &it.Source, &meta, &eventID, &triaged, &completed, &it.Visibility, &it.SortKey, &created, &updated, &it.Revision,
-		&trashed, &trashedBy, &it.Kind}
+		&trashed, &trashedBy, &it.Kind, &rule, &anchor, &slot, &previous}
 	if err := sc.Scan(append(dest, extra...)...); err != nil {
 		return it, err
 	}
@@ -178,6 +182,12 @@ func scanItem(sc store.Scanner, extra ...any) (Item, error) {
 	it.TriagedAt, it.CompletedAt = domain.FromNullMS(triaged), domain.FromNullMS(completed)
 	it.TrashedAt, it.TrashedBy = domain.FromNullMS(trashed), trashedBy.String
 	it.CreatedAt, it.UpdatedAt = domain.FromMS(created), domain.FromMS(updated)
+	if it.Repeat = ParseRepeat(rule); it.Repeat != nil && anchor.Valid {
+		it.anchor = &repeat.Dates{}
+		_ = json.Unmarshal([]byte(anchor.String), it.anchor)
+		it.slot = domain.FromNullMS(slot)
+	}
+	it.previousID = previous.String
 	it.Attachments, it.Reminders, it.Links = []attachments.Attachment{}, []reminders.Reminder{}, []links.ItemLink{}
 	return it, nil
 }
@@ -264,6 +274,9 @@ func (s *Service) withAttachments(ctx context.Context, list []*Item) error {
 			it.Links = l
 		}
 	}
+	if err := s.withSeries(ctx, s.DB.R, list); err != nil {
+		return err
+	}
 	return s.withCalendar(ctx, s.DB.R, list)
 }
 
@@ -283,6 +296,11 @@ type fields struct {
 	allDay                                         bool
 	place                                          *Place
 	meta                                           map[string]any
+	repeat                                         *Repeat
+	// anchor and slot place the item in its repeat pattern (repeat_anchor,
+	// repeat_slot).
+	anchor *repeat.Dates
+	slot   *time.Time
 }
 
 // NormalizeTag strips # and lower-cases.
@@ -390,6 +408,15 @@ func (f *fields) validate() error {
 			v.Add("place", "name is at most 200 and address at most 500 characters")
 		}
 	}
+	if f.repeat != nil {
+		r := repeat.Rule(*f.repeat)
+		r.Normalize()
+		r.Check(func(field, format string, args ...any) { v.Add("repeat."+field, format, args...) })
+		f.repeat = (*Repeat)(&r)
+		if msg := f.repeatProblem(); msg != "" {
+			v.Add("repeat", "%s", msg)
+		}
+	}
 	if b, _ := json.Marshal(f.meta); len(b) > 8<<10 {
 		v.Add("source_meta", "must be at most 8 KiB of JSON")
 	}
@@ -406,6 +433,14 @@ func nullTime(t *time.Time) any {
 func jsonText(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
+}
+
+// repeatCols are the repeat, repeat_anchor and repeat_slot columns.
+func repeatCols(f *fields) (rule, anchor, slot any) {
+	if f.repeat == nil {
+		return nil, nil, nil
+	}
+	return jsonText(f.repeat), jsonText(f.anchor), nullTime(f.slot)
 }
 
 func placeCols(p *Place) (place, lat, lng any) {
@@ -503,7 +538,8 @@ func (s *Service) Create(ctx context.Context, in CreateItemInput, o CreateOption
 		o.SourceEventID, o.Triaged = "", false
 	}
 	f := &fields{title: in.Title, body: in.BodyMD, kind: in.Kind, status: in.Status, visibility: in.Visibility, sortKey: in.SortKey, labels: in.Labels,
-		tags: in.Tags, mentions: in.Mentions, due: in.DueAt, start: in.StartAt, end: in.EndAt, allDay: in.AllDay, place: in.Place, meta: in.SourceMeta}
+		tags: in.Tags, mentions: in.Mentions, due: in.DueAt, start: in.StartAt, end: in.EndAt, allDay: in.AllDay, place: in.Place, meta: in.SourceMeta,
+		repeat: in.Repeat}
 	if f.kind == "" {
 		f.kind = "task"
 	}
@@ -519,9 +555,13 @@ func (s *Service) Create(ctx context.Context, in CreateItemInput, o CreateOption
 	if f.meta == nil {
 		f.meta = map[string]any{}
 	}
+	if err := f.checkRepeat("", in.Repeat != nil); err != nil {
+		return nil, err
+	}
 	if err := f.validate(); err != nil {
 		return nil, err
 	}
+	f.anchorRepeat(nil, true)
 	if err := reminders.ValidateInputs("reminders", in.Reminders); err != nil {
 		return nil, err
 	}
@@ -581,17 +621,25 @@ func (s *Service) Create(ctx context.Context, in CreateItemInput, o CreateOption
 
 // insert is a new item's data besides its fields.
 type insert struct {
+	// id is chosen by the caller, or empty for a new one.
+	id                           string
 	owner, source, sourceEventID string
 	triaged                      bool
 	reminders                    []reminders.ReminderInput
 	attachmentIDs                []string
+	// previousID makes it the next one of that repeating item, which hands on
+	// its reminders, files, mentioned people and calendar.
+	previousID string
 }
 
 // insertTx writes a new item with validated fields and everything that goes
 // with it: index rows, reminders, attachments, mentions, audit entry, change
 // and events. It returns the item's id.
 func (s *Service) insertTx(ctx context.Context, tx *sql.Tx, now time.Time, f *fields, in insert) (string, error) {
-	id := ids.NewAt(ids.Item, now)
+	id := in.id
+	if id == "" {
+		id = ids.NewAt(ids.Item, now)
+	}
 	var triaged, completed any
 	if in.source == "user" || in.triaged {
 		triaged = domain.MS(now)
@@ -600,12 +648,15 @@ func (s *Service) insertTx(ctx context.Context, tx *sql.Tx, now time.Time, f *fi
 		completed = domain.MS(now)
 	}
 	place, lat, lng := placeCols(f.place)
+	rule, anchor, slot := repeatCols(f)
 	if _, err := tx.ExecContext(ctx, `INSERT INTO items(id, owner_id, title, body_md, status, labels, tags, mentions, due_at, start_at, end_at,
-		all_day, place, place_lat, place_lng, source, source_meta, source_event_id, triaged_at, completed_at, visibility, sort_key, created_at, updated_at, kind)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		all_day, place, place_lat, place_lng, source, source_meta, source_event_id, triaged_at, completed_at, visibility, sort_key, created_at, updated_at, kind,
+		repeat, repeat_anchor, repeat_slot, repeat_prev_id)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		id, in.owner, f.title, f.body, f.status, jsonText(f.labels), jsonText(f.tags), jsonText(f.mentions), nullTime(f.due), nullTime(f.start),
 		nullTime(f.end), f.allDay, place, lat, lng, in.source, jsonText(f.meta), domain.NullString(in.sourceEventID), triaged, completed,
-		f.visibility, f.sortKey, domain.MS(now), domain.MS(now), f.kind); err != nil {
+		f.visibility, f.sortKey, domain.MS(now), domain.MS(now), f.kind,
+		rule, anchor, slot, domain.NullString(in.previousID)); err != nil {
 		if domain.IsForeignKey(err) {
 			return "", domain.Invalid("owner_id", "unknown user")
 		}
@@ -627,17 +678,37 @@ func (s *Service) insertTx(ctx context.Context, tx *sql.Tx, now time.Time, f *fi
 			return "", err
 		}
 	}
-	if err := s.mentionsSaved(ctx, tx, now, id, in.owner, true, f); err != nil {
-		return "", err
+	saved := s.saved(ctx, tx, id, in.owner, true, f)
+	details := map[string]any{"source": in.source}
+	if in.previousID != "" {
+		saved.PreviousID, details["previous_item_id"] = in.previousID, in.previousID
+		if err := reminders.CopyTx(ctx, tx, now, in.previousID, itemTimes(id, in.owner, f)); err != nil {
+			return "", err
+		}
+		if err := attachments.CarryTx(ctx, tx, s.Events, now, in.previousID, id); err != nil {
+			return "", err
+		}
 	}
-	if err := domain.Audit(ctx, tx, now, "item.create", "item", id, map[string]any{"source": in.source}); err != nil {
+	if s.Mentions != nil {
+		if err := s.Mentions.ItemSaved(ctx, tx, now, saved); err != nil {
+			return "", err
+		}
+	}
+	if in.previousID != "" && s.Calendar != nil {
+		if err := s.Calendar.ItemRepeated(ctx, tx, now, saved); err != nil {
+			return "", err
+		}
+	}
+	if err := domain.Audit(ctx, tx, now, "item.create", "item", id, details); err != nil {
 		return "", err
 	}
 	if err := changes.Record(ctx, tx, now, changes.Change{Kind: changes.KindItem, ID: id, Action: changes.Created, OwnerID: in.owner,
 		Household: f.visibility == "household"}); err != nil {
 		return "", err
 	}
-	if err := s.Events.Append(ctx, tx, now, EvCreated, id, s.event(id, f, in.source)); err != nil {
+	created := s.event(id, f, in.source)
+	created.PreviousItemID = in.previousID
+	if err := s.Events.Append(ctx, tx, now, EvCreated, id, created); err != nil {
 		return "", err
 	}
 	if f.status == "done" {
@@ -700,7 +771,8 @@ func (s *Service) PruneIdempotency(ctx context.Context) error {
 // (Pulse rule dry runs).
 func Validate(in CreateItemInput) error {
 	f := &fields{title: in.Title, body: in.BodyMD, kind: in.Kind, status: in.Status, visibility: in.Visibility, sortKey: in.SortKey, labels: maps(in.Labels),
-		tags: in.Tags, mentions: in.Mentions, due: in.DueAt, start: in.StartAt, end: in.EndAt, allDay: in.AllDay, place: in.Place, meta: in.SourceMeta}
+		tags: in.Tags, mentions: in.Mentions, due: in.DueAt, start: in.StartAt, end: in.EndAt, allDay: in.AllDay, place: in.Place, meta: in.SourceMeta,
+		repeat: in.Repeat}
 	if f.kind == "" {
 		f.kind = "task"
 	}
@@ -710,15 +782,25 @@ func Validate(in CreateItemInput) error {
 	if f.visibility == "" {
 		f.visibility = "private"
 	}
+	if err := f.checkRepeat("", in.Repeat != nil); err != nil {
+		return err
+	}
 	return validateCopy(f)
 }
 
 // ValidateUpdate checks an item as an update would leave it. Unlike Validate
-// it has no defaults: an empty kind, status or visibility is refused.
-func ValidateUpdate(in CreateItemInput) error {
-	return validateCopy(&fields{title: in.Title, body: in.BodyMD, kind: in.Kind, status: in.Status, visibility: in.Visibility, sortKey: in.SortKey,
+// it has no defaults: an empty kind, status or visibility is refused. was is
+// the item's status before the update, and repeatSet whether the update gives
+// the repeat rule. It returns the rule the item is left with.
+func ValidateUpdate(in CreateItemInput, was string, repeatSet bool) (*Repeat, error) {
+	f := &fields{title: in.Title, body: in.BodyMD, kind: in.Kind, status: in.Status, visibility: in.Visibility, sortKey: in.SortKey,
 		labels: maps(in.Labels), tags: in.Tags, mentions: in.Mentions, due: in.DueAt, start: in.StartAt, end: in.EndAt, allDay: in.AllDay,
-		place: in.Place, meta: in.SourceMeta})
+		place: in.Place, meta: in.SourceMeta, repeat: in.Repeat}
+	if err := f.checkRepeat(was, repeatSet); err != nil {
+		return f.repeat, err
+	}
+	err := validateCopy(f)
+	return f.repeat, err
 }
 
 // validateCopy validates without changing the caller's place.
@@ -751,7 +833,8 @@ func (s *Service) Capture(ctx context.Context, in CaptureItemInput, o CreateOpti
 
 func fieldsOf(it *Item) *fields {
 	return &fields{title: it.Title, body: it.BodyMD, kind: it.Kind, status: it.Status, visibility: it.Visibility, sortKey: it.SortKey, labels: it.Labels,
-		tags: it.Tags, mentions: it.Mentions, due: it.DueAt, start: it.StartAt, end: it.EndAt, allDay: it.AllDay, place: it.Place, meta: it.SourceMeta}
+		tags: it.Tags, mentions: it.Mentions, due: it.DueAt, start: it.StartAt, end: it.EndAt, allDay: it.AllDay, place: it.Place, meta: it.SourceMeta,
+		repeat: it.Repeat, anchor: it.anchor, slot: it.slot}
 }
 
 func applyPatch(f *fields, in PatchItemInput) []string {
@@ -842,6 +925,12 @@ func applyPatch(f *fields, in PatchItemInput) []string {
 		}
 		mark("place")
 	}
+	if in.Repeat.Set {
+		if f.repeat = nil; !in.Repeat.Null {
+			f.repeat = &in.Repeat.Value
+		}
+		mark("repeat")
+	}
 	if in.SourceMeta != nil {
 		f.meta = in.SourceMeta
 		mark("source_meta")
@@ -890,23 +979,36 @@ func (s *Service) Update(ctx context.Context, id string, rev int64, in PatchItem
 // item is written; its error rolls the change back.
 func (s *Service) UpdateWith(ctx context.Context, id string, rev int64, in PatchItemInput,
 	after func(ctx context.Context, tx *sql.Tx, now time.Time) error) (*Item, error) {
-	return s.update(ctx, id, rev, in, after, "item.update", nil)
+	return s.update(ctx, id, rev, in, updateOptions{action: "item.update", after: after})
 }
 
 // Reopen moves a done or archived item back to open, as update-item with
 // status open does: completed_at is cleared and reminders that have not
-// fired are re-armed. An open or in-progress item is left unchanged.
+// fired are re-armed. An open or in-progress item is left unchanged. The next
+// item of a repeating one is taken back (see takeBackNext).
 func (s *Service) Reopen(ctx context.Context, id string, rev int64) (*Item, error) {
 	open := "open"
-	return s.update(ctx, id, rev, PatchItemInput{Status: &open}, nil, "item.reopen", func(cur *Item) bool {
-		return cur.Status != "done" && cur.Status != "archived"
-	})
+	return s.update(ctx, id, rev, PatchItemInput{Status: &open}, updateOptions{action: "item.reopen", unchanged: func(cur *Item) bool {
+		return !finished(cur.Status)
+	}})
 }
 
-// update applies a patch in one transaction. skip, when it returns true
-// for the current item (after the revision check), leaves it unchanged.
-func (s *Service) update(ctx context.Context, id string, rev int64, in PatchItemInput,
-	after func(ctx context.Context, tx *sql.Tx, now time.Time) error, action string, skip func(cur *Item) bool) (*Item, error) {
+type updateOptions struct {
+	// action names the audit entry.
+	action string
+	// after runs inside the transaction once everything is written.
+	after func(ctx context.Context, tx *sql.Tx, now time.Time) error
+	// unchanged, when it returns true for the current item (after the
+	// revision check), leaves it as it is.
+	unchanged func(cur *Item) bool
+	// skip moves a repeating item on without finishing it.
+	skip bool
+}
+
+// update applies a patch in one transaction, with what it means for a
+// repeating item: finishing it creates the next one, reopening it takes that
+// one back.
+func (s *Service) update(ctx context.Context, id string, rev int64, in PatchItemInput, o updateOptions) (*Item, error) {
 	if err := reminders.ValidateInputs("reminders", in.Reminders); err != nil {
 		return nil, err
 	}
@@ -918,15 +1020,45 @@ func (s *Service) update(ctx context.Context, id string, rev int64, in PatchItem
 		if err := domain.CheckRevision(rev, cur.Revision); err != nil {
 			return err
 		}
-		if skip != nil && skip(cur) {
+		if o.unchanged != nil && o.unchanged(cur) {
 			return nil
+		}
+		if o.skip {
+			if finished(cur.Status) {
+				return domain.Conflict("the item is already done or archived")
+			}
+			if cur.Repeat == nil {
+				return domain.Conflict("the item does not repeat; complete or archive it instead")
+			}
 		}
 		f := fieldsOf(cur)
 		changed := applyPatch(f, in)
 		// A finished task that becomes a note reopens without being asked to.
 		reopenedByKind := in.Status == nil && cur.Status == "done" && f.status != "done"
+		ruleSet := in.Repeat.Set && !in.Repeat.Null
+		if err := f.checkRepeat(cur.Status, ruleSet); err != nil {
+			return err
+		}
 		if err := f.validate(); err != nil {
 			return err
+		}
+		if f.repeat != nil && finished(cur.Status) && !finished(f.status) {
+			live, err := s.takeBackNext(ctx, tx, now, id)
+			if err != nil {
+				return err
+			}
+			if !live && !ruleSet {
+				f.repeat = nil
+			}
+		}
+		f.anchorRepeat(cur, ruleSet)
+		var next repeat.Dates
+		nextID := ""
+		if !finished(cur.Status) && (f.status == "done" || o.skip) {
+			var more bool
+			if next, more = f.next(now, s.loc()); more {
+				nextID = ids.NewAt(ids.Item, now)
+			}
 		}
 		completed := cur.CompletedAt
 		completedNow := false
@@ -947,11 +1079,13 @@ func (s *Service) update(ctx context.Context, id string, rev int64, in PatchItem
 			}
 		}
 		place, lat, lng := placeCols(f.place)
+		rule, anchor, slot := repeatCols(f)
 		if _, err := tx.ExecContext(ctx, `UPDATE items SET title = ?, body_md = ?, kind = ?, status = ?, labels = ?, tags = ?, mentions = ?, due_at = ?,
 			start_at = ?, end_at = ?, all_day = ?, place = ?, place_lat = ?, place_lng = ?, source_meta = ?, triaged_at = ?, completed_at = ?,
-			visibility = ?, sort_key = ?, updated_at = ?, revision = revision + 1 WHERE id = ?`,
+			visibility = ?, sort_key = ?, repeat = ?, repeat_anchor = ?, repeat_slot = ?, updated_at = ?, revision = revision + 1 WHERE id = ?`,
 			f.title, f.body, f.kind, f.status, jsonText(f.labels), jsonText(f.tags), jsonText(f.mentions), nullTime(f.due), nullTime(f.start), nullTime(f.end),
-			f.allDay, place, lat, lng, jsonText(f.meta), nullTime(triaged), nullTime(completed), f.visibility, f.sortKey, domain.MS(now), id); err != nil {
+			f.allDay, place, lat, lng, jsonText(f.meta), nullTime(triaged), nullTime(completed), f.visibility, f.sortKey, rule, anchor, slot,
+			domain.MS(now), id); err != nil {
 			return err
 		}
 		if err := s.writeIndexes(ctx, tx, now, id, f); err != nil {
@@ -976,7 +1110,11 @@ func (s *Service) update(ctx context.Context, id string, rev int64, in PatchItem
 		if err := s.calendarSaved(ctx, tx, now, id, cur.OwnerID, f); err != nil {
 			return err
 		}
-		if err := domain.Audit(ctx, tx, now, action, "item", id, map[string]any{"fields": changed}); err != nil {
+		details := map[string]any{"fields": changed}
+		if nextID != "" {
+			details["next_item_id"] = nextID
+		}
+		if err := domain.Audit(ctx, tx, now, o.action, "item", id, details); err != nil {
 			return err
 		}
 		if err := changes.Record(ctx, tx, now, changes.Change{Kind: changes.KindItem, ID: id, Action: changes.Updated, OwnerID: cur.OwnerID,
@@ -987,11 +1125,20 @@ func (s *Service) update(ctx context.Context, id string, rev int64, in PatchItem
 		if completedNow {
 			kind = EvCompleted
 		}
-		if err := s.Events.Append(ctx, tx, now, kind, id, s.event(id, f, cur.Source)); err != nil {
+		ev := s.event(id, f, cur.Source)
+		if nextID != "" {
+			ev.NextItemID, ev.NextDueAt = nextID, next.Base()
+		}
+		if err := s.Events.Append(ctx, tx, now, kind, id, ev); err != nil {
 			return err
 		}
-		if after != nil {
-			return after(ctx, tx, now)
+		if nextID != "" {
+			if err := s.createNext(ctx, tx, now, nextID, cur, f, next); err != nil {
+				return err
+			}
+		}
+		if o.after != nil {
+			return o.after(ctx, tx, now)
 		}
 		return nil
 	})

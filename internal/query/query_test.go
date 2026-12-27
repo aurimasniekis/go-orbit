@@ -130,6 +130,7 @@ func TestCompileSQL(t *testing.T) {
 		{"bool compare", `has_place == false`, "(i.place IS NOT NULL) = (0)", nil},
 		{"has_reminders", `has_reminders`, "EXISTS (SELECT 1 FROM reminders r WHERE r.item_id = i.id)", nil},
 		{"all_day", `all_day`, "i.all_day = 1", nil},
+		{"repeats", `!repeats`, "NOT (i.repeat IS NOT NULL)", nil},
 		{"literal true", `true`, "1", nil},
 		{"owner me", `owner == me()`, "i.owner_id = ?", []any{"usr_a"}},
 		{"owner username", `owner != "partner"`, "NOT (i.owner_id IS (SELECT id FROM users WHERE username = ? COLLATE NOCASE))", []any{"partner"}},

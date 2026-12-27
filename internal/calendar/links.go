@@ -256,17 +256,24 @@ type trashMemo struct {
 	CreatedBy    string `json:"created_by"`
 }
 
-// ItemTrashed queues the removal of a trashed item's event (a trashed item
-// is on no calendar) and returns the memo ItemRestored needs to put it back.
-func (s *Service) ItemTrashed(ctx context.Context, tx *sql.Tx, now time.Time, itemID string) (string, error) {
+// loadMemo reads which calendar an item is on, and its link's state; nil when
+// it is on none.
+func loadMemo(ctx context.Context, tx *sql.Tx, itemID string) (*trashMemo, string, error) {
 	var m trashMemo
 	var state string
 	err := tx.QueryRowContext(ctx, `SELECT account_id, calendar_id, calendar_name, created_by, state FROM calendar_links WHERE item_id = ?`, itemID).
 		Scan(&m.AccountID, &m.CalendarID, &m.CalendarName, &m.CreatedBy, &state)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
+		return nil, "", nil
 	}
-	if err != nil {
+	return &m, state, err
+}
+
+// ItemTrashed queues the removal of a trashed item's event (a trashed item
+// is on no calendar) and returns the memo ItemRestored needs to put it back.
+func (s *Service) ItemTrashed(ctx context.Context, tx *sql.Tx, now time.Time, itemID string) (string, error) {
+	m, state, err := loadMemo(ctx, tx, itemID)
+	if err != nil || m == nil {
 		return "", err
 	}
 	if err := queueDelete(ctx, tx, now, itemID); err != nil {
@@ -293,6 +300,12 @@ func (s *Service) ItemRestored(ctx context.Context, tx *sql.Tx, now time.Time, s
 	if !ok {
 		return nil
 	}
+	return s.putBack(ctx, tx, now, sv, m)
+}
+
+// putBack queues an event for an item on the calendar m names, unless that
+// account is gone.
+func (s *Service) putBack(ctx context.Context, tx *sql.Tx, now time.Time, sv items.Saved, m trashMemo) error {
 	var n int
 	if err := tx.QueryRowContext(ctx, `SELECT count(*) FROM calendar_accounts WHERE id = ?`, m.AccountID).Scan(&n); err != nil || n == 0 {
 		return err
@@ -326,6 +339,16 @@ func (s *Service) ItemRestored(ctx context.Context, tx *sql.Tx, now time.Time, s
 		return enqueue(ctx, tx, now, sv.ItemID, hash)
 	}
 	return nil
+}
+
+// ItemRepeated puts the next one of a repeating item on the calendar that item
+// is on.
+func (s *Service) ItemRepeated(ctx context.Context, tx *sql.Tx, now time.Time, sv items.Saved) error {
+	m, state, err := loadMemo(ctx, tx, sv.PreviousID)
+	if err != nil || m == nil || state == StateDeleting {
+		return err
+	}
+	return s.putBack(ctx, tx, now, sv, *m)
 }
 
 // Links returns the calendar state of items (absent when not promoted).

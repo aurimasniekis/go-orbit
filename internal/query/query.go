@@ -222,6 +222,7 @@ func boolFields() map[string]string {
 		"has_place":       "i.place IS NOT NULL",
 		"has_reminders":   HasRemindersSQL,
 		"all_day":         "i.all_day = 1",
+		"repeats":         "i.repeat IS NOT NULL",
 	}
 }
 

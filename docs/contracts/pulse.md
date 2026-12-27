@@ -50,8 +50,8 @@ Every rule write is audited (`pulse_rule.create|update|delete`), appears in the 
   `evt.<domain>.<entity>.<action>`.
 - **fields** keys: `title`, `body`, `kind` (`task` or `note`), `status`, `labels` (object), `tags` (list), `mentions` (list), `due_at`,
   `start_at`, `end_at` (a time, RFC 3339 text or unix seconds or milliseconds), `all_day`, `place` (text or
-  `{name, address, lat, lng}`), `visibility`, `triaged` (bool). A field whose expression yields `nil` is left
-  unset. `create_item` (and `fallback_create`) needs `title`.
+  `{name, address, lat, lng}`), `repeat` (`{every, unit, basis, weekdays, until}`, as in `core-api.md`), `visibility`,
+  `triaged` (bool). A field whose expression yields `nil` is left unset, so a rule cannot stop an item from repeating. `create_item` (and `fallback_create`) needs `title`.
 - **target.by**: `item_id` (the expression yields an item id), `source_event_id` (the id of the Pulse event that
   created the item), `label` (the value of `label_key` on the item, a correlation key). The newest item the
   owner can see wins.

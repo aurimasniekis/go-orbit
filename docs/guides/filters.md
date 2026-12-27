@@ -39,6 +39,7 @@ Pulse rules use a different, evaluated expression language over events. See
 | `has_place` | boolean | The item has a place. |
 | `has_reminders` | boolean | The item has at least one reminder, in any state. |
 | `all_day` | boolean | |
+| `repeats` | boolean | The item has a repeat rule. Finished items of a series keep theirs, so add `status == "open"` for the live ones. |
 
 ## Operators
 
