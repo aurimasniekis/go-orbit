@@ -2,6 +2,7 @@ package acceptance_test
 
 import (
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -24,6 +25,17 @@ func recorded(t *testing.T, e *apptest.Env, f func()) [3]int64 {
 	f()
 	after := storetest.Records(t, e.App.DB.R)
 	return [3]int64{after[0] - before[0], after[1] - before[1], after[2] - before[2]}
+}
+
+// busyRepeat creates a repeating item with a reminder and a file.
+func busyRepeat(t *testing.T, e *apptest.Env, tag string) repItem {
+	t.Helper()
+	it := createRep(t, e.Admin, map[string]any{"title": t.Name() + " " + tag, "due_at": "2027-01-05T09:00:00Z", "repeat": every(1, "week"),
+		"reminders": []map[string]any{{"offset": "-5m"}}})
+	if st, _, msg := rawUpload(t, e.Admin, url.Values{"filename": {"a.txt"}, "item_id": {it.ID}}, "text/plain", []byte("a")); st != 201 {
+		t.Fatal(msg)
+	}
+	return it
 }
 
 // TestWritesSurviveABusyCommit makes the same writes twice, the second time
@@ -59,6 +71,33 @@ func TestWritesSurviveABusyCommit(t *testing.T) {
 		{"trash item", func(t *testing.T, tag string) func() {
 			it := createItem(t, e.Admin, map[string]any{"title": "Trash " + tag})
 			return func() { e.Admin.MustDo(http.MethodDelete, "/items/"+it.ID, nil, 204, nil) }
+		}},
+		{"finish repeating item", func(t *testing.T, tag string) func() {
+			it := busyRepeat(t, e, tag)
+			return func() {
+				next := finishRep(t, e.Admin, it.ID)
+				if n := countRows(t, e, `SELECT count(*) FROM items WHERE title = ?`, it.Title); n != 2 || len(next.Reminders) != 1 || len(next.Attachments) != 1 {
+					t.Errorf("%d items, next %+v", n, next)
+				}
+			}
+		}},
+		{"skip repeating item", func(t *testing.T, tag string) func() {
+			it := busyRepeat(t, e, tag)
+			return func() {
+				if got := step(t, e.Admin, it.ID, "skip"); got.Status != "archived" || got.Revision != 2 || got.NextItemID == nil {
+					t.Errorf("skipped %+v", got)
+				}
+			}
+		}},
+		{"reopen repeating item", func(t *testing.T, tag string) func() {
+			it := busyRepeat(t, e, tag)
+			next := finishRep(t, e.Admin, it.ID)
+			return func() {
+				if got := step(t, e.Admin, it.ID, "reopen"); got.Repeat == nil || got.NextItemID != nil {
+					t.Errorf("reopened %+v", got)
+				}
+				e.Admin.MustDo(http.MethodGet, "/items/"+next.ID, nil, 404, nil)
+			}
 		}},
 		{"create view", func(t *testing.T, tag string) func() {
 			return func() {
