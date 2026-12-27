@@ -430,7 +430,7 @@ func (c *Config) validateServing() []string {
 }
 
 // uriPathProblem explains why a database.path with "?", "#" or "%" is refused.
-// Orbit 0.4 and older opened "file:"+path, which SQLite reads as a URI: the
+// Orbit 0.5 and older opened "file:"+path, which SQLite reads as a URI: the
 // name ends at the first "?" or "#" and %xx stands for a byte. Such a database
 // is therefore not in the file the path names, and opening that file would
 // silently start an empty one, so the message says where the data is.
@@ -453,9 +453,9 @@ func uriPathProblem(path string) string {
 	}
 	old = b.String()
 	if old == "" || strings.HasSuffix(old, "/") {
-		return msg // names no file, so 0.4 kept no database there
+		return msg // names no file, so 0.5 kept no database there
 	}
-	return msg + fmt.Sprintf(`: Orbit 0.4 and older read it as a URI and kept this database in %q. `+
+	return msg + fmt.Sprintf(`: Orbit 0.5 and older read it as a URI and kept this database in %q. `+
 		`With Orbit stopped, move that file (and its -wal and -shm files, if any) to a name without these characters, `+
 		`set database.path to it, and keep orbit.secret-key from %q, if there is one, beside it`, old, filepath.Dir(path))
 }

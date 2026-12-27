@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// Legacy opens values written by Orbit 0.4 and older:
+// Legacy opens values written by Orbit 0.5 and older:
 // "v1.<key id>.<base64url nonce+ciphertext>", sealed with the server key
 // itself, and the plain values of columns that were not sealed then.
 type Legacy struct {
@@ -34,7 +34,7 @@ func NewLegacy(key []byte) (*Legacy, error) {
 	return &Legacy{id: "k" + hex.EncodeToString(sum[:6]), aead: aead}, nil
 }
 
-// LegacySealed reports whether stored, a value of f, was sealed by Orbit 0.4
+// LegacySealed reports whether stored, a value of f, was sealed by Orbit 0.5
 // or older.
 func LegacySealed(f Field, stored string) bool {
 	return f.legacyAAD != nil && strings.HasPrefix(stored, "v1.")

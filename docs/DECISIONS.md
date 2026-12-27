@@ -379,7 +379,7 @@ after it, while other tabs, upload links and calendar connections, which name th
 to a request that was sent with the old cookie can arrive after the new cookie: clearing it there would sign the user out.
 **Rejected.** go-x's default hasher, which refuses every existing cookie; replacing the session at every confirmation;
 clearing the cookie on refusal, which saves a lookup per request of a signed-out browser and has that race; accepting the
-CSRF tokens of 0.4 for a while, which needs a secret in a column that is not meant for one.
+CSRF tokens of 0.5 for a while, which needs a secret in a column that is not meant for one.
 
 ### API tokens are go-x auth/token
 **Decision.** Issue, check, list and revoke are go-x `auth/token` over `auth/sqlstore`; grants, root, the limit to the
@@ -432,7 +432,7 @@ widening what a calendar account can reach.
 `keyring`: one data key per purpose, stored in the database and wrapped by `secrets.key`. Secrets it only verifies
 are hashed. Operator secrets come from the environment or a file, never the YAML file or the command line. When no
 key is configured, one is generated beside the database. A start with another key than the stored secrets' is refused.
-On the upgrade from 0.4 and older, the database file is rewritten with `VACUUM`, which needs up to twice
+On the upgrade from 0.5 and older, the database file is rewritten with `VACUUM`, which needs up to twice
 its size in free disk space. A failed `VACUUM` is warned about and tried again at the next start; it does not stop the
 server.
 **Why.** A database copy alone does not reveal third-party credentials or authenticators, and a first start needs no

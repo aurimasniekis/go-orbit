@@ -104,10 +104,10 @@ Logs go to standard error. Values that look like secrets are replaced by `[REDAC
 `database.path` is a plain file path. It must not contain `?`, `#` or `%`, or start with `:` or `file:`; `orbit config check`
 and every command that reads the configuration refuse such a path.
 
-Orbit 0.4 and older read the path as a SQLite URI: the name ended at the first `?` or `#`, and `%xx` stood for a byte. If
+Orbit 0.5 and older read the path as a SQLite URI: the name ended at the first `?` or `#`, and `%xx` stood for a byte. If
 your path has one of these characters, the data is therefore not in the file it names:
 
-| `database.path` | Where 0.4 and older kept the database |
+| `database.path` | Where 0.5 and older kept the database |
 |---|---|
 | `data/a#b.db` | `data/a` |
 | `data/a%20b.db` | `data/a b.db` |

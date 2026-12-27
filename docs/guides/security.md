@@ -328,7 +328,7 @@ UPDATE calendar_accounts SET credentials_enc = '';
 UPDATE users SET totp_secret = NULL, totp_enabled_at = NULL;
 ```
 
-If the key was already lost at the first start after an upgrade from 0.4 or older, authenticator secrets are not
+If the key was already lost at the first start after an upgrade from 0.5 or older, authenticator secrets are not
 sealed yet: leave out the `DELETE FROM totp_enrollments` and `UPDATE users` statements, and two-factor sign-in keeps
 working. That is the case when `SELECT count(*) FROM keyring_keys;` gives 0 before you run the statements.
 

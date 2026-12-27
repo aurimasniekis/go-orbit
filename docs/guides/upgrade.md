@@ -14,7 +14,7 @@ are the same for both.
    listener, or run `orbit healthcheck`.
 
 Nothing answers, `/healthz` and `/readyz` included, until a long first start is finished (the backup copy, the
-migrations and, from 0.4 and older, the `VACUUM`), so give an orchestrator that restarts unhealthy containers enough
+migrations and, from 0.5 and older, the `VACUUM`), so give an orchestrator that restarts unhealthy containers enough
 time.
 
 To apply migrations as a separate step, for example in a deployment job, run `orbit migrate`. It applies what is
@@ -37,7 +37,7 @@ docker stop orbit
 docker run --rm -v orbit-data:/data ghcr.io/aurimasniekis/orbit:dev migrate
 ```
 
-`orbit admin` never upgrades an existing database. While migrations are pending, or the secrets of 0.4 and older are
+`orbit admin` never upgrades an existing database. While migrations are pending, or the secrets of 0.5 and older are
 not sealed yet, every `admin` command refuses and leaves the database as it is: upgrade with `serve` or `migrate` first.
 This also holds for an `admin` command run in a new container from a newer image.
 
@@ -51,9 +51,9 @@ This also holds for an `admin` command run in a new container from a newer image
 - An existing copy with the same name is kept, not overwritten. Remove old `.pre-*.bak` files once the new
   version works, unless you keep one for its [audit history](#the-audit-history-starts-anew).
 
-### From 0.4 and older: a new migrations table
+### From 0.5 and older: a new migrations table
 
-Versions after 0.4 keep the list of applied migrations in a new format, with a checksum of each file. The first start
+Versions after 0.5 keep the list of applied migrations in a new format, with a checksum of each file. The first start
 of the new version converts it, before it applies any new migration:
 
 1. It checks the recorded migrations. A database that is newer than the binary, or that holds a migration the binary
@@ -65,11 +65,11 @@ of the new version converts it, before it applies any new migration:
    `schema_migrations`. The old table stays; do not delete it. A start that is interrupted here is finished by the
    next one.
 
-### From 0.4 and older: stored secrets are sealed again
+### From 0.5 and older: stored secrets are sealed again
 
-Versions after 0.4 seal stored secrets in a new format, with data keys that `secrets.key` protects
+Versions after 0.5 seal stored secrets in a new format, with data keys that `secrets.key` protects
 ([security.md](security.md#secrets-at-rest)). The first start converts the secrets of webhook personas, calendar
-accounts and web push. It also seals authenticator (TOTP) secrets, which 0.4 and older stored in the clear.
+accounts and web push. It also seals authenticator (TOTP) secrets, which 0.5 and older stored in the clear.
 Authenticators, webhooks, calendars and push keep working.
 
 - **Start the new version with the same `secrets.key`, `secrets.key_file` or `orbit.secret-key` as before.** With
@@ -78,18 +78,18 @@ Authenticators, webhooks, calendars and push keep working.
 - The `.pre-<version>.bak` copy is written first. If the migrations ran in an earlier start that made none, a
   `.pre-keyring.bak` copy is written instead. `database.backup_before_migrate: false` switches both off.
 - An interrupted start is finished by the next one.
-- The first start then rewrites the database file (`VACUUM`): 0.4 and older left replaced and removed text, such as
+- The first start then rewrites the database file (`VACUUM`): 0.5 and older left replaced and removed text, such as
   authenticator secrets, in the file's free space. **This needs free disk space of up to twice the size of the
   database**, for a temporary copy in the temporary directory (`TMPDIR`, by default `/var/tmp` or `/tmp`) and for the
   new pages beside the database, in addition to the `.bak` copy. If it fails, for example because the disk is full or
   another process uses the database, Orbit starts all the same, logs `secrets.vacuum_failed` and tries again at each
   start until it succeeds. Until then the old secrets can still be read in the database file.
 - A value that the key cannot open stays as it is, with the warning `secrets.unreadable` in the log.
-- The `.bak` copies, and backups made by 0.4 and older, still hold authenticator secrets in the clear. Delete the
+- The `.bak` copies, and backups made by 0.5 and older, still hold authenticator secrets in the clear. Delete the
   copies once the new version works (but see [the audit history](#the-audit-history-starts-anew)), and keep older
   backups private.
 
-### From 0.4 and older: events and live updates
+### From 0.5 and older: events and live updates
 
 Two migrations rebuild the event outbox and the change feed, after the `.pre-<version>.bak` copy. Nothing needs to be
 done:
@@ -98,7 +98,7 @@ done:
   sent just before the old version stopped, and not yet recorded as sent, is sent again with its id; Pulse drops the
   repeat within its deduplication window. Failed events are kept.
 - Queued webhook deliveries are not touched: body, event id and signature stay the same.
-- Open tabs reconnect and catch up on what changed during the upgrade. A tab still on the 0.4 web UI keeps getting live
+- Open tabs reconnect and catch up on what changed during the upgrade. A tab still on the 0.5 web UI keeps getting live
   updates until it is reloaded.
 
 ### The audit history starts anew
@@ -109,18 +109,18 @@ happened since.
 
 - The `.pre-<version>.bak` copy written before the upgrade keeps the old entries, in its table `audit_log`. **If you
   need that history, keep the copy**, or a backup made before the upgrade: deleting it deletes the history. Store it
-  privately; a copy of a 0.4 database holds authenticator secrets in the clear (above).
+  privately; a copy of a database of 0.5 or older holds authenticator secrets in the clear (above).
 - With `database.backup_before_migrate: false` no copy is written. Back up first, or the old entries are gone.
 - To read them, open the copy with the `sqlite3` shell: `SELECT * FROM audit_log ORDER BY id`. Do not start a server
   on the copy to do this: the new version would upgrade it.
 
-### From 0.4 and older: API tokens
+### From 0.5 and older: API tokens
 
 API tokens move to the table of go-x `auth/token`. Every token keeps its value, id, prefix, grants and expiry, so
 nothing has to be issued again, and revoked tokens stay revoked. If you go back to a backup made before the upgrade,
 tokens revoked since then work again: **revoke them again** after the restore. Tokens created since then are lost.
 
-### From 0.4 and older: signed-in browsers
+### From 0.5 and older: signed-in browsers
 
 Sessions move to the table of go-x `auth/session`. Browsers stay signed in, with the same session and the same time left; a
 sign-in that waits for its code can be finished; ended sessions stay ended. **The CSRF token of every session changes
@@ -132,7 +132,7 @@ reload the page. Changes queued offline are retried on their own.
 If you go back to a backup made before the upgrade, sessions ended since then work again until they expire: **end them
 again** under Settings → Security.
 
-### From 0.4 and older: connected apps
+### From 0.5 and older: connected apps
 
 Apps connected with OAuth stay connected, and administrator-created clients keep their client ID and secret. You don't
 have to reconnect anything.
@@ -145,9 +145,9 @@ have to reconnect anything.
 
 If you go back later, read [what that does to connected apps](#going-back).
 
-### From 0.4 and older: single sign-on
+### From 0.5 and older: single sign-on
 
-Versions after 0.4 sign in through go-x `auth/oidc`. Linked identities keep working: they are still looked up by the
+Versions after 0.5 sign in through go-x `auth/oidc`. Linked identities keep working: they are still looked up by the
 provider's issuer and subject, so keep `auth.oidc.issuer` as it is. A sign-in that is in progress during the upgrade
 has to be started again.
 
@@ -156,7 +156,7 @@ them does not hold, nobody can sign in afterwards; [break-glass](security.md#bre
 with a password, if that account has one (`orbit admin set-password`).
 
 - **Client authentication.** Orbit uses `client_secret_basic`, and `client_secret_post` only when the provider's
-  discovery document offers post and not basic. 0.4 tried both. A client registered as post-only at a provider that
+  discovery document offers post and not basic. 0.5 tried both. A client registered as post-only at a provider that
   advertises both is now refused: allow `client_secret_basic` for it.
 - **Post-only client, no method advertised.** If the discovery document has no
   `token_endpoint_auth_methods_supported`, Orbit uses `client_secret_basic`. A client registered as post-only is then
@@ -180,15 +180,15 @@ with a password, if that account has one (`orbit admin set-password`).
 - **Provider outages.** After a failed discovery, sign-in stays unavailable for up to 10 seconds after the provider is
   back. A discovery document that was read is fetched again after an hour.
 
-### From 0.4 and older: `?`, `#` or `%` in `database.path`
+### From 0.5 and older: `?`, `#` or `%` in `database.path`
 
-Versions after 0.4 refuse such a path ([configuration.md](configuration.md#database-path)). If yours has one, your data
+Versions after 0.5 refuse such a path ([configuration.md](configuration.md#database-path)). If yours has one, your data
 is not in the file the path names: move it as described there before you start the new version.
 
 ## Going back
 
 Going back always means restoring a backup made before the upgrade. An older binary refuses to start on a database
-with a migration it does not know. Version 0.4 and older cannot use a database whose migrations table was converted
+with a migration it does not know. Version 0.5 and older cannot use a database whose migrations table was converted
 (see above) either, and may not notice at once: do not start them on it. To go back to the older version:
 
 1. Stop the server.
