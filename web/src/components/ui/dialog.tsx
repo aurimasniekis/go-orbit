@@ -4,7 +4,7 @@ import { X } from 'lucide-react'
 import { useOverlayEscape } from '@/lib/overlay-stack'
 import { cn } from '@/lib/utils'
 import { IconButton } from './button'
-import { OverlayContext, useOverlayRoot, type OverlayRootProps } from './overlay-root'
+import { keepOpenOnToast, OverlayContext, useOverlayRoot, type OverlayRootProps } from './overlay-root'
 
 /** Dialog is a modal; on phones it rises from the bottom like a sheet. */
 export function Dialog({ children, ...props }: OverlayRootProps) {
@@ -33,7 +33,7 @@ export interface DialogContentProps extends Omit<React.ComponentProps<typeof D.C
   bare?: boolean
 }
 
-export function DialogContent({ title, description, footer, size = 'md', bare, className, children, ...props }: DialogContentProps) {
+export function DialogContent({ title, description, footer, size = 'md', bare, className, children, onInteractOutside, ...props }: DialogContentProps) {
   const { open, setOpen } = React.useContext(OverlayContext)
   useOverlayEscape(open, () => setOpen(false))
   return (
@@ -41,6 +41,10 @@ export function DialogContent({ title, description, footer, size = 'md', bare, c
       <D.Overlay className="fixed inset-0 z-50 bg-scrim data-[state=closed]:animate-fade-out data-[state=open]:animate-fade-in" />
       <D.Content
         onEscapeKeyDown={(e) => e.preventDefault()}
+        onInteractOutside={(e) => {
+          keepOpenOnToast(e)
+          onInteractOutside?.(e)
+        }}
         className={cn(
           'fixed z-50 flex flex-col overflow-hidden bg-surface shadow-float outline-none',
           // Phone: bottom sheet above the keyboard (lib/keyboard). Desktop: centred card.

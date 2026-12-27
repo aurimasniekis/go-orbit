@@ -1,5 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { applyPatch, findCachedItem, patchItemInCaches, removeItemFromLists } from '@/features/items/cache'
+import { NEXT_UNKNOWN } from '@/features/items/repeat'
 import type { components } from '@/lib/api/schema.gen'
 import type { CreateItemInput, Item, PatchItemInput } from '@/lib/api/types'
 import type { QueuedRequest, QueueKind } from './queue'
@@ -34,6 +35,7 @@ const SIMPLE_FIELDS = new Set([
   'remove_tags',
   'mentions',
   'place',
+  'repeat',
   'visibility',
   'sort_key',
 ])
@@ -110,7 +112,7 @@ export function pendingItem(req: Pick<QueuedRequest, 'body' | 'key'>, createdAt:
     repeat: b.repeat ?? null,
     previous_item_id: null,
     next_item_id: null,
-    next_due_at: null,
+    next_due_at: b.repeat ? NEXT_UNKNOWN : null,
     created_at: iso,
     updated_at: iso,
     revision: 0,

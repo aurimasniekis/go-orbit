@@ -34,6 +34,7 @@ export interface ComposerDraft {
   text: string
   dismissedDates: string[]
   dateRoles: Record<string, DateRole>
+  repeatBases?: Draft['repeatBases']
   uploads: Upload[]
   kind?: Draft['kind']
   viewKind?: Draft['viewKind']
@@ -56,6 +57,7 @@ function fromDraft(d: Draft): ComposerDraft {
     text: d.text,
     dismissedDates: d.dismissedDates,
     dateRoles: d.dateRoles,
+    repeatBases: d.repeatBases,
     kind: d.kind,
     viewKind: d.viewKind,
     startText: d.startText,
@@ -80,6 +82,7 @@ export function toDraft(s: ComposerDraft): Draft {
     text: s.text,
     dismissedDates: s.dismissedDates,
     dateRoles: s.dateRoles,
+    ...(s.repeatBases ? { repeatBases: s.repeatBases } : {}),
     attachments: s.uploads.flatMap((u) => (u.status === 'done' && u.remote ? [u.remote] : [])),
     ...(s.kind ? { kind: s.kind } : {}),
     ...(s.viewKind ? { viewKind: s.viewKind } : {}),
@@ -114,6 +117,10 @@ export function setDateRole(key: string, role: DateRole) {
   draftStore.setState((s) => ({ ...s, dateRoles: { ...s.dateRoles, [key]: role } }))
 }
 
+export function setRepeatBasis(key: string, basis: NonNullable<Draft['repeatBases']>[string]) {
+  draftStore.setState((s) => ({ ...s, repeatBases: { ...s.repeatBases, [key]: basis } }))
+}
+
 /** setDraftKind remembers the user's Task/Note switch with the draft. */
 export function setDraftKind(kind: NonNullable<Draft['kind']>) {
   draftStore.setState((s) => ({ ...s, kind }))
@@ -127,6 +134,11 @@ export function holdViewKind(shown: NonNullable<Draft['kind']>) {
   const s = draftStore.state
   const viewKind = isEmptyDraft(toDraft(s)) && !s.uploads.length ? undefined : (s.viewKind ?? shown)
   if (viewKind !== s.viewKind) draftStore.setState((x) => ({ ...x, viewKind }))
+}
+
+/** setKindChoice puts back the Task/Note choice an undone or redone prefill goes with. */
+export function setKindChoice(c: Pick<ComposerDraft, 'kind' | 'viewKind'>) {
+  draftStore.setState((s) => ({ ...s, kind: c.kind, viewKind: c.viewKind }))
 }
 
 /** followViewKind forgets the draft's kind (a prefill replaced what it was chosen for). */

@@ -1,10 +1,12 @@
-import { CalendarClock, CalendarRange, Link2 } from 'lucide-react'
+import { CalendarClock, CalendarRange, Link2, Repeat } from 'lucide-react'
 import { Chip } from '@/components/ui/chip'
 import { resolveStyledIcon } from '@/lib/styled-icon'
 import type { LabelKey } from './api'
 import { labelDisplay, type TokenChip } from './chips'
 import { formatWhen, type DatePhrase, type DateRole } from './dates'
 import type { LinkPreviewResult } from './link-preview'
+import { BASIS_NAMES, describeRule, type RepeatBasis } from '@/features/items/repeat'
+import type { RepeatPhrase, RepeatPlan } from './repeat'
 
 export interface TokenChipsProps {
   chips: TokenChip[]
@@ -15,6 +17,9 @@ export interface TokenChipsProps {
   onRemove: (chip: TokenChip) => void
   onDismissDate: (d: DatePhrase) => void
   onToggleDateRole: (d: DatePhrase) => void
+  repeat?: { phrase: RepeatPhrase; plan: RepeatPlan }
+  onDismissRepeat?: (key: string) => void
+  onRepeatBasis?: (key: string, basis: RepeatBasis) => void
   /** The preview of the first link, when the server has one: its chip shows the page title. */
   preview?: LinkPreviewResult
 }
@@ -23,13 +28,22 @@ export interface TokenChipsProps {
  * TokenChips mirrors what the composer understood: the date, label values by
  * their display names (`High`, not `urgency=high`), tags, people and links.
  */
-export function TokenChips({ chips, date, dateRole, now, labelKeys, onRemove, onDismissDate, onToggleDateRole, preview }: TokenChipsProps) {
-  if (!chips.length && !date) return null
+export function TokenChips({ chips, date, dateRole, now, labelKeys, onRemove, onDismissDate, onToggleDateRole, repeat, onDismissRepeat, onRepeatBasis, preview }: TokenChipsProps) {
+  if (!chips.length && !date && !repeat) return null
   const order = { label: 0, mention: 1, tag: 2, url: 3 }
   const sorted = [...chips].sort((a, b) => order[a.kind] - order[b.kind])
   return (
     <ul aria-label="Detected details" className="flex flex-wrap items-center gap-1.5">
       {date && <DateChip date={date} role={dateRole} now={now} onDismiss={() => onDismissDate(date)} onToggle={() => onToggleDateRole(date)} />}
+      {repeat && (
+        <RepeatChip
+          {...repeat}
+          now={now}
+          showFirst={!date}
+          onDismiss={() => onDismissRepeat?.(repeat.phrase.key)}
+          onBasis={(b) => onRepeatBasis?.(repeat.phrase.key, b)}
+        />
+      )}
       {sorted.map((c) => (
         <li key={c.id} className="flex">
           {c.kind === 'label' ? (
@@ -106,6 +120,36 @@ function DateChip({ date, role, now, onDismiss, onToggle }: { date: DatePhrase; 
           <span className="opacity-75">{label}</span> <span className="tabular">{when}</span>
           <span className="sr-only">, change to {other}</span>
         </button>
+      </Chip>
+    </li>
+  )
+}
+
+/** RepeatChip says how the item will repeat; a click changes what the next date counts from, where there is a choice. */
+function RepeatChip({ phrase, plan, now, showFirst, onDismiss, onBasis }: { phrase: RepeatPhrase; plan: RepeatPlan; now: Date; showFirst: boolean; onDismiss: () => void; onBasis: (b: RepeatBasis) => void }) {
+  const basis = plan.rule.basis ?? 'schedule'
+  const next = plan.bases[(plan.bases.indexOf(basis) + 1) % plan.bases.length]!
+  const rule = describeRule(plan.rule)
+  const body = (
+    <>
+      <Repeat className="size-3 shrink-0" strokeWidth={1.75} aria-hidden="true" />
+      <span>Repeats {rule}</span>
+      {showFirst && <span className="tabular opacity-75">· first {formatWhen(plan.at, plan.allDay, now)}</span>}
+    </>
+  )
+  return (
+    <li className="flex max-w-full">
+      <Chip tone="time" onRemove={onDismiss} removeLabel={`repeat ${rule}`} data-repeat-chip="" className="h-auto min-h-[22px] max-w-full whitespace-normal pointer-coarse:min-h-11 [&>span]:whitespace-normal">
+        {next === basis ? (
+          <span className="inline-flex items-center gap-1" title={`From “${phrase.text}”.`}>
+            {body}
+          </span>
+        ) : (
+          <button type="button" onClick={() => onBasis(next)} title={`From “${phrase.text}”. Click to count from ${BASIS_NAMES[next].toLowerCase()}.`} className="inline-flex min-w-0 flex-wrap items-center gap-1 rounded-xs text-left pointer-coarse:min-h-11">
+            {body}
+            <span className="sr-only">, change to count from {BASIS_NAMES[next].toLowerCase()}</span>
+          </button>
+        )}
       </Chip>
     </li>
   )

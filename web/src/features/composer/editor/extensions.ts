@@ -1,6 +1,6 @@
 import { acceptCompletion, autocompletion, closeCompletion, moveCompletionSelection, selectedCompletion, startCompletion } from '@codemirror/autocomplete'
 import type { Completion, CompletionContext, CompletionResult, CompletionSource } from '@codemirror/autocomplete'
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
+import { defaultKeymap, history, historyKeymap, invertedEffects } from '@codemirror/commands'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from '@codemirror/language'
 import { EditorState, Facet, Prec, RangeSetBuilder, StateEffect, StateField, type Extension } from '@codemirror/state'
@@ -23,6 +23,8 @@ export interface ComposerContext {
   labelKeys: () => LabelKey[] | undefined
   dismissedDates: () => readonly string[]
   now: () => Date
+  /** Whether "every …" is read (not for a note). */
+  repeats?: () => boolean
 }
 
 const defaultContext: ComposerContext = { labelKeys: () => undefined, dismissedDates: () => [], now: () => new Date() }
@@ -32,12 +34,25 @@ export const composerContext = Facet.define<ComposerContext, ComposerContext>({ 
 /** Dispatch to recompute marks when context changes (label keys loaded, a date dismissed). */
 export const refreshMarks = StateEffect.define<null>()
 
+/** The Task/Note choice of the draft: what the user picked and what the view showed. */
+export interface KindChoice {
+  kind?: 'task' | 'note'
+  viewKind?: 'task' | 'note'
+}
+
+/** An edit that also changes the Task/Note choice (a prefill); undo and redo carry the choice with the text. */
+export const kindChoice = StateEffect.define<{ from: KindChoice; to: KindChoice }>()
+
+const kindHistory = invertedEffects.of((tr) =>
+  tr.effects.flatMap((e) => (e.is(kindChoice) ? [kindChoice.of({ from: e.value.to, to: e.value.from })] : [])),
+)
+
 const titleLine = Decoration.line({ class: 'cm-title-line' })
 
 function buildMarks(state: EditorState): DecorationSet {
   const ctx = state.facet(composerContext)
   const text = state.doc.toString()
-  const a = analyse(text, ctx.now(), ctx.dismissedDates())
+  const a = analyse(text, ctx.now(), ctx.dismissedDates(), ctx.repeats?.() ?? true)
   const marks: { from: number; to: number; deco: Decoration }[] = []
   const keys = ctx.labelKeys()
   for (const tok of a.parsed.tokens) {
@@ -49,6 +64,8 @@ function buildMarks(state: EditorState): DecorationSet {
     marks.push({ from: tok.start, to: tok.end, deco: Decoration.mark({ class: cls, attributes: { 'data-token': tok.kind } }) })
   }
   if (a.date) marks.push({ from: a.date.start, to: a.date.end, deco: Decoration.mark({ class: 'cm-tok cm-tok-date', attributes: { 'data-token': 'date' } }) })
+  if (a.repeat) marks.push({ from: a.repeat.start, to: a.repeat.end, deco: Decoration.mark({ class: 'cm-tok cm-tok-date', attributes: { 'data-token': 'repeat' } }) })
+  if (a.until) marks.push({ from: a.until.start, to: a.until.end, deco: Decoration.mark({ class: 'cm-tok cm-tok-date', attributes: { 'data-token': 'until' } }) })
   marks.sort((x, y) => x.from - y.from)
   const b = new RangeSetBuilder<Decoration>()
   b.add(0, 0, titleLine)
@@ -304,6 +321,7 @@ function tooltipSpace(view: EditorView) {
 export function composerExtensions(o: ComposerExtensionsOptions): Extension[] {
   return [
     composerContext.of(o.context),
+    kindHistory,
     Prec.highest(
       keymap.of([
         // ⌘↵ and Ctrl+↵ on every platform, so it works whatever the keyboard reports.

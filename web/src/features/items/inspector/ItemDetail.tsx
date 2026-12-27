@@ -15,8 +15,10 @@ import {
   Link2,
   ListChecks,
   MapPin,
+  RepeatOff,
   SearchX,
   Shapes,
+  SkipForward,
   SquareCheck,
   StickyNote,
   Sun,
@@ -44,6 +46,7 @@ import { itemLink } from '../components/ItemMenu'
 import { firstImage, Thumb } from '../components/Thumb'
 import { useItemActions } from '../mutations'
 import { isNote } from '../notes'
+import { isLiveRepeat, NOTE_NO_REPEAT } from '../repeat'
 import { useLabelKeys } from '../queries'
 import { NOTE_STATUS_ORDER, STATUS_META, STATUS_ORDER } from '../labels'
 import { AttachmentsSection, useAttachmentUploader } from './AttachmentsSection'
@@ -56,6 +59,7 @@ import { TagsField } from './fields/TagsField'
 import { CalendarSection } from './CalendarSection'
 import { LinksSection } from './LinksSection'
 import { RemindersSection } from './RemindersSection'
+import { RepeatRow } from './RepeatRow'
 import { DetailRow, Section } from './Section'
 import { SourceSection } from './SourceSection'
 import type { ItemEditor } from './useItemEditor'
@@ -119,9 +123,22 @@ function Header({ editor, onClose, variant }: { editor: ItemEditor; onClose: () 
               </DropdownMenuItem>
               {!item.trashed_at && (
                 <>
-                  <DropdownMenuItem onSelect={() => editor.edit({ kind: isNote(item) ? 'task' : 'note' }, { immediate: true })}>
-                    {isNote(item) ? <SquareCheck strokeWidth={1.75} /> : <StickyNote strokeWidth={1.75} />} {isNote(item) ? 'Turn into task' : 'Turn into note'}
-                  </DropdownMenuItem>
+                  {isLiveRepeat(item) && (
+                    <>
+                      <DropdownMenuItem onSelect={() => void editor.flush().then(() => actions.skip(item))}>
+                        <SkipForward strokeWidth={1.75} /> Skip this time
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => editor.edit({ repeat: null }, { immediate: true, onSaved: () => announce('Stopped repeating', 'success') })}>
+                        <RepeatOff strokeWidth={1.75} /> Stop repeating
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                  {/* A repeating item cannot become a note; the Kind row says why. */}
+                  {!isLiveRepeat(item) && (
+                    <DropdownMenuItem onSelect={() => editor.edit({ kind: isNote(item) ? 'task' : 'note' }, { immediate: true })}>
+                      {isNote(item) ? <SquareCheck strokeWidth={1.75} /> : <StickyNote strokeWidth={1.75} />} {isNote(item) ? 'Turn into task' : 'Turn into note'}
+                    </DropdownMenuItem>
+                  )}
                   {isNote(item) && (
                     <DropdownMenuItem onSelect={() => editor.edit({ status: item.status === 'archived' ? 'open' : 'archived' }, { immediate: true })}>
                       {item.status === 'archived' ? <ArchiveRestore strokeWidth={1.75} /> : <Archive strokeWidth={1.75} />} {item.status === 'archived' ? 'Unarchive' : 'Archive'}
@@ -199,6 +216,24 @@ function Body({ item, editor }: { item: Item; editor: ItemEditor }) {
   const [now] = React.useState(() => new Date())
   const [dragging, setDragging] = React.useState(false)
   const edit = editor.edit
+  const actions = useItemActions()
+  // Status goes through the save queue like every other edit, so a second tap or typing during the request is no conflict.
+  // For a repeating item the actions then say what comes next and offer Undo.
+  const setStatus = (status: ItemStatus) => {
+    edit(
+      { status },
+      {
+        immediate: true,
+        onSaved: item.repeat
+          ? (res, later) => {
+              // Changed again meanwhile: only the last choice is worth a message.
+              if ((later?.status ?? status) === status && res.status === status) actions.statusSaved(item, res, editor.flush)
+            }
+          : undefined,
+      },
+    )
+  }
+  const stopRepeating = () => edit({ repeat: null }, { immediate: true, onSaved: () => announce('Stopped repeating', 'success') })
 
   return (
     // Drop files anywhere on the inspector, or paste an image.
@@ -264,7 +299,7 @@ function Body({ item, editor }: { item: Item; editor: ItemEditor }) {
           <StatusToggle
             status={item.status === 'archived' ? 'done' : item.status}
             label={item.status === 'done' ? `Reopen ${item.title}` : `Complete ${item.title}`}
-            onToggle={(next) => edit({ status: next }, { immediate: true })}
+            onToggle={(next) => setStatus(next)}
             className="mt-1"
           />
         )}
@@ -291,13 +326,24 @@ function Body({ item, editor }: { item: Item; editor: ItemEditor }) {
             <Segmented
               label="Kind"
               value={item.kind}
-              onValueChange={(kind) => edit({ kind }, { immediate: true })}
+              onValueChange={(kind) => {
+                if (kind === 'note' && isLiveRepeat(item)) announce(NOTE_NO_REPEAT, 'info')
+                else edit({ kind }, { immediate: true })
+              }}
               options={KIND_OPTIONS}
               className="ml-2 pointer-coarse:[&_button]:h-11"
             />
           </DetailRow>
+          {isLiveRepeat(item) && (
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 py-1 pl-7">
+              <p className="min-w-0 flex-1 basis-40 text-meta text-muted">A repeating item cannot become a note.</p>
+              <Button size="sm" variant="ghost" className="pointer-coarse:h-11" onClick={stopRepeating}>
+                <RepeatOff aria-hidden="true" strokeWidth={1.75} /> Stop repeating
+              </Button>
+            </div>
+          )}
           <DetailRow icon={CircleDot} label="Status" htmlFor="insp-status">
-            <Select value={item.status} onValueChange={(v) => edit({ status: v as ItemStatus }, { immediate: true })}>
+            <Select value={item.status} onValueChange={(v) => setStatus(v as ItemStatus)}>
               <SelectTrigger id="insp-status" className="h-8 w-auto border-transparent bg-transparent px-2 text-[13px] hover:bg-canvas">
                 {STATUS_META[item.status].name}
               </SelectTrigger>
@@ -313,6 +359,7 @@ function Body({ item, editor }: { item: Item; editor: ItemEditor }) {
           <DetailRow icon={CalendarClock} label="Due">
             <DateField label="Due" value={item.due_at} allDay={item.all_day} now={now} warnPast={item.status !== 'done' && !isNote(item)} onChange={(due_at) => edit({ due_at }, { immediate: true })} />
           </DetailRow>
+          <RepeatRow item={item} onChange={(repeat) => edit({ repeat }, { immediate: true })} now={now} />
           <DetailRow icon={CalendarDays} label="Starts">
             <DateField label="Start" value={item.start_at} allDay={item.all_day} now={now} onChange={(start_at) => edit({ start_at }, { immediate: true })} />
           </DetailRow>

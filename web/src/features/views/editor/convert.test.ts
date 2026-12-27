@@ -66,7 +66,25 @@ describe('turn these items into notes', () => {
       if (init.method === 'PATCH') return jsonResponse(412, { error: { code: 'precondition_failed', message: 'Changed.' } })
       return jsonResponse(200, { items: [] })
     }))
-    expect(await turnIntoNotes([makeItem()], '"a" in tags')).toEqual({ changed: 0, failed: [] })
+    const r = await turnIntoNotes([makeItem()], '"a" in tags')
+    expect(r).toEqual({ changed: 0, failed: [], skipped: 1 })
     expect(methods).toEqual(['PATCH', 'GET'])
+    expect(convertSummary(r)).toBe('Turned 0 items into notes. 1 no longer matched and was left alone.')
+  })
+
+  it('leaves repeating items as tasks and names them', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse(200, makeItem()))
+    vi.stubGlobal('fetch', fetchMock)
+    const rule = { every: 1, unit: 'week' as const, basis: 'schedule' as const, weekdays: [], until: null }
+    const r = await turnIntoNotes([makeItem({ id: 'itm_a', title: 'Bins', repeat: rule }), makeItem({ id: 'itm_b' })], '')
+    expect(r).toEqual({ changed: 1, failed: [], repeating: ['Bins'] })
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(convertSummary(r)).toBe('Turned 1 item into a note. “Bins” repeats, so it stays a task. Stop repeating it first.')
+  })
+
+  it('words a single item that waits to sync', () => {
+    expect(convertSummary({ changed: 2, failed: [], stopped: { left: 1, queued: 1 } })).toBe(
+      'Turned 2 items into notes. Stopped because a change could not be sent: 1 item is left. It is waiting to sync.',
+    )
   })
 })

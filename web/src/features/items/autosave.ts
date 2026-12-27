@@ -5,6 +5,9 @@ import { mergePatches } from './cache'
 
 export type SaveState = 'idle' | 'pending' | 'saving' | 'saved' | 'conflict' | 'error'
 
+/** Told that the change it was queued with is saved; `later` holds the edits made since and not yet sent. */
+export type SavedListener = (item: Item, later: PatchItemInput | null) => void
+
 export interface SaveQueueDeps {
   /** Sends one PATCH. `ifMatch` is the ETag the change is based on (or the server's current one when overwriting). */
   send: (patch: PatchItemInput, ifMatch: string) => Promise<Item>
@@ -22,7 +25,7 @@ export interface SaveQueueDeps {
 
 export interface SaveQueue {
   /** queue adds a change; `immediate` sends without the debounce (selects, toggles). */
-  queue: (patch: PatchItemInput, opts?: { immediate?: boolean }) => void
+  queue: (patch: PatchItemInput, opts?: { immediate?: boolean; onSaved?: SavedListener }) => void
   /** flush sends whatever is pending now and resolves when the queue is idle. */
   flush: () => Promise<void>
   /** overwrite re-sends the conflicting edits against the server's current revision. */
@@ -46,7 +49,9 @@ export function createSaveQueue(deps: SaveQueueDeps): SaveQueue {
   const delay = deps.delay ?? 600
   let pending: PatchItemInput | null = null
   let inflight: { patch: PatchItemInput; done: Promise<void> } | null = null
-  let conflict: { patch: PatchItemInput; currentEtag?: string } | null = null
+  let conflict: { patch: PatchItemInput; currentEtag?: string; listeners: SavedListener[] } | null = null
+  /** Listeners of the pending edits. */
+  let waiting: SavedListener[] = []
   let base: number | null = null
   let timer: ReturnType<typeof setTimeout> | undefined
   let state: SaveState = 'idle'
@@ -57,11 +62,13 @@ export function createSaveQueue(deps: SaveQueueDeps): SaveQueue {
     deps.onState(s)
   }
 
-  function queue(patch: PatchItemInput, opts: { immediate?: boolean } = {}) {
+  function queue(patch: PatchItemInput, opts: { immediate?: boolean; onSaved?: SavedListener } = {}) {
     if (conflict) {
       conflict = { ...conflict, patch: mergePatches(conflict.patch, patch) }
+      if (opts.onSaved) conflict.listeners.push(opts.onSaved)
       return
     }
+    if (opts.onSaved) waiting.push(opts.onSaved)
     pending = pending ? mergePatches(pending, patch) : patch
     if (base === null) base = deps.revision()
     setState('pending')
@@ -69,7 +76,7 @@ export function createSaveQueue(deps: SaveQueueDeps): SaveQueue {
     timer = setTimeout(() => void flush(), opts.immediate ? 0 : delay)
   }
 
-  async function sendOne(patch: PatchItemInput, ifMatch: string) {
+  async function sendOne(patch: PatchItemInput, ifMatch: string, listeners: SavedListener[]) {
     setState('saving')
     try {
       const item = await deps.send(patch, ifMatch)
@@ -81,17 +88,20 @@ export function createSaveQueue(deps: SaveQueueDeps): SaveQueue {
       } else {
         setState('pending')
       }
+      for (const l of listeners) l(item, pending)
     } catch (e) {
       if (e instanceof ApiError && e.status === 412) {
         const cur = (e.details as { current_etag?: string } | undefined)?.current_etag
-        conflict = { patch: pending ? mergePatches(patch, pending) : patch, currentEtag: cur }
+        conflict = { patch: pending ? mergePatches(patch, pending) : patch, currentEtag: cur, listeners: [...listeners, ...waiting] }
         pending = null
+        waiting = []
         clearTimeout(timer)
         setState('conflict')
         deps.onConflict?.(e)
       } else {
         base = null
         pending = null
+        waiting = []
         clearTimeout(timer)
         setState('error')
         deps.onError?.(e, patch)
@@ -105,7 +115,9 @@ export function createSaveQueue(deps: SaveQueueDeps): SaveQueue {
     if (conflict || !pending) return
     const patch = pending
     pending = null
-    const done = sendOne(patch, etagFor(base ?? deps.revision()))
+    const listeners = waiting
+    waiting = []
+    const done = sendOne(patch, etagFor(base ?? deps.revision()), listeners)
     inflight = { patch, done }
     try {
       await done
@@ -117,10 +129,10 @@ export function createSaveQueue(deps: SaveQueueDeps): SaveQueue {
 
   async function overwrite() {
     if (!conflict) return
-    const { patch, currentEtag } = conflict
+    const { patch, currentEtag, listeners } = conflict
     conflict = null
     base = null
-    const done = sendOne(patch, currentEtag ?? '*')
+    const done = sendOne(patch, currentEtag ?? '*', listeners)
     inflight = { patch, done }
     try {
       await done
@@ -134,6 +146,7 @@ export function createSaveQueue(deps: SaveQueueDeps): SaveQueue {
     clearTimeout(timer)
     conflict = null
     pending = null
+    waiting = []
     base = null
     setState('idle')
   }

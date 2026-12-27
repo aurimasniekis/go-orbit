@@ -32,3 +32,8 @@ export function useOverlayRoot({ open, defaultOpen, onOpenChange }: Omit<Overlay
   )
   return React.useMemo(() => ({ open: value, setOpen }), [value, setOpen])
 }
+
+/** keepOpenOnToast is for onInteractOutside: a toast's Undo belongs to what was just done in the overlay, so using it keeps the overlay open. */
+export function keepOpenOnToast(e: Pick<Event, 'target' | 'preventDefault'>) {
+  if ((e.target as Element | null)?.closest?.('[data-sonner-toaster]')) e.preventDefault()
+}

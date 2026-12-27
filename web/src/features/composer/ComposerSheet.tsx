@@ -2,6 +2,7 @@ import * as React from 'react'
 import { Dialog as D } from 'radix-ui'
 import { Sparkles, X } from 'lucide-react'
 import { IconButton } from '@/components/ui/button'
+import { keepOpenOnToast } from '@/components/ui/overlay-root'
 import { Sheet, SheetContent } from '@/components/ui/sheet'
 import { useKeyboardInset } from '@/lib/keyboard'
 import { useOverlayEscape } from '@/lib/overlay-stack'
@@ -61,6 +62,7 @@ function DesktopContent({ open, onEscape, children }: { open: boolean; onEscape:
       <D.Content
         aria-describedby={undefined}
         onEscapeKeyDown={(e) => e.preventDefault()}
+        onInteractOutside={keepOpenOnToast}
         onOpenAutoFocus={(e) => e.preventDefault()}
         data-composer=""
         // No transform on the card: CodeMirror positions its autocomplete with

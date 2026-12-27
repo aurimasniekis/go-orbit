@@ -74,9 +74,15 @@ as structured times.
 - Click the date chip to switch between due and start. Remove the chip to dismiss that phrase; the next phrase on
   the line, if any, takes over.
 
+## Repeating
+
+`every …` on the title line makes a task repeat: `every 7 days`, `every 2 weeks`, `every month`, `every mon`, and
+`after done` to count from the moment you finish, and `until` with a day to end it. It shows as a chip that you can change or remove. See
+[repeating.md](repeating.md).
+
 ## Chips and suggestions
 
-Below the editor, chips show what was understood: the date, label values by display name (`High`, not
+Below the editor, chips show what was understood: the date, the repeat rule, label values by display name (`High`, not
 `urgency=high`), people, tags and link hosts. Removing a chip removes its tokens from the text. The text stays the
 single source of truth.
 
@@ -122,7 +128,7 @@ All shortcuts: [`reference/keyboard-shortcuts.md`](../reference/keyboard-shortcu
 
 ## Draft and offline
 
-- The draft (text, dismissed date phrases, finished uploads and Task or Note) is kept in the browser across closing and
+- The draft (text, dismissed date and repeat phrases, finished uploads and Task or Note) is kept in the browser across closing and
   reloading. Once you have written something it stays a task or a note as shown, also when you reopen it in another
   view. Text that replaces the draft, such as from a view's **+ Add** or **Capture: …**, follows the open view again.
 - Without a connection, creating an item saves it to the offline queue and shows it in the list as waiting. It is

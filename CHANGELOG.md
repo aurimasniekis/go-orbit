@@ -11,9 +11,12 @@ generated from Conventional Commits by the release workflow.
 - Items can repeat (`repeat`): every few days, weeks, months or years on a fixed schedule, or counted from when they were
   finished. Finishing one, from anywhere, creates the next with the same details, offset reminders and files; the files
   are shared, not copied. `skip-item` (MCP `skip_item`) moves on without doing it, and reopening takes the next one
-  back if nobody has changed it. It works in the API, MCP and Pulse rules, with a `repeats` filter field; the web app
-  does not show the rule yet. `repeat.all_day_late` sets whether an all-day item finished late on a day of its pattern
+  back if nobody has changed it. It works in the API, MCP and Pulse rules, with a `repeats` filter field.
+  `repeat.all_day_late` sets whether an all-day item finished late on a day of its pattern
   is next due after today (`next`, the default) or today (`today`).
+- In the web app: a **Repeat** setting in the item panel, `every …` phrases in the composer (with `after done`), a
+  repeat icon in the lists, **Skip this time** and **Stop repeating**, and Undo after finishing. Ticking one offline
+  shows the next item once it syncs.
 - Items are tasks or notes (`kind`). A note is something to keep that is never done: it is `open` or `archived`, is
   not in Anytime or on the app badge, shows in Today only on its own date, and its notifications have no Done action.
   `kind` works in the API, capture, MCP, filters and Pulse rules. Existing items are tasks.
@@ -26,6 +29,7 @@ generated from Conventional Commits by the release workflow.
 
 ### Fixes
 
+- Undoing a composer prefill also brings back the draft's Task/Note choice.
 - In filters, `today() + days(n)` and `weeks(n)` (and `-`) now count calendar days, not periods of 24 hours. This
   affects every view that uses them, the built-in Today view included: on the days the clocks change, Today no longer
   misses items due in the last hour or shows items of the next day. `now() + days(n)` is unchanged.

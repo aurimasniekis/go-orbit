@@ -84,6 +84,26 @@ describe('Composer', () => {
     expect(draftStore.state.dismissedDates).toEqual(['tomorrow 9am'])
   })
 
+  it('shows the repeat chip, changes what it counts from and creates the rule', async () => {
+    act(() => setDraftText('Haircut every 2 weeks'))
+    await renderComposer()
+    const chips = screen.getByRole('list', { name: 'Detected details' })
+    await userEvent.click(within(chips).getByRole('button', { name: /^Repeats every 2 weeks/ }))
+    expect(within(chips).getByRole('button', { name: /^Repeats every 2 weeks after the day you finish/ })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: /^Create/ }))
+    await vi.waitFor(() => expect(created).toHaveLength(1))
+    expect(created[0]).toMatchObject({ title: 'Haircut every 2 weeks', repeat: { every: 2, unit: 'week', basis: 'completion_date' }, all_day: true })
+  })
+
+  it('a dismissed repeat chip leaves an ordinary title', async () => {
+    act(() => setDraftText('Read every day poem'))
+    await renderComposer()
+    await userEvent.click(screen.getByRole('button', { name: 'Remove repeat every day' }))
+    expect(screen.queryByRole('list', { name: 'Detected details' })).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: /^Create/ }))
+    await vi.waitFor(() => expect(created).toEqual([{ title: 'Read every day poem' }]))
+  })
+
   it('a prefill replaces the draft as an edit that undo reverts', async () => {
     act(() => setDraftText('Old draft'))
     openComposer({ text: 'Call the plumber' })
@@ -94,6 +114,25 @@ describe('Composer', () => {
     // jsdom is not an Apple platform, so CodeMirror's Mod is Ctrl.
     await userEvent.keyboard('{Control>}z{/Control}')
     expect(draftStore.state.text).toBe('Old draft')
+    closeComposer()
+  })
+
+  it('undoing a prefill brings back the draft’s Task/Note choice too', async () => {
+    act(() => {
+      setDraftText('Old draft')
+      setDraftKind('note')
+    })
+    openComposer({ text: 'Call the plumber' })
+    await renderComposer()
+    await vi.waitFor(() => expect(draftStore.state.text).toBe('Call the plumber'))
+    expect(screen.getByRole('radio', { name: 'Task' })).toBeChecked()
+    document.querySelector<HTMLElement>('.cm-content')!.focus()
+    await userEvent.keyboard('{Control>}z{/Control}')
+    expect(draftStore.state.text).toBe('Old draft')
+    expect(screen.getByRole('radio', { name: 'Note' })).toBeChecked()
+    await userEvent.keyboard('{Control>}y{/Control}')
+    expect(draftStore.state.text).toBe('Call the plumber')
+    expect(screen.getByRole('radio', { name: 'Task' })).toBeChecked()
     closeComposer()
   })
 

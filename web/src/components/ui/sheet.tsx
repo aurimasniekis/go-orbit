@@ -5,7 +5,7 @@ import { useOverlayEscape } from '@/lib/overlay-stack'
 import { useIsMobile } from '@/lib/platform'
 import { cn } from '@/lib/utils'
 import { IconButton } from './button'
-import { OverlayContext, useOverlayRoot, type OverlayRootProps } from './overlay-root'
+import { keepOpenOnToast, OverlayContext, useOverlayRoot, type OverlayRootProps } from './overlay-root'
 
 /**
  * Sheet is one responsive drawer: a 400 px panel from the right on desktop,
@@ -44,7 +44,7 @@ export interface SheetContentProps extends Omit<React.ComponentProps<typeof D.Co
 const DISMISS_DISTANCE = 120
 const DISMISS_VELOCITY = 0.6 // px per ms
 
-export function SheetContent({ title, description, leading, actions, footer, width = 400, bare, className, bodyClassName, children, style, ...props }: SheetContentProps) {
+export function SheetContent({ title, description, leading, actions, footer, width = 400, bare, className, bodyClassName, children, style, onInteractOutside, ...props }: SheetContentProps) {
   const { open, setOpen } = React.useContext(OverlayContext)
   const mobile = useIsMobile()
   const contentRef = React.useRef<HTMLDivElement>(null)
@@ -92,6 +92,10 @@ export function SheetContent({ title, description, leading, actions, footer, wid
       <D.Content
         ref={contentRef}
         onEscapeKeyDown={(e) => e.preventDefault()}
+        onInteractOutside={(e) => {
+          keepOpenOnToast(e)
+          onInteractOutside?.(e)
+        }}
         {...(description ? {} : { 'aria-describedby': undefined })}
         style={mobile ? style : { width: `min(${width}px, 100vw)`, ...style }}
         className={cn(
