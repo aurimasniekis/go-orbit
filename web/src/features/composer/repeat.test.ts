@@ -131,6 +131,10 @@ describe('buildCreateInput with "every"', () => {
     }
   })
 
+  it('keeps a single time after a dash', () => {
+    expect(build('Stretch every day until friday - 9:00')).toMatchObject({ repeat: { until: '2026-11-20' }, due_at: local(11, 16, 9) })
+  })
+
   it('reads "until" over several spaces, and "after done" after it', () => {
     expect(build('Stretch every day until  friday')).toMatchObject({ repeat: { until: '2026-11-20' }, due_at: local(11, 15) })
     for (const text of ['Water every 7 days until 31 dec after done', 'Water every 7 days until friday after done']) {

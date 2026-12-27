@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { afterEach, describe, expect, it } from 'vitest'
-import { closeDB } from './idb'
+import { closeDB, req, tx } from './idb'
 import { changeHolds, OfflineQueue, type QueuedRequest, type SessionInfo } from './queue'
 
 interface Call {
@@ -145,11 +145,11 @@ describe('OfflineQueue', () => {
   })
 
   it('points later writes at the revision the server assigned', async () => {
-    // The item was already done: the finish changed nothing, so the server's revision did not move.
+    // The item was open already: a reopen changes nothing, so the server's revision does not move.
     const srv = fakeServer((c) => ({ status: 200, body: item('itm_a', c.method === 'POST' ? 4 : 5) }))
     const q = queue(srv.fetch)
     // Optimistic copy claimed r5 after completing; the edit was based on it.
-    await q.enqueue(complete('itm_a', { localRevision: 5 }))
+    await q.enqueue({ ...complete('itm_a', { localRevision: 5 }), path: '/items/itm_a/reopen', kind: 'reopen' })
     await q.enqueue(patch('itm_a', { title: 'Renamed' }, '"r5"', { localRevision: 6 }))
     await q.flush()
     expect(srv.calls[1]!.headers['If-Match']).toBe('"r4"')
@@ -315,5 +315,116 @@ describe('OfflineQueue after a write that carries no If-Match', () => {
     await q.enqueue(patch('itm_a', { title: '' }, '"r4"', { localRevision: 5 }))
     await q.enqueue(patch('itm_a', { body_md: 'x' }, '"r5"', { localRevision: 6 }))
     expect(await q.flush()).toMatchObject({ applied: 1, dropped: 1 })
+  })
+})
+
+describe('OfflineQueue when the answer to a finish was lost', () => {
+  type Loss = 'network' | 503
+  /** Like the server: every "complete" raises the revision, also on a done item. `lose` drops the next answer after saving. */
+  function itemServer(done = false) {
+    const state = { revision: done ? 5 : 4, status: done ? 'done' : 'open', title: 'Bins', lose: undefined as Loss | undefined, read: undefined as Loss | 401 | undefined }
+    const answer = (): Reply => {
+      const lose = state.lose
+      state.lose = undefined
+      if (lose) return lose === 'network' ? lose : { status: lose }
+      return { status: 200, body: item('itm_a', state.revision, { status: state.status, title: state.title }) }
+    }
+    const srv = fakeServer((c) => {
+      if (c.method === 'GET') {
+        if (state.read) return state.read === 'network' ? state.read : { status: state.read }
+        return answer()
+      }
+      const match = c.headers['If-Match']
+      if (match && match !== `"r${state.revision}"`) return { status: 412 }
+      if (c.method === 'POST') state.status = 'done'
+      else state.title = (c.body as { title: string }).title
+      state.revision++
+      return answer()
+    })
+    const writes = () => srv.calls.filter((c) => c.method !== 'GET').map((c) => c.method)
+    return { ...srv, state, writes }
+  }
+  const tick = (extra: Partial<QueuedRequest> = {}) => complete('itm_a', { localRevision: 5, ...extra })
+  const typed = () => patch('itm_a', { title: 'Bins out' }, '"r5"', { localRevision: 6 })
+
+  it('does not send a finish again that the server has (answer lost on the page)', async () => {
+    const srv = itemServer(true)
+    const q = queue(srv.fetch)
+    await q.enqueue(tick({ ambiguous: true }))
+    await q.enqueue(typed())
+    expect(await q.flush()).toMatchObject({ applied: 2, dropped: 0 })
+    expect(srv.writes()).toEqual(['PATCH'])
+    expect(srv.state.title).toBe('Bins out')
+  })
+
+  it.each<Loss>(['network', 503])('does not send it again when the answer is lost during sync (%s)', async (loss) => {
+    const srv = itemServer()
+    const q = queue(srv.fetch)
+    await q.enqueue(tick())
+    await q.enqueue(typed())
+    srv.state.lose = loss
+    expect((await q.flush()).remaining).toBe(2)
+    expect(await q.flush()).toMatchObject({ applied: 2, dropped: 0 })
+    expect(srv.writes()).toEqual(['POST', 'PATCH'])
+    expect(srv.state.title).toBe('Bins out')
+  })
+
+  it('reads the item first for a queue stored by 0.5.0', async () => {
+    const srv = itemServer(true)
+    const name = `test-${++n}`
+    const old = [{ ...tick({ ambiguous: true }), createdAt: 1, attempts: 1 }, { ...typed(), createdAt: 2, attempts: 0 }]
+    await tx(name, 'queue', 'readwrite', async (t) => {
+      for (const e of old) await req(t.objectStore('queue').add(e))
+    })
+    const q = queue(srv.fetch, undefined, name)
+    await q.ready
+    expect(await q.flush()).toMatchObject({ applied: 2, dropped: 0 })
+    expect(srv.writes()).toEqual(['PATCH'])
+  })
+
+  it('marks a finish as possibly delivered before sending it, so a sync cut short is covered', async () => {
+    const srv = itemServer()
+    let stored: number | undefined
+    const q: OfflineQueue = queue((async (input: RequestInfo | URL, init?: RequestInit) => {
+      await q.refresh()
+      stored = q.getState().entries[0]?.attempts
+      return srv.fetch(input, init)
+    }) as typeof fetch)
+    await q.enqueue(tick())
+    await q.flush()
+    expect(stored).toBe(1)
+  })
+
+  it.each<Loss | 401>(['network', 503, 401])('waits, dropping nothing, while the item cannot be read (%s)', async (read) => {
+    const srv = itemServer(true)
+    const q = queue(srv.fetch)
+    await q.enqueue(tick({ ambiguous: true }))
+    await q.enqueue(typed())
+    srv.state.read = read
+    expect(await q.flush()).toMatchObject({ applied: 0, dropped: 0, remaining: 2 })
+    expect(srv.writes()).toEqual([])
+    srv.state.read = undefined
+    expect(await q.flush()).toMatchObject({ applied: 2, dropped: 0 })
+  })
+
+  it('still refuses the later edit when the item changed elsewhere after the finish', async () => {
+    const srv = itemServer(true)
+    srv.state.revision = 6
+    srv.state.title = 'Theirs'
+    const q = queue(srv.fetch)
+    await q.enqueue(tick({ ambiguous: true }))
+    await q.enqueue(typed())
+    expect(await q.flush()).toMatchObject({ applied: 1, dropped: 1 })
+    expect(srv.state.title).toBe('Theirs')
+    expect((await q.takeNotices()).map((x) => x.reason)).toEqual(['conflict'])
+  })
+
+  it('sends a finish that never arrived', async () => {
+    const srv = itemServer()
+    const q = queue(srv.fetch)
+    await q.enqueue(tick({ ambiguous: true }))
+    await q.enqueue(typed())
+    expect(await q.flush()).toMatchObject({ applied: 2, dropped: 0 })
+    expect(srv.writes()).toEqual(['POST', 'PATCH'])
   })
 })

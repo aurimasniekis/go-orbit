@@ -2,7 +2,9 @@ import 'fake-indexeddb/auto'
 import { QueryClient } from '@tanstack/react-query'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { findCachedItem } from '@/features/items/cache'
+import { updateItem } from '@/features/items/api'
 import { createItemActions } from '@/features/items/mutations'
+import { newRule } from '@/features/items/repeat'
 import { jsonResponse, makeItem, pages } from '@/features/items/test-fixtures'
 import { createFromComposer } from '@/features/composer/useCreateItem'
 import { api, ApiError, setOfflineHandler } from '@/lib/api/client'
@@ -96,13 +98,37 @@ describe('offline write queue (page)', () => {
     await actions.update(findCachedItem(qc, 'itm_a')!, { title: 'Buy oat milk' })
     expect(findCachedItem(qc, 'itm_a')).toMatchObject({ status: 'done', title: 'Buy oat milk', revision: 6 })
     online = true
-    respond = (c) => jsonResponse(200, makeItem({ id: 'itm_a', status: 'done', title: c.method === 'PATCH' ? 'Buy oat milk' : 'Buy milk', revision: c.method === 'PATCH' ? 5 : 4 }))
+    respond = (c) => jsonResponse(200, makeItem({ id: 'itm_a', status: 'done', title: c.method === 'PATCH' ? 'Buy oat milk' : 'Buy milk', revision: c.method === 'PATCH' ? 6 : 5 }))
     await flushNow()
     const writes = calls.filter((c) => c.method !== 'GET')
     expect(writes.map((c) => [c.method, c.path, c.ifMatch])).toEqual([
       ['POST', '/items/itm_a/complete', null],
-      ['PATCH', '/items/itm_a', '"r4"'],
+      ['PATCH', '/items/itm_a', '"r5"'],
     ])
+  })
+
+  it.each([true, false])('keeps what was typed after a tick whose answer was lost (browser says online: %s)', async (saysOnline) => {
+    const repeat = newRule({ every: 1, unit: 'week' })
+    qc.setQueryData(qk.itemList({ view: 'today' }), pages([makeItem({ id: 'itm_a', title: 'Bins', revision: 4, repeat })]))
+    const server = { title: 'Bins', status: 'open' as 'open' | 'done', revision: 4 }
+    let lose = true
+    respond = (c) => {
+      if (c.method === 'PATCH' && c.ifMatch !== `"r${server.revision}"`) return jsonResponse(412, {})
+      if (c.method !== 'GET') Object.assign(server, c.method === 'POST' ? { status: 'done' } : c.body, { revision: server.revision + 1 })
+      if (lose) {
+        lose = false
+        online = saysOnline
+        throw new TypeError('Failed to fetch')
+      }
+      return jsonResponse(200, makeItem({ id: 'itm_a', repeat, ...server }))
+    }
+    // The server saves the panel's finish, but the connection drops before the answer.
+    await updateItem('itm_a', { status: 'done' }, '"r4"')
+    await updateItem('itm_a', { title: 'Bins out' }, '"r5"')
+    online = true
+    await flushNow()
+    expect(server).toEqual({ title: 'Bins out', status: 'done', revision: 6 })
+    expect(toastMock.error).not.toHaveBeenCalled()
   })
 
   it('queues a write that fails to reach the server while the browser says online', async () => {

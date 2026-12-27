@@ -74,8 +74,8 @@ export interface UntilPhrase {
 /** A time of day at the end of an "until" phrase: "until friday at 9:00". */
 const TIME_TAIL = /\s+(?:(?:at|@)\s+\d{1,2}|(?:(?:at|@)\s+)?(?:\d{1,2}[:.]\d{2}(?:\s?[ap]m)?|\d{1,2}\s?[ap]m|noon|midnight))$/i
 
-/** What joins the two times of a range: "9:00 - 10:00", "9:00 to 10:00". */
-const RANGE_JOIN = /(?:[-–—]|\s(?:to|till|until))\s*$/i
+/** A first time and what joins it to a second one: "9:00 - 10:00", "9:00 to 10:00". */
+const RANGE_JOIN = /(?:\d[:.]\d{2}(?:\s?[ap]m)?|\d\s?[ap]m|noon|midnight|(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|satur|sun)(?:day)?|today|tomorrow|at|@)\s+\d{1,2})\s*(?:[-–—]|\s(?:to|till|until))\s*$/i
 
 /**
  * findUntil reads the first "until" or "till" that a named day follows, on the

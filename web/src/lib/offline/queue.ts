@@ -20,6 +20,9 @@
  * revision, unless the item also changed elsewhere; after a 412 they are
  * refused too.
  *
+ * A finish that an earlier attempt may have delivered is not sent again when
+ * the item already shows it: the server counts every finish as a change.
+ *
  * Creates carry their `key` as `Idempotency-Key`, so replaying one that already
  * reached the server answers 200 with the same item (core-api.md); a 409
  * `idempotency_key_reused` means its item was created and deleted since, and
@@ -290,6 +293,25 @@ export class OfflineQueue {
         entries = await this.serial(() => this.readAll())
         continue
       }
+      if (e.kind === 'complete' && e.itemId && e.localRevision !== undefined) {
+        if (e.ambiguous || e.attempts) {
+          // The server counts every finish as a change, also of a done item, so one it already has must not go out
+          // again: the later edits would look like they were made before a change from elsewhere.
+          const cur = await this.request('GET', `/items/${encodeURIComponent(e.itemId)}`, undefined, session.csrf)
+          if (cur.status === 0) return done('offline')
+          if (cur.status === 401) return done('signed-out')
+          if (isTemporary(cur.status)) return done('retry')
+          const it = cur.body as { status?: string; revision?: number } | undefined
+          if (cur.status === 200 && it?.status === 'done' && typeof it.revision === 'number' && it.revision <= e.localRevision) {
+            await this.applied(e, cur.body, false)
+            applied++
+            entries = await this.serial(() => this.readAll())
+            continue
+          }
+        }
+        // Stored before sending: a replay cut short (the app closed) must read the item first too.
+        await this.update(e.seq, { attempts: e.attempts + 1 })
+      }
       let res = await this.send(e, session.csrf)
       if (res.status === 403 && isCSRFError(res.body) && !refreshed) {
         refreshed = true
@@ -313,7 +335,7 @@ export class OfflineQueue {
         continue
       }
       if (res.status === 401) return done('signed-out')
-      if (res.status === 408 || res.status === 425 || res.status === 429 || res.status >= 500) {
+      if (isTemporary(res.status)) {
         await this.update(e.seq, { attempts: e.attempts + 1 })
         return done('retry')
       }
@@ -444,6 +466,11 @@ export class OfflineQueue {
     this.channel?.close()
     this.channel = null
   }
+}
+
+/** Statuses that keep the entry for a later replay. */
+function isTemporary(status: number) {
+  return status === 408 || status === 425 || status === 429 || status >= 500
 }
 
 function errorCode(body: unknown): string | undefined {
