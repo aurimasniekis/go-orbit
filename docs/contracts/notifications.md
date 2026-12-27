@@ -25,8 +25,9 @@ in `events.md`.
 - `fire_at` is recomputed in the same transaction as any change to the item's `due_at` / `start_at`. When it
   changes, a snooze is cleared, and a fired reminder is re-armed if the new time is still ahead.
 - `state`: `cancelled` while the item is done or archived (completing an item cancels its reminders; reopening it
-  re-arms the ones that have not fired; one whose time passed meanwhile fires on the next tick); deleting an item deletes its reminders. `unscheduled`: an offset reminder
-  whose anchor time is unset.
+  re-arms the ones that have not fired; one whose time passed meanwhile fires on the next tick); deleting an item deletes its reminders. When only a change
+  of `kind` reopens an item, reminders whose time has already passed are skipped: they become `fired` without a
+  notification. `unscheduled`: an offset reminder whose anchor time is unset.
 - Firing: a job every `notify.reminder_interval` claims due rows with a conditional update (`next_fire_at` cleared
   and `fired_at` set in one statement), so a reminder fires once even with overlapping runs; then, in the same
   transaction, it enqueues one notification per channel and target and appends the `reminder.fired` event.

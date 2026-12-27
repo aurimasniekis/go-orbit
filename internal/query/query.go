@@ -28,6 +28,8 @@ import (
 	"github.com/expr-lang/expr/ast"
 	"github.com/expr-lang/expr/file"
 	"github.com/expr-lang/expr/parser"
+
+	"github.com/aurimasniekis/go-orbit/internal/platform/clock"
 )
 
 // MaxLength bounds the length of a filter expression in bytes.
@@ -477,10 +479,11 @@ func concat(a ...[]any) []any {
 }
 
 // dayStart is midnight, in the configured timezone, offset calendar days
-// from today.
+// from today, or the first instant of a day whose midnight a clock change
+// skips.
 func (c *compiler) dayStart(offset int) int64 {
 	t := c.env.Now.In(c.env.Loc)
-	return time.Date(t.Year(), t.Month(), t.Day()+offset, 0, 0, 0, 0, c.env.Loc).UnixMilli()
+	return clock.Date(t.Year(), t.Month(), t.Day()+offset, 0, 0, 0, 0, c.env.Loc).UnixMilli()
 }
 
 // arith handles time and duration arithmetic.
