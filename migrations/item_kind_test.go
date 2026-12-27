@@ -131,22 +131,13 @@ func systemViews(t *testing.T, db *store.DB, now time.Time) map[string]systemVie
 		if err != nil {
 			t.Fatalf("%s: %v", slug, err)
 		}
-		rows, err := db.R.QueryContext(ctx, `SELECT i.id FROM items i WHERE `+w.SQL+` ORDER BY i.id`, w.Args...)
+		ids, err := store.Query(ctx, db.R, func(sc store.Scanner) (string, error) {
+			var id string
+			return id, sc.Scan(&id)
+		}, `SELECT i.id FROM items i WHERE `+w.SQL+` ORDER BY i.id`, w.Args...)
 		if err != nil {
 			t.Fatalf("%s: %v", slug, err)
 		}
-		var ids []string
-		for rows.Next() {
-			var id string
-			if err := rows.Scan(&id); err != nil {
-				t.Fatal(err)
-			}
-			ids = append(ids, id)
-		}
-		if err := rows.Err(); err != nil {
-			t.Fatal(err)
-		}
-		rows.Close()
 		v.items = strings.Join(ids, " ")
 		out[slug] = v
 	}
