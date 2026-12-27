@@ -1,6 +1,7 @@
 import { QueryClient } from '@tanstack/react-query'
 import { describe, expect, it } from 'vitest'
 import { makeItem, makeReminder, pages } from '@/features/items/test-fixtures'
+import { newRule } from '@/features/items/repeat'
 import { qk } from '@/lib/api/queries'
 import { classify, isQueued, prepare } from './items'
 
@@ -44,6 +45,19 @@ describe('prepare', () => {
     const p = prepare(qc(), { kind: 'update', itemId: 'itm_a' }, 'PATCH', '/items/itm_a', { title: 'New', add_tags: ['x'] }, '"r4"', now)!
     expect(p.response).toMatchObject({ title: 'New', tags: ['x'], revision: 5 })
     expect(p.request.ifMatch).toBe('"r4"')
+  })
+
+  it('queues the finish of a repeating item as "complete", without If-Match', () => {
+    const c = qc()
+    c.setQueryData(qk.item('itm_a'), makeItem({ id: 'itm_a', revision: 4, repeat: newRule({ every: 1, unit: 'week' }) }))
+    const p = prepare(c, { kind: 'update', itemId: 'itm_a' }, 'PATCH', '/items/itm_a', { status: 'done' }, '"r4"', now)!
+    expect(p.request).toMatchObject({ method: 'POST', path: '/items/itm_a/complete', kind: 'complete', localRevision: 5 })
+    expect(p.request.ifMatch).toBeUndefined()
+    expect(p.request.body).toBeUndefined()
+    // With more in it, or without a repeat, it stays the edit it is.
+    for (const [it, body] of [[c, { status: 'done', title: 'x' }], [qc(), { status: 'done' }]] as const) {
+      expect(prepare(it, { kind: 'update', itemId: 'itm_a' }, 'PATCH', '/items/itm_a', body, '"r4"', now)!.request).toMatchObject({ method: 'PATCH', ifMatch: '"r4"' })
+    }
   })
 
   it('answers a snooze with the reminder the inspector already shows', () => {

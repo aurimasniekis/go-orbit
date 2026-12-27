@@ -27,7 +27,7 @@ export interface RepeatPhrase {
 const DAY_WORD = '(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)'
 const SEPARATOR = '(?:\\s*,\\s*(?:and\\s+)?|\\s+and\\s+|\\s*&\\s*)'
 /** A time or day between "every 7 days" and "after done"; the date reader still reads it. */
-const WHEN = '(?:(?:at\\s+)?(?:\\d{1,2}[:.]\\d{2}(?:\\s?[ap]m)?|\\d{1,2}\\s?[ap]m)|today|tomorrow|(?:on\\s+)?\\d{1,2}(?:st|nd|rd|th)?\\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)'
+const WHEN = `(?:(?:(?:until|till|on|next|at)\\s+)*(?:\\d{1,2}[:.]\\d{2}(?:\\s?[ap]m)?|\\d{1,2}\\s?[ap]m|today|tomorrow|${DAY_WORD}|\\d{1,2}(?:st|nd|rd|th)?\\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*(?:\\s+\\d{4})?))`
 const END = "(?![\\p{L}\\p{N}_'’-])"
 /** Only at the start or after a space, bracket or comma, so a quoted "every day" stays a name; whole words only. */
 const PHRASE = new RegExp(
@@ -50,10 +50,9 @@ export function findRepeatPhrases(text: string, exclude: Range[] = []): RepeatPh
     if (exclude.some((x) => overlaps(x, { from: start, to: end }))) continue
     const phrase = { start, end, text: whole, key: dateKey(whole), afterDone: !!after }
     if (days) {
-      // Weekdays belong to the schedule, so "every mon after done" means nothing.
-      if (after) continue
+      // Weekdays belong to the schedule, so "after done" is ignored for them.
       const named = new Set(days.toLowerCase().match(/mon|tue|wed|thu|fri|sat|sun/g))
-      out.push({ ...phrase, every: 1, unit: 'week', weekdays: WEEKDAYS.filter((d) => named.has(d)) })
+      out.push({ ...phrase, afterDone: false, every: 1, unit: 'week', weekdays: WEEKDAYS.filter((d) => named.has(d)) })
       continue
     }
     const every = number ? Number(number) : 1
@@ -72,8 +71,15 @@ export interface UntilPhrase {
   at: Date
 }
 
-/** findUntil reads the first "until" or "till" that a named day follows, on the first line. */
-export function findUntil(text: string, ref: Date, exclude: Range[] = []): UntilPhrase | undefined {
+/** A time of day at the end of an "until" phrase: "until friday at 9:00". */
+const TIME_TAIL = /\s+(?:(?:at|@)\s+\d{1,2}|(?:(?:at|@)\s+)?(?:\d{1,2}[:.]\d{2}(?:\s?[ap]m)?|\d{1,2}\s?[ap]m|noon|midnight))$/i
+
+/**
+ * findUntil reads the first "until" or "till" that a named day follows, on the
+ * first line. With `leaveTime` a time after the day is not part of the phrase,
+ * so the date reader gives it to the first date.
+ */
+export function findUntil(text: string, ref: Date, exclude: Range[] = [], leaveTime = false): UntilPhrase | undefined {
   const nl = text.indexOf('\n')
   const line = nl === -1 ? text : text.slice(0, nl)
   for (const m of line.matchAll(/(?<=^|[\s(,])(?:until|till)\s+/giu)) {
@@ -81,8 +87,16 @@ export function findUntil(text: string, ref: Date, exclude: Range[] = []): Until
     if (exclude.some((x) => overlaps(x, { from: start, to: start + m[0].length }))) continue
     // Read from "until" on, so a time before it stays with the first date.
     // Stop at blanked words ("until 9 dec every week"): the date reader trips over the run of spaces.
-    const found = findDatePhrases(' '.repeat(start) + line.slice(start).split(/\s{2,}/)[0], ref, exclude)[0]
-    if (found?.dayGiven && found.start <= start + m[0].length) return { start, end: found.end, at: found.at }
+    const rest = line.slice(start + m[0].length).split(/\s{2,}/)[0]
+    const found = findDatePhrases(' '.repeat(start) + m[0] + rest, ref, exclude)[0]
+    if (!found?.dayGiven || found.start > start + m[0].length) continue
+    let { end } = found
+    if (leaveTime) {
+      // Cut only when a day is left without the time.
+      const day = found.text.replace(TIME_TAIL, '')
+      if (findDatePhrases(day, ref)[0]?.dayGiven) end = found.start + day.length
+    }
+    return { start, end, at: found.at }
   }
   return undefined
 }

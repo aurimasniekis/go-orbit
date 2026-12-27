@@ -36,7 +36,7 @@ export function analyse(text: string, now: Date, dismissed: readonly string[] = 
   // A dismissed or unused phrase is still masked: "every mon" turned down is not one Monday either.
   let masked = maskPhrases(text, phrases)
   // An end date is never the first date.
-  const until = repeat || (!repeats && phrases.length) ? findUntil(masked, now, excluded) : undefined
+  const until = repeat || (!repeats && phrases.length) ? findUntil(masked, now, excluded, !!repeat) : undefined
   if (until) masked = maskPhrases(masked, [until])
   let dates = findDatePhrases(masked, now, excluded)
   // "every mon 9:00" without a rule: a time alone would put it on some other day.

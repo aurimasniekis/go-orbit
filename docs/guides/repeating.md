@@ -24,8 +24,12 @@ Water the plants every 7 days after done
 - A date on the same line is the first date (`Pay rent every month 1 dec`). Without one, the first item is due today
   (all day), or on the first named weekday. With `after done` it is due one interval from now.
 - An all-day date cannot count from a moment, so `tomorrow every 3 months after done` counts from the day you finish.
-- `until` with a day ends the series: `every day until 31 dec`. That day is the **Last date**, not the first one.
-- `after done` may follow a time or a day: `every 7 days 9:00 after done`.
+- `until` with a day ends the series: `every day until 31 dec`. That day is the **Last date**, not the first one. A time
+  after it belongs to the items (`every day until friday at 9:00`); a time range there, or a time before the day
+  (`until 9:00 friday`), is dropped. A month alone (`until december`) is not a day: it
+  is read as the first date, and the series has no end.
+- `after done` may follow a time, a day or `until`: `every 7 days 9:00 after done`.
+- Weekdays stay on the schedule: `every mon after done` repeats every Monday.
 - A note does not repeat, and quick capture from the command palette does not repeat either. In both, the words of
   `every …` and `until …` stay in the title and set no date, so `every mon` is not one Monday. A day written
   elsewhere on the line, such as `tomorrow`, is still read.
@@ -74,7 +78,8 @@ remove it from the other.
 
 ## Offline
 
-Ticking a repeating item without a connection is queued like any other change. The next item appears when it syncs. The
+Ticking a repeating item without a connection is queued like any other change, and it is finished even if it was
+changed elsewhere meanwhile. The next item appears when it syncs. The
 server counts the item as finished at that moment, so the next date of one that repeats from completion is counted from
 then.
 

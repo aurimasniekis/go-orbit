@@ -124,6 +124,43 @@ describe('createSaveQueue', () => {
     expect(q.unsaved()).toBeNull()
   })
 
+  it('a failure keeps the edits made meanwhile and sends them on the same revision', async () => {
+    const { q, sent, states } = setup()
+    q.queue({ status: 'done' }, { immediate: true })
+    await vi.advanceTimersByTimeAsync(0)
+    q.queue({ title: 'typed' })
+    sent[0]!.reject(new ApiError(500, 'internal', 'boom'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent[1]).toMatchObject({ patch: { title: 'typed' }, ifMatch: '"r3"' })
+    sent[1]!.resolve(makeItem({ revision: 4 }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(states.at(-1)).toBe('saved')
+    expect(q.unsaved()).toBeNull()
+  })
+
+  it('run sends pending edits first, and later ones build on what it returns', async () => {
+    const { q, sent, onSaved } = setup()
+    q.queue({ title: 'a' })
+    let finish: (i: Item) => void = () => {}
+    const action = vi.fn(() => new Promise<Item>((r) => (finish = r)))
+    const done = q.run(action)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(action).not.toHaveBeenCalled()
+    sent[0]!.resolve(makeItem({ revision: 4 }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(action).toHaveBeenCalledOnce()
+    q.queue({ title: 'ab' }, { immediate: true })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent).toHaveLength(1)
+    finish(makeItem({ revision: 5 }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(onSaved).toHaveBeenLastCalledWith(expect.objectContaining({ revision: 5 }))
+    expect(sent[1]!.ifMatch).toBe('"r5"')
+    sent[1]!.resolve(makeItem({ revision: 6 }))
+    await done
+    expect(q.unsaved()).toBeNull()
+  })
+
   it('flush sends pending edits without waiting for the debounce', async () => {
     const { q, sent } = setup()
     q.queue({ title: 'closing' })

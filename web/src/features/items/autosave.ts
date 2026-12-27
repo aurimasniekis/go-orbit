@@ -17,7 +17,7 @@ export interface SaveQueueDeps {
   onSaved: (item: Item) => void
   /** 412: the item changed elsewhere since the edit started. The edits are kept until overwrite() or discard(). */
   onConflict?: (error: ApiError) => void
-  /** Any other failure. The edits are dropped; the caller rolls the caches back. */
+  /** Any other failure. The edits that were sent are dropped and the caller rolls the caches back; later ones are still sent. */
   onError?: (error: unknown, patch: PatchItemInput) => void
   /** Debounce for typed edits in ms (default 600). */
   delay?: number
@@ -28,6 +28,11 @@ export interface SaveQueue {
   queue: (patch: PatchItemInput, opts?: { immediate?: boolean; onSaved?: SavedListener }) => void
   /** flush sends whatever is pending now and resolves when the queue is idle. */
   flush: () => Promise<void>
+  /**
+   * run takes a turn for a change made outside the queue (Undo, Skip): pending
+   * edits go first, and later ones wait and build on the item it returns.
+   */
+  run: (action: () => Promise<Item | undefined>) => Promise<void>
   /** overwrite re-sends the conflicting edits against the server's current revision. */
   overwrite: () => Promise<void>
   /** discard drops pending and conflicting edits (after the caller reloads the item). */
@@ -48,7 +53,7 @@ export interface SaveQueue {
 export function createSaveQueue(deps: SaveQueueDeps): SaveQueue {
   const delay = deps.delay ?? 600
   let pending: PatchItemInput | null = null
-  let inflight: { patch: PatchItemInput; done: Promise<void> } | null = null
+  let inflight: { patch: PatchItemInput | null; done: Promise<void> } | null = null
   let conflict: { patch: PatchItemInput; currentEtag?: string; listeners: SavedListener[] } | null = null
   /** Listeners of the pending edits. */
   let waiting: SavedListener[] = []
@@ -99,10 +104,8 @@ export function createSaveQueue(deps: SaveQueueDeps): SaveQueue {
         setState('conflict')
         deps.onConflict?.(e)
       } else {
-        base = null
-        pending = null
-        waiting = []
-        clearTimeout(timer)
+        // The server is unchanged, so edits made meanwhile keep their base.
+        if (!pending) base = null
         setState('error')
         deps.onError?.(e, patch)
       }
@@ -119,6 +122,23 @@ export function createSaveQueue(deps: SaveQueueDeps): SaveQueue {
     waiting = []
     const done = sendOne(patch, etagFor(base ?? deps.revision()), listeners)
     inflight = { patch, done }
+    try {
+      await done
+    } finally {
+      inflight = null
+    }
+    if (pending && !conflict) return flush()
+  }
+
+  async function run(action: () => Promise<Item | undefined>) {
+    await flush()
+    while (inflight) await inflight.done
+    const done = action().then((item) => {
+      if (!item) return
+      base = pending ? item.revision : null
+      deps.onSaved(item)
+    })
+    inflight = { patch: null, done }
     try {
       await done
     } finally {
@@ -160,6 +180,7 @@ export function createSaveQueue(deps: SaveQueueDeps): SaveQueue {
   return {
     queue,
     flush,
+    run,
     overwrite,
     discard,
     unsaved,

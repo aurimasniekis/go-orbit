@@ -23,6 +23,8 @@ export interface ItemEditor {
   /** edit applies a change at once (every cache) and autosaves it; typed text is debounced. */
   edit: (patch: PatchItemInput, opts?: { immediate?: boolean; onSaved?: SavedListener }) => void
   flush: () => Promise<void>
+  /** run makes a change outside the save queue in its turn (Undo, Skip). */
+  run: (action: () => Promise<Item | undefined>) => Promise<void>
   /** Conflict: drop my edits and load the server's version. */
   reload: () => Promise<void>
   /** Conflict: send my edits over the server's version. */
@@ -141,6 +143,7 @@ export function useItemEditor(id: string): ItemEditor {
     conflict,
     edit,
     flush: queue.flush,
+    run: queue.run,
     reload,
     overwrite,
     dirty: () => queue.unsaved() !== null,

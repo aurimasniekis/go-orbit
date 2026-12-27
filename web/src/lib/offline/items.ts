@@ -174,6 +174,11 @@ export function prepare(
   }
   const cur = findCachedItem(qc, c.itemId!)
   if (!cur) return undefined
+  // The panel finishes with a PATCH and If-Match. Replayed as "complete", as lists do, a repeating item's
+  // finish is not refused because the item changed elsewhere meanwhile.
+  if (c.kind === 'update' && cur.repeat && isOnlyDone(body)) {
+    return prepare(qc, { kind: 'complete', itemId: c.itemId }, 'POST', `${path}/complete`, undefined, undefined, now)
+  }
   const key = randomKey()
   const base = { method, path, body, ifMatch, kind: c.kind, itemId: c.itemId, title: cur.title, key }
   if (c.kind === 'snooze') {
@@ -205,6 +210,11 @@ export function prepare(
   const localRevision = cur.revision + 1
   const next: Item = { ...applyPatch(cur, patch, now), revision: localRevision, updated_at: iso }
   return { request: { ...base, localRevision }, response: mark(next) }
+}
+
+function isOnlyDone(body: unknown): boolean {
+  const patch = (body ?? {}) as PatchItemInput
+  return patch.status === 'done' && Object.keys(patch).length === 1
 }
 
 function patchFor(kind: QueueKind, body: unknown): PatchItemInput {
