@@ -24,7 +24,8 @@ items; what differs is which fields they use.
 
 <Shot name="inspector" alt="An item open in the inspector beside the Today list: status, due time, place, tags, the household switch, the Urgency and Project label fields, and the reminders and attachments sections" caption="One item in the inspector: the fixed fields, then its labels as fields" />
 
-There are no sub-items and no recurring items. Use a Markdown task list in the notes for steps.
+There are no sub-items. Use a Markdown task list in the notes for steps. An item can repeat: finishing it creates the next
+one. For now the rule is set through the API, an assistant (MCP) or a Pulse rule, not in the web app.
 
 ## Labels are fields
 

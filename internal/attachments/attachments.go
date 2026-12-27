@@ -43,7 +43,7 @@ const MaxInlineBytes = 25 << 20
 // Events.
 var (
 	EvCreated = events.Register(events.Kind{Entity: "attachment", Action: "created", Version: 1,
-		Trigger: "A file is uploaded (attached to an item or not yet linked).", Example: AttachmentEvent{}})
+		Trigger: "A file is uploaded (attached to an item or not yet linked), or carried over to the next item of a repeating one.", Example: AttachmentEvent{}})
 	EvDeleted = events.Register(events.Kind{Entity: "attachment", Action: "deleted", Version: 1,
 		Trigger: "An attachment is deleted, directly or with its item.", Example: AttachmentEvent{}})
 )
@@ -584,6 +584,50 @@ func LinkTx(ctx context.Context, tx *sql.Tx, now time.Time, itemID, uploaderID s
 	return nil
 }
 
+// CarryTx gives item to the attachments of item from, the one before it in a
+// repeating series. Each gets a row of its own, so access and deletion stay
+// separate, but both rows name the same stored file: no bytes are copied, and
+// Purge keeps the file until its last row is gone. Deleted attachments are
+// left behind.
+func CarryTx(ctx context.Context, tx *sql.Tx, ev *events.Recorder, now time.Time, from, to string) error {
+	list, err := store.Query(ctx, tx, scan, `SELECT `+cols+` FROM attachments a WHERE a.item_id = ? AND a.deleted_at IS NULL
+		ORDER BY a.created_at, a.id`, from)
+	if err != nil || len(list) == 0 {
+		return err
+	}
+	owner, household, err := itemOwner(ctx, tx, to)
+	if err != nil {
+		return err
+	}
+	for _, a := range list {
+		id := ids.NewAt(ids.Attachment, now)
+		if _, err := tx.ExecContext(ctx, `INSERT INTO attachments(id, item_id, uploader_id, kind, filename, mime_type, size_bytes, sha256, storage_key,
+			thumb_key, meta, created_at, updated_at) SELECT ?, ?, uploader_id, kind, filename, mime_type, size_bytes, sha256, storage_key,
+			thumb_key, meta, ?, ? FROM attachments WHERE id = ?`, id, to, domain.MS(now), domain.MS(now), a.ID); err != nil {
+			return err
+		}
+		if err := changes.Record(ctx, tx, now, changes.Change{Kind: changes.KindAttachment, ID: id, Action: changes.Created, OwnerID: owner,
+			Household: household}); err != nil {
+			return err
+		}
+		if err := ev.Append(ctx, tx, now, EvCreated, id, AttachmentEvent{ID: id, ItemID: to, Kind: a.Kind, MimeType: a.MimeType, SizeBytes: a.SizeBytes}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// OnlyCarried reports whether item to still has exactly the files CarryTx gave
+// it at the given time: none added, edited or removed. An uploaded file is
+// stored under its own id, a carried one under another row's.
+func OnlyCarried(ctx context.Context, tx *sql.Tx, from, to string, at time.Time) (bool, error) {
+	var changed bool
+	err := tx.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM attachments WHERE item_id = ?1 AND (storage_key = id OR revision > 1 OR deleted_at IS NOT NULL))
+		OR EXISTS (SELECT 1 FROM attachments f WHERE f.item_id = ?2 AND f.deleted_at IS NULL AND f.created_at <= ?3
+			AND NOT EXISTS (SELECT 1 FROM attachments t WHERE t.item_id = ?1 AND t.storage_key = f.storage_key))`, to, from, domain.MS(at)).Scan(&changed)
+	return !changed, err
+}
+
 // DeleteForItemTx marks an item's attachments deleted (the item is being
 // deleted); the purge job removes their bytes.
 func DeleteForItemTx(ctx context.Context, tx *sql.Tx, ev *events.Recorder, now time.Time, itemID string) error {
@@ -723,7 +767,8 @@ func (s *Service) SweepOrphans(ctx context.Context, dryRun bool) (*SweepResult, 
 // statement, so an upload being linked at the same moment is never purged
 // (linking requires deleted_at IS NULL). Then blobs are removed before rows,
 // so a failure is retried on the next run and never leaves a row without
-// bytes.
+// bytes. A file that another row still uses (CarryTx) is kept: only the row
+// goes.
 func (s *Service) Purge(ctx context.Context) error {
 	now := s.Clock.Now()
 	if err := s.purgeUploadLinks(ctx, now); err != nil {
@@ -739,17 +784,7 @@ func (s *Service) Purge(ctx context.Context) error {
 	}
 	var errs []error
 	for _, a := range list {
-		if err := s.Blobs.Delete(ctx, a.storageKey); err != nil {
-			errs = append(errs, err)
-			continue
-		}
-		if a.thumbKey != "" {
-			if err := s.Blobs.Delete(ctx, a.thumbKey); err != nil {
-				errs = append(errs, err)
-				continue
-			}
-		}
-		if _, err := s.DB.W.ExecContext(ctx, `DELETE FROM attachments WHERE id = ? AND deleted_at IS NOT NULL`, a.ID); err != nil {
+		if err := s.purgeRow(ctx, a); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -757,4 +792,41 @@ func (s *Service) Purge(ctx context.Context) error {
 		return fmt.Errorf("purge attachments: %w", errors.Join(errs...))
 	}
 	return nil
+}
+
+// purgeRow removes one deleted attachment: its row, and the files no other row
+// uses.
+//
+// Rows that share a file give it up one at a time: the first statement drops
+// the row only while another one, deleted or not, still names all its files,
+// so of two purges at once the later finds itself alone. A file whose last row
+// is deleted cannot come back into use, because CarryTx copies live rows only,
+// so nothing can start using it between that check and the removal.
+func (s *Service) purgeRow(ctx context.Context, a Attachment) error {
+	res, err := s.DB.W.ExecContext(ctx, `DELETE FROM attachments AS a WHERE a.id = ? AND a.deleted_at IS NOT NULL
+		AND EXISTS (SELECT 1 FROM attachments o WHERE o.id != a.id AND o.storage_key = a.storage_key)
+		AND (a.thumb_key IS NULL OR EXISTS (SELECT 1 FROM attachments o WHERE o.id != a.id AND o.thumb_key = a.thumb_key))`, a.ID)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n > 0 {
+		return nil
+	}
+	for _, f := range []struct{ column, key string }{{"storage_key", a.storageKey}, {"thumb_key", a.thumbKey}} {
+		if f.key == "" {
+			continue
+		}
+		var used bool
+		if err := s.DB.R.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM attachments WHERE `+f.column+` = ? AND id != ?)`, f.key, a.ID).Scan(&used); err != nil {
+			return err
+		}
+		if used {
+			continue
+		}
+		if err := s.Blobs.Delete(ctx, f.key); err != nil {
+			return err
+		}
+	}
+	_, err = s.DB.W.ExecContext(ctx, `DELETE FROM attachments WHERE id = ? AND deleted_at IS NOT NULL`, a.ID)
+	return err
 }

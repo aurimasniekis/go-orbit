@@ -46,6 +46,12 @@ type CalendarHook interface {
 	// ItemRestored puts a restored item's event back on the calendar memo
 	// (ItemTrashed's result) names, when that calendar can still take it.
 	ItemRestored(ctx context.Context, tx *sql.Tx, now time.Time, s Saved, memo string) error
+	// ItemRepeated puts the next one of a repeating item (s.PreviousID) on the
+	// calendar that item is on.
+	ItemRepeated(ctx context.Context, tx *sql.Tx, now time.Time, s Saved) error
+	// SameCalendar reports whether two items are on the same calendar, or both
+	// on none. An event being removed counts as none.
+	SameCalendar(ctx context.Context, tx *sql.Tx, itemID, otherID string) (bool, error)
 	Links(ctx context.Context, q store.Execer, itemIDs []string) (map[string]*ItemCalendar, error)
 }
 

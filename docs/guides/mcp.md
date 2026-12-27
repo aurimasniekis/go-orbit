@@ -229,6 +229,16 @@ URLs stay in the text. The grammar is in [composer.md](composer.md#tokens) and
 `capture`, `create_item` and `update_item` accept `kind`: `task` (default) or `note`, for something to keep rather
 than do. A note is never done: `complete_item` and `status: "done"` are refused, and `archived` puts it away.
 
+`create_item` and `update_item` accept `repeat` for something that comes back. Completing the item then creates the next
+one with the next date, so there is no need to create it again:
+
+```json
+{ "body": { "title": "Water the plants", "due_at": "2027-01-04T07:00:00Z", "repeat": { "every": 1, "unit": "week" } } }
+```
+
+`skip_item` moves on without doing it, `reopen_item` undoes either, and `update_item` with `repeat: null` stops it. The
+rules are in [contracts/core-api.md](../contracts/core-api.md#repeating-items).
+
 `capture` does not read dates from the text. To set a time, use `create_item` with `due_at`, `start_at` or `end_at`
 as RFC 3339 strings, or call `update_item` afterwards. `parse_text` shows how a text would be read without saving it.
 
@@ -431,6 +441,8 @@ These operations exist in the API but are not tools, on purpose:
 - "I am at 54.6869, 25.2801. Is there anything on my list I can do within 500 metres?"
 - "Put the dentist appointment on my calendar." (`promote_item`; needs a connected calendar account)
 - "Mark the electricity bill as paid." (`complete_item`)
+- "Remind me to change the water filter every three months, counted from when I last did it." (`create_item` with
+  `repeat`: every 3 months, basis `completion_date`)
 
 ## Checking what an assistant did
 

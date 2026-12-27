@@ -44,7 +44,7 @@ type itemMatchPath struct {
 
 const filterDoc = `Filter expression (expr-lang syntax translated to SQL). Fields: title, body, kind (task|note), status (open|in_progress|done|archived), ` +
 	`source (user|mcp|pulse|telegram|api), visibility (private|household), owner, created_at, updated_at, due_at, start_at, end_at, ` +
-	`completed_at, triaged_at, labels.<key>, tags and mentions (use "x" in tags), has_attachments, has_place, has_reminders, all_day. ` +
+	`completed_at, triaged_at, labels.<key>, tags and mentions (use "x" in tags), has_attachments, has_place, has_reminders, all_day, repeats. ` +
 	`Operators: == != < <= > >= && || ! in, not in, contains, startsWith, endsWith, nil. Functions: now(), today(), me(), ` +
 	`minutes(n), hours(n), days(n), weeks(n); dates compare with RFC 3339 or YYYY-MM-DD strings. ` +
 	`Example: status != "done" && labels.project == "home" && due_at < today() + days(7).`
@@ -164,7 +164,7 @@ func (h *Items) Register(a *api.API) {
 		Body items.CreateItemInput
 	}
 	api.Register(a, api.Op{ID: "create-item", Method: http.MethodPost, Path: "/items", Summary: "Create an item",
-		Description: "Creates a task, note, reminder, idea or link with structured fields. Prefer capture for free text. Items created through MCP or " +
+		Description: "Creates a task, note, reminder, idea or link with structured fields. For something that comes back, set repeat once instead of creating it again each time. Prefer capture for free text. Items created through MCP or " +
 			"the API land in the Inbox (untriaged); browser-created items are triaged. Labels are key=value custom fields (new keys are created " +
 			"automatically; read orbit://label-keys for existing keys and values). attachment_ids links files uploaded earlier with attach. " +
 			idempotencyDoc,
@@ -221,7 +221,7 @@ func (h *Items) Register(a *api.API) {
 	}
 	api.Register(a, api.Op{ID: "update-item", Method: http.MethodPatch, Path: "/items/{id}", Summary: "Change an item",
 		Description: "Changes only the fields you send. labels/tags/mentions replace the whole set; set_labels/unset_labels and add_tags/remove_tags " +
-			"change parts. Send null for due_at, start_at, end_at or place to clear it. status done completes the item. Send the revision as If-Match, " +
+			"change parts. Send null for due_at, start_at, end_at, place or repeat to clear it. status done completes the item (and creates the next one of a repeating item). Send the revision as If-Match, " +
 			"quoted or not (r3 or \"r3\"), or * to overwrite.",
 		Tags: tags, Permission: auth.PermItemsWrite, MCP: api.MCPWrite},
 		func(ctx context.Context, in *patchIn) (*itemOut, error) {
@@ -233,8 +233,9 @@ func (h *Items) Register(a *api.API) {
 		})
 
 	api.Register(a, api.Op{ID: "complete-item", Method: http.MethodPost, Path: "/items/{id}/complete", Summary: "Mark an item done",
-		Description: "Sets status to done and records completed_at. Same as update-item with status done.",
-		Tags:        tags, Permission: auth.PermItemsWrite, MCP: api.MCPWrite},
+		Description: "Sets status to done and records completed_at. Same as update-item with status done. A repeating item stays in the history as done " +
+			"and the next one is created: next_item_id and next_due_at name it. To move on without doing it, use skip-item.",
+		Tags: tags, Permission: auth.PermItemsWrite, MCP: api.MCPWrite},
 		func(ctx context.Context, in *itemMatchPath) (*itemOut, error) {
 			rev, err := in.Revision(false)
 			if err != nil {
@@ -246,7 +247,8 @@ func (h *Items) Register(a *api.API) {
 
 	api.Register(a, api.Op{ID: "reopen-item", Method: http.MethodPost, Path: "/items/{id}/reopen", Summary: "Reopen a done or archived item",
 		Description: "Sets status back to open and clears completed_at; reminders that have not fired are re-armed (same as update-item with " +
-			"status open). An open or in-progress item is returned unchanged.",
+			"status open). An open or in-progress item is returned unchanged. For a repeating item this undoes finishing or skipping: the next item is " +
+			"deleted if nobody has changed it; otherwise it stays and the reopened item no longer repeats.",
 		Tags: tags, Permission: auth.PermItemsWrite, MCP: api.MCPWrite},
 		func(ctx context.Context, in *itemMatchPath) (*itemOut, error) {
 			rev, err := in.Revision(false)
@@ -254,6 +256,18 @@ func (h *Items) Register(a *api.API) {
 				return nil, err
 			}
 			return itemResult(h.Svc.Reopen(ctx, in.ID, rev))
+		})
+
+	api.Register(a, api.Op{ID: "skip-item", Method: http.MethodPost, Path: "/items/{id}/skip", Summary: "Skip this time of a repeating item",
+		Description: "Moves a repeating item on without doing it: the item is archived, not done, and the next one is created (next_item_id, " +
+			"next_due_at). reopen-item undoes it. An item that does not repeat, or is already done or archived, is 409.",
+		Tags: tags, Permission: auth.PermItemsWrite, MCP: api.MCPWrite},
+		func(ctx context.Context, in *itemMatchPath) (*itemOut, error) {
+			rev, err := in.Revision(false)
+			if err != nil {
+				return nil, err
+			}
+			return itemResult(h.Svc.Skip(ctx, in.ID, rev))
 		})
 
 	api.Register(a, api.Op{ID: "triage-item", Method: http.MethodPost, Path: "/items/{id}/triage", Summary: "Triage an item",

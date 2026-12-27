@@ -215,6 +215,21 @@ func (s *Service) ItemSaved(ctx context.Context, tx *sql.Tx, now time.Time, sv i
 			}
 		}
 	}
+	if sv.PreviousID != "" {
+		// The next one of a repeating item: the people that item mentioned
+		// keep access, but this is no new mention.
+		carried, err := store.Query(ctx, tx, func(sc store.Scanner) (string, error) {
+			var id string
+			return id, sc.Scan(&id)
+		}, `INSERT INTO item_people(item_id, person_id, user_id, mentioned_at)
+			SELECT ?, person_id, user_id, ? FROM item_people WHERE item_id = ? RETURNING person_id`, sv.ItemID, domain.MS(now), sv.PreviousID)
+		if err != nil {
+			return err
+		}
+		for _, id := range carried {
+			had[id] = true
+		}
+	}
 	var it *items.Item
 	load := func() (*items.Item, error) {
 		if it == nil {

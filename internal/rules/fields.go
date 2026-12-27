@@ -1,6 +1,9 @@
 package rules
 
 import (
+	"bytes"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"math"
 	"slices"
@@ -20,6 +23,7 @@ type plan struct {
 	due, start, end                       *time.Time
 	allDay, triaged                       *bool
 	place                                 *items.Place
+	repeat                                *items.Repeat
 }
 
 // FieldOutcome is one field's computed value, or its error.
@@ -259,8 +263,39 @@ func (p *plan) set(name string, v any) (any, error) {
 		}
 		p.place = pl
 		return pl, nil
+	case "repeat":
+		r, err := repeatOf(v)
+		if err != nil {
+			return nil, err
+		}
+		p.repeat = r
+		return r, nil
 	}
 	return nil, fmt.Errorf("unknown field %q", name)
+}
+
+// repeatOf reads a repeat rule from an object. The item's validation checks
+// the values.
+func repeatOf(v any) (*items.Repeat, error) {
+	if _, ok := v.(map[string]any); !ok {
+		return nil, fmt.Errorf("must be an object like {every: 7, unit: \"day\"}, not %s", typeName(v))
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil, fmt.Errorf("must be an object of text and numbers")
+	}
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.DisallowUnknownFields()
+	var r items.Repeat
+	if err := d.Decode(&r); err != nil {
+		var te *json.UnmarshalTypeError
+		if errors.As(err, &te) {
+			want := map[string]string{"int": "a whole number", "string": "text", "[]string": "a list"}[te.Type.String()]
+			return nil, fmt.Errorf("%s must be %s, not a %s", te.Field, want, te.Value)
+		}
+		return nil, fmt.Errorf("may only have every, unit, basis, weekdays and until")
+	}
+	return &r, nil
 }
 
 func deref[T any](p *T) T {
@@ -275,7 +310,7 @@ func deref[T any](p *T) T {
 func (p *plan) createInput(meta map[string]any) items.CreateItemInput {
 	return items.CreateItemInput{Title: deref(p.title), BodyMD: deref(p.body), Kind: deref(p.kind), Status: deref(p.status), Labels: p.labels, Tags: p.tags,
 		Mentions: p.mentions, DueAt: p.due, StartAt: p.start, EndAt: p.end, AllDay: deref(p.allDay), Place: p.place, SourceMeta: meta,
-		Visibility: deref(p.visibility)}
+		Visibility: deref(p.visibility), Repeat: p.repeat}
 }
 
 // patch builds the change for an existing item: labels are merged, tags and
@@ -301,6 +336,9 @@ func (p *plan) patch(curMentions []string) items.PatchItemInput {
 		return items.Nullable[time.Time]{Set: true, Value: *t}
 	}
 	in.DueAt, in.StartAt, in.EndAt = setT(p.due), setT(p.start), setT(p.end)
+	if p.repeat != nil {
+		in.Repeat = items.Nullable[items.Repeat]{Set: true, Value: *p.repeat}
+	}
 	if p.place != nil {
 		in.Place = items.Nullable[items.Place]{Set: true, Value: *p.place}
 	}

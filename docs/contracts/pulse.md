@@ -50,11 +50,14 @@ Every rule write is audited (`pulse_rule.create|update|delete`), appears in the 
   `evt.<domain>.<entity>.<action>`.
 - **fields** keys: `title`, `body`, `kind` (`task` or `note`), `status`, `labels` (object), `tags` (list), `mentions` (list), `due_at`,
   `start_at`, `end_at` (a time, RFC 3339 text or unix seconds or milliseconds), `all_day`, `place` (text or
-  `{name, address, lat, lng}`), `visibility`, `triaged` (bool). A field whose expression yields `nil` is left
-  unset. `create_item` (and `fallback_create`) needs `title`.
+  `{name, address, lat, lng}`), `repeat` (`{every, unit, basis, weekdays, until}`, as in `core-api.md`), `visibility`,
+  `triaged` (bool). A field whose expression yields `nil` is left unset, so a rule cannot stop an item from repeating. `create_item` (and `fallback_create`) needs `title`.
 - **target.by**: `item_id` (the expression yields an item id), `source_event_id` (the id of the Pulse event that
   created the item), `label` (the value of `label_key` on the item, a correlation key). The newest item the
   owner can see wins.
+- Prefer `item_id` for [repeating items](core-api.md#repeating-items). The next item of a series carries the same labels
+  and `source_meta`, so a `label` or `source_event_id` target picks it once it exists: if the item was already ticked by
+  hand when its "done" event arrives, the rule finishes the next one too.
 - Expressions compile when the rule is saved: a problem answers `422` with code `invalid_expression` and
   `details.expressions: [{field, message, position, line, column}]` (`field` is `when`, `target` or
   `fields.<name>`; `position` in UTF-16 code units). Other problems are `422 validation_failed`.

@@ -30,6 +30,11 @@ func ms(t time.Time) int64 { return t.UnixMilli() }
 // midnight across a clock change; now() and other durations are elapsed time.
 func TestCalendarDays(t *testing.T) {
 	at := func(m time.Month, d, h int) time.Time { return time.Date(2027, m, d, h, 0, 0, 0, vilnius) }
+	santiago, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Fatal(err)
+	}
+	west := func(m time.Month, d, h int) time.Time { return time.Date(2027, m, d, h, 0, 0, 0, santiago) }
 	for _, tc := range []struct {
 		name string
 		now  time.Time
@@ -53,9 +58,13 @@ func TestCalendarDays(t *testing.T) {
 		{"hours are elapsed", at(10, 31, 12), "today() + hours(24)", at(10, 31, 23)},
 		{"half a day is 12 hours", at(10, 30, 12), "today() + days(1.5)", at(10, 31, 0).Add(12 * time.Hour)},
 		{"now is elapsed", at(10, 31, 0), "now() + days(1)", at(10, 31, 23)},
+		// On 2027-09-05 the clocks in Santiago go from 00:00 to 01:00.
+		{"no midnight tomorrow", west(9, 4, 12), "today() + days(1)", west(9, 5, 1)},
+		{"no midnight today", west(9, 5, 12), "today() + days(0)", west(9, 5, 1)},
+		{"the day after", west(9, 5, 12), "today() + days(1)", west(9, 6, 0)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			w, err := query.Compile("created_at < "+tc.expr, query.Env{Now: tc.now, Loc: vilnius})
+			w, err := query.Compile("created_at < "+tc.expr, query.Env{Now: tc.now, Loc: tc.now.Location()})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -121,6 +130,7 @@ func TestCompileSQL(t *testing.T) {
 		{"bool compare", `has_place == false`, "(i.place IS NOT NULL) = (0)", nil},
 		{"has_reminders", `has_reminders`, "EXISTS (SELECT 1 FROM reminders r WHERE r.item_id = i.id)", nil},
 		{"all_day", `all_day`, "i.all_day = 1", nil},
+		{"repeats", `!repeats`, "NOT (i.repeat IS NOT NULL)", nil},
 		{"literal true", `true`, "1", nil},
 		{"owner me", `owner == me()`, "i.owner_id = ?", []any{"usr_a"}},
 		{"owner username", `owner != "partner"`, "NOT (i.owner_id IS (SELECT id FROM users WHERE username = ? COLLATE NOCASE))", []any{"partner"}},

@@ -25,8 +25,9 @@ in `events.md`.
 - `fire_at` is recomputed in the same transaction as any change to the item's `due_at` / `start_at`. When it
   changes, a snooze is cleared, and a fired reminder is re-armed if the new time is still ahead.
 - `state`: `cancelled` while the item is done or archived (completing an item cancels its reminders; reopening it
-  re-arms the ones that have not fired; one whose time passed meanwhile fires on the next tick); deleting an item deletes its reminders. `unscheduled`: an offset reminder
-  whose anchor time is unset.
+  re-arms the ones that have not fired; one whose time passed meanwhile fires on the next tick); deleting an item deletes its reminders. When only a change
+  of `kind` reopens an item, reminders whose time has already passed are skipped: they become `fired` without a
+  notification. `unscheduled`: an offset reminder whose anchor time is unset.
 - Firing: a job every `notify.reminder_interval` claims due rows with a conditional update (`next_fire_at` cleared
   and `fired_at` set in one statement), so a reminder fires once even with overlapping runs; then, in the same
   transaction, it enqueues one notification per channel and target and appends the `reminder.fired` event.
@@ -36,6 +37,8 @@ in `events.md`.
 Items carry `reminders: [Reminder]`. `create-item` accepts `reminders: [{ at | offset, anchor?, channels? }]`
 (at most 20). `update-item` accepts `reminders` with replace semantics: entries with an `id` keep and redefine that
 reminder, entries without one are added, the item's other reminders are deleted; omit the field to leave them.
+The next item of a repeating one gets copies of the offset reminders. A copy whose time has already passed is `fired`
+from the start and sends nothing. Reminders at a fixed time (Snooze adds those too) and snoozes are not copied.
 The filter field `has_reminders` is true when an item has any reminder.
 
 | Operation | Method and path | MCP | Notes |

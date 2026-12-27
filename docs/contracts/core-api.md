@@ -24,6 +24,8 @@ Updates need `If-Match: "r<revision>"` (or `*`). The quotes are optional: `r3` a
   "sort_key": "",                         // manual order key (lexicographic) for drag and drop
   "attachments": [ Attachment ], "reminders": [ Reminder ], "calendar": null,
   "links": [ { "url": "https://example.com/tap", "title": "Kitchen tap repair", "site": "Example", "image": "https://…" } ],
+  "repeat": null,                         // or { every, unit, basis, weekdays, until } (see "Repeating items")
+  "previous_item_id": null, "next_item_id": null, "next_due_at": null,
   "trashed_at": null,                     // set while the item is in the trash (see "Trash")
   "trashed_by": "usr_01…",                // who trashed it; omitted when not trashed
   "purge_at": "…",                        // trashed_at + trash.retention; omitted when not trashed
@@ -68,11 +70,12 @@ Updates need `If-Match: "r<revision>"` (or `*`). The quotes are optional: `r3` a
 | capture-item | `POST /items/capture` | `{ "text": "…", "attachment_ids": [], "kind": "task" }` — first line is the title; `key=value`, `#tag`, `@mention` tokens are extracted and removed from the title (grammar: `parse.md`). 422 when nothing but tokens is left for the title. Optional `Idempotency-Key` header. 201, or 200 on a replay. |
 | parse-text | `POST /items/parse` | `{ "text" }` → `{ title, body_md, labels, tags, mentions, urls, tokens: [{kind, start, end, text, key, value}] }`, no write; offsets in UTF-16 code units |
 | get-item | `GET /items/{id}` | |
-| update-item | `PATCH /items/{id}` | partial: only present fields change; `labels`, `tags`, `mentions` replace the whole set; `set_labels` / `unset_labels`, `add_tags` / `remove_tags` change parts; `null` clears `due_at`, `start_at`, `end_at`, `place`; `triaged: true/false` moves the item out of / back into the Inbox. If-Match required. |
-| complete-item | `POST /items/{id}/complete` | status `done` (same as update-item with `status: "done"`); If-Match optional |
+| update-item | `PATCH /items/{id}` | partial: only present fields change; `labels`, `tags`, `mentions` replace the whole set; `set_labels` / `unset_labels`, `add_tags` / `remove_tags` change parts; `null` clears `due_at`, `start_at`, `end_at`, `place`, `repeat`; `triaged: true/false` moves the item out of / back into the Inbox. If-Match required. |
+| complete-item | `POST /items/{id}/complete` | status `done` (same as update-item with `status: "done"`); creates the next item of a repeating one; If-Match optional |
+| skip-item | `POST /items/{id}/skip` | repeating items only: the item becomes `archived` and the next one is created. 409 for an item that does not repeat or is already done or archived. Audits `item.skip`, emits `item.updated` and `item.created`. If-Match optional. MCP `skip_item`. |
 | delete-item | `DELETE /items/{id}` | moves the item to its owner's trash (see "Trash"); `409 item_trashed` when it is there already; If-Match optional |
 | triage-item | `POST /items/{id}/triage` | marks triaged (leaves Inbox); no change when already triaged; If-Match optional |
-| reopen-item | `POST /items/{id}/reopen` | status `open` from `done` or `archived` (same as update-item with `status: "open"`): clears `completed_at`, re-arms reminders that have not fired, audits `item.reopen`, emits `item.updated`. An `open` or `in_progress` item is returned unchanged (same revision). If-Match optional. MCP `reopen_item`. |
+| reopen-item | `POST /items/{id}/reopen` | status `open` from `done` or `archived` (same as update-item with `status: "open"`): clears `completed_at`, re-arms reminders that have not fired, audits `item.reopen`, emits `item.updated`. An `open` or `in_progress` item is returned unchanged (same revision). For a repeating item it also takes back the next one (see "Repeating items"). If-Match optional. MCP `reopen_item`. |
 
 **Idempotency-Key** (create-item, capture-item; MCP argument `idempotency_key` on `create_item` and `capture`):
 1–255 printable ASCII characters chosen by the client (e.g. an offline queue id). Keys are scoped to the caller: a
@@ -81,6 +84,68 @@ operation and body returns the item it created with **200**, `ETag` and `Idempot
 is now; nothing is written, audited or emitted); a first request answers **201**. The same key with another body
 or the other operation is **409 `idempotency_key_reused`**; a key whose item was deleted (or is in the trash) is 409 too. A malformed key
 is 422. Keys expire after 24 hours (pruned hourly) and may then be reused.
+
+### Repeating items
+
+```json
+"repeat": { "every": 2, "unit": "week", "basis": "schedule", "weekdays": ["mon", "fri"], "until": "2027-06-30" }
+```
+
+| Field | Values |
+|---|---|
+| `every` | 1 to 366 |
+| `unit` | `hour` (with `completion_time` only), `day`, `week`, `month`, `year` |
+| `basis` | `schedule` (default): the fixed pattern, however late the item is finished. `completion_date`: the day it is finished, at the item's usual time. `completion_time`: the exact moment it is finished; not for all-day items. |
+| `weekdays` | `mon` to `sun`, for `unit: week` with `schedule` only. Empty: the weekday of the item's date. |
+| `until` | the last date the item may repeat on, inclusive, or `null` |
+
+Only a task with a due or start date can repeat. Making it a note, or clearing its last date, is 422 unless the same
+write clears `repeat`; so is giving a rule to an item that is done or archived, unless the same write reopens it.
+
+**Finishing.** When an open or in-progress item with a rule becomes `done` (by any path: update, complete, a
+notification or Telegram button, a Pulse rule), the next item is created in the same transaction. It is a new item:
+`open`, triaged, with the same owner, source, title, notes, labels, tags, mentions, place, visibility, order and rule.
+Its dates are the next ones; its `previous_item_id` is the finished item, whose `next_item_id` names it. An item has
+at most one next item, and only the newest of a series is live. No next item is created when the next date is after
+`until`. Archiving or deleting the live item, or clearing `repeat`, ends the series; skip-item archives it and goes on.
+
+**Dates.**
+
+- `schedule` takes the next slot of the pattern after both the item's own slot and now. Finished early, the same
+  occurrence does not come back; finished after several slots have passed, it gives one next item, not several. A slot
+  on the date the item has now (the same day for an all-day item) is passed over, so an item moved onto a later slot
+  is not followed by another on that date.
+- When an all-day item on `schedule` is finished late on a day of its pattern, `repeat.all_day_late` decides whether
+  that day still counts. `next` (default): it is covered, so the next one is after today. Last Monday's weekly item
+  finished this Monday goes to next Monday, and yesterday's daily item goes to tomorrow. `today`: the next one is due
+  today, so those two give this Monday and today. With either value the date of the item just finished does not come
+  back: an item dated today gives the slot after today. An item with a time of day still comes back today if that time
+  has not passed.
+- The pattern counts from the item's dates when `repeat` was last saved, so 31 January is followed by 28 February and
+  31 March. Moving a date by hand moves that item only. Saving `repeat` again, adding or clearing a date, or changing
+  `all_day` starts the pattern anew from the item's dates.
+- Start, end and due move together.
+- Days, weeks, months and years are counted in `locale.timezone`, so 9:00 stays 9:00 when the clocks change. A time the
+  clocks skip uses the offset before the change; of a time that comes twice, the first is taken. `completion_time` with
+  hours, days or weeks is exact elapsed time.
+- `next_due_at` is the due (or start) date of `next_item_id`. On an open item with `basis: schedule` it is the date
+  the next one gets if the item is finished now. Otherwise it is `null`.
+
+**What comes along.** Offset reminders are copied; one whose time has already passed is copied as `fired` and does not go
+off. Reminders at a fixed time and snoozes stay behind. Mentioned people keep access without a new mention
+(`people.md`). An item that is on a calendar puts the next one on the same calendar (`calendar.md`). Files are shared
+(see "Attachment").
+
+**Reopening** a finished or skipped item of a series:
+
+| The next item | Result |
+|---|---|
+| is as it was created | It is deleted for good, and the reopened item is the live one again. |
+| was changed (the item itself, its reminders, its files, or its calendar now differs from the reopened item's) or was itself finished | It stays, and the reopened item no longer repeats. |
+| is in the trash | It loses its rule and its link, so restoring it gives an ordinary item. The reopened item is the live one again. |
+
+`previous_item_id` and `next_item_id` are `null` when the caller cannot see that item or it is in the trash. When an
+item in the middle of a series is deleted for good, its neighbours are linked to each other.
 
 ### Trash
 
@@ -125,6 +190,11 @@ they own (delete-forever on someone else's item is 404). delete-item audits `ite
 the declared type only tells audio from video in shared containers. `thumb_url` is null when there is none
 (images get a JPEG or PNG thumbnail, at most 640 px, EXIF orientation applied; images over 24 megapixels get none,
 and at most two images are decoded at a time).
+The next item of a repeating one gets its own attachments (own `id`, `created_at` and `revision`) for the files of the
+item before it, without copying any bytes: both name the same stored file. Deleting one, or its item, does not affect
+the other; the stored file and its thumbnail are removed with the last attachment that uses them. Files uploaded later
+belong to the item they were added to.
+
 An attachment is visible to whoever can see its item; an unlinked upload only to its uploader; the attachments of a
 trashed item only to the item's owner, read-only.
 
@@ -138,7 +208,7 @@ trashed item only to the item's owner, read-only.
 | get-attachment | `GET /attachments/{id}` | metadata |
 | content / thumb | `GET /attachments/{id}/content`, `/thumb` | bytes with Range and conditional GET; `Content-Disposition: inline` only for raster images, audio, video, PDF and plain text, else `attachment` (the filename is sanitised: path separators, quotes and control characters become `_`, at most 200 characters; non-ASCII names are sent as RFC 2231 `filename*`); `?download=1` forces download; `X-Content-Type-Options: nosniff`, `Cache-Control: private, max-age=86400`, and `Content-Security-Policy: sandbox` — except inline PDFs, which get `script-src 'none'; object-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'` and `X-Frame-Options: SAMEORIGIN` instead, because browsers' built-in PDF viewers refuse to render in a sandboxed document. Not OpenAPI operations. |
 | update-attachment-meta | `PATCH /attachments/{id}` | `{ meta }` merge, `null` deletes a key; `width`, `height`, `duration_sec` numbers ≥ 0, `waveform` up to 1024 numbers 0..1. If-Match required. |
-| delete-attachment | `DELETE /attachments/{id}` | bytes are removed by the hourly purge job |
+| delete-attachment | `DELETE /attachments/{id}` | bytes are removed by the hourly purge job, once no other attachment shares them |
 
 A daily job (`attachments.sweep`) also removes blob files that no attachment row references (left by a crash
 between writing the bytes and the row) once they are older than 24 hours, including interrupted `.tmp-*` writes.
@@ -334,7 +404,7 @@ literal, `contains`, `startsWith`, `endsWith` (case-insensitive for all of Unico
 matches "Ąžuolas"), `nil`. Identifiers: `title`, `body`, `kind`
 (`task` or `note`), `status`, `source`, `visibility`, `owner`, `created_at`, `updated_at`, `due_at`, `start_at`, `end_at`, `completed_at`,
 `triaged_at`, `labels.<key>` (string, or number when compared with a number), `tags` and `mentions` (use
-`"x" in tags`), `has_attachments`, `has_place`, `has_reminders`, `all_day`.
+`"x" in tags`), `has_attachments`, `has_place`, `has_reminders`, `all_day`, `repeats` (has a repeat rule).
 Functions: `now()`, `today()` (start of today in the configured timezone), `me()` (the caller's user id, for
 `owner == me()`), `minutes(n)`, `hours(n)`, `days(n)`, `weeks(n)`; times compare with `+` / `-` durations, e.g.
 `due_at < today() + days(7)`. Added to or taken from `today()`, `days(n)` and `weeks(n)` step by calendar days in the
