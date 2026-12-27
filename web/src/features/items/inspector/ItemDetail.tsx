@@ -125,7 +125,7 @@ function Header({ editor, onClose, variant }: { editor: ItemEditor; onClose: () 
                 <>
                   {isLiveRepeat(item) && (
                     <>
-                      <DropdownMenuItem onSelect={() => void editor.flush().then(() => actions.skip(item))}>
+                      <DropdownMenuItem onSelect={() => void editor.run(() => actions.skip(item, editor.run))}>
                         <SkipForward strokeWidth={1.75} /> Skip this time
                       </DropdownMenuItem>
                       <DropdownMenuItem onSelect={() => editor.edit({ repeat: null }, { immediate: true, onSaved: () => announce('Stopped repeating', 'success') })}>
@@ -226,8 +226,8 @@ function Body({ item, editor }: { item: Item; editor: ItemEditor }) {
         immediate: true,
         onSaved: item.repeat
           ? (res, later) => {
-              // Changed again meanwhile: only the last choice is worth a message.
-              if ((later?.status ?? status) === status && res.status === status) actions.statusSaved(item, res, editor.flush)
+              // Another change of status is waiting: only the last one is worth a message.
+              if (later?.status === undefined && res.status === status) actions.statusSaved(item, res, editor.run)
             }
           : undefined,
       },

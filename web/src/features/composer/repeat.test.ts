@@ -44,7 +44,6 @@ describe('findRepeatPhrases', () => {
     'Every 0 days',
     'Every 400 days',
     'Call every 2 hours',
-    'Every mon after done',
     'Title\nrun every day',
     'Run `every day` in cron',
   ]
@@ -107,9 +106,33 @@ describe('buildCreateInput with "every"', () => {
     expect(build('Check every week what is left after done')).toMatchObject({ repeat: rule(1, 'week') })
   })
 
+  it('keeps weekdays weekly when "after done" is written', () => {
+    for (const text of ['Gym every mon 9:00 after done', 'Gym every mon after done 9:00']) {
+      expect(build(text), text).toMatchObject({ repeat: rule(1, 'week', 'schedule', ['mon']), due_at: local(11, 16, 9) })
+    }
+    for (const o of [{ now: NOW, kind: 'note' as const }, { now: NOW, repeats: false }]) {
+      for (const text of ['Bins every mon after done', 'Bins every mon 9:00 after done']) {
+        expect(build(text, o).due_at, text).toBeUndefined()
+      }
+    }
+  })
+
+  it('leaves a time after "until" to the items', () => {
+    expect(build('Stretch every day until friday at 9:00')).toMatchObject({ repeat: { until: '2026-11-20' }, due_at: local(11, 16, 9) })
+    expect(build('Stretch every day until 31 dec 18:00')).toMatchObject({ repeat: { until: '2026-12-31' }, due_at: local(11, 15, 18) })
+    expect(build('Stretch every day until 31 dec 18:00').all_day).toBeUndefined()
+  })
+
+  it('reads "until" over several spaces, and "after done" after it', () => {
+    expect(build('Stretch every day until  friday')).toMatchObject({ repeat: { until: '2026-11-20' }, due_at: local(11, 15) })
+    for (const text of ['Water every 7 days until 31 dec after done', 'Water every 7 days until friday after done']) {
+      expect(build(text).repeat, text).toMatchObject({ basis: 'completion_time' })
+    }
+  })
+
   it('a note and quick capture make no date from the words', () => {
     for (const o of [{ now: NOW, kind: 'note' as const }, { now: NOW, repeats: false }]) {
-      for (const text of ['Bins every mon', 'Bins every mon 9:00', 'Bins every mon until friday']) {
+      for (const text of ['Bins every mon', 'Bins every mon 9:00', 'Bins every mon until friday', 'Bins every mon until friday at 9:00']) {
         const input = build(text, o)
         expect(input.due_at, text).toBeUndefined()
         expect(input.repeat, text).toBeUndefined()
