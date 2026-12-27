@@ -89,9 +89,19 @@ func (f *fields) anchorRepeat(cur *Item, set bool) {
 		f.anchor, f.slot = nil, nil
 	case set || f.anchor == nil || f.slot == nil || cur.AllDay != f.allDay ||
 		!same(cur.DueAt, f.due) || !same(cur.StartAt, f.start) || !same(cur.EndAt, f.end):
-		d := f.dates()
+		d := repeat.Dates{Due: asStored(f.due), Start: asStored(f.start), End: asStored(f.end)}
 		f.anchor, f.slot = &d, d.Base()
 	}
+}
+
+// asStored is t as its column holds it, in UTC to the millisecond. The anchor
+// must not be finer than the slot, or a slot would count as after itself.
+func asStored(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
+	}
+	v := t.UTC().Truncate(time.Millisecond)
+	return &v
 }
 
 // next returns the dates of the item after this one when it is finished at
@@ -100,7 +110,11 @@ func (f *fields) next(done time.Time, loc *time.Location) (repeat.Dates, bool) {
 	if f.repeat == nil || f.anchor == nil || f.slot == nil {
 		return repeat.Dates{}, false
 	}
-	return repeat.Rule(*f.repeat).Next(*f.anchor, *f.slot, done, loc)
+	cur := f.dates().Base()
+	if cur == nil {
+		return repeat.Dates{}, false
+	}
+	return repeat.Rule(*f.repeat).Next(*f.anchor, repeat.Occurrence{Slot: *f.slot, Date: *cur, AllDay: f.allDay}, done, loc)
 }
 
 func (s *Service) loc() *time.Location {
@@ -166,11 +180,17 @@ func (s *Service) takeBackNext(ctx context.Context, tx *sql.Tx, now time.Time, i
 }
 
 // untouched reports whether next is as finishing the item before it left it.
-// Its own reminders and attachments do not change its revision, so they are
-// looked at too; the files and reminders it was created with do not count.
+// Its own reminders, attachments and calendar do not change its revision, so
+// they are looked at too; the files, reminders and calendar it was created with
+// do not count.
 func (s *Service) untouched(ctx context.Context, tx *sql.Tx, id string, next *Item) (bool, error) {
 	if next.Revision != 1 {
 		return false, nil
+	}
+	if s.Calendar != nil {
+		if ok, err := s.Calendar.SameCalendar(ctx, tx, id, next.ID); err != nil || !ok {
+			return false, err
+		}
 	}
 	if ok, err := attachments.OnlyCarried(ctx, tx, id, next.ID, next.CreatedAt); err != nil || !ok {
 		return false, err
@@ -189,6 +209,11 @@ func (s *Service) detach(ctx context.Context, tx *sql.Tx, now time.Time, it *Ite
 	if _, err := tx.ExecContext(ctx, `UPDATE items SET `+set+`, updated_at = ?, revision = revision + 1 WHERE id = ?`, domain.MS(now), it.ID); err != nil {
 		return err
 	}
+	return s.relinked(ctx, tx, now, it, changed)
+}
+
+// relinked records that the series links or the rule of it changed.
+func (s *Service) relinked(ctx context.Context, tx *sql.Tx, now time.Time, it *Item, changed []string) error {
 	if err := domain.Audit(ctx, tx, now, "item.update", "item", it.ID, map[string]any{"fields": changed}); err != nil {
 		return err
 	}
@@ -200,10 +225,10 @@ func (s *Service) detach(ctx context.Context, tx *sql.Tx, now time.Time, it *Ite
 }
 
 // deleteRow deletes an item's row and joins its neighbours in the series, so
-// the item after it still leads back to the one before. That raises the later
-// item's revision, which also keeps it from being taken back when the earlier
-// one is reopened.
-func deleteRow(ctx context.Context, tx *sql.Tx, now time.Time, id string) error {
+// the item after it still leads back to the one before. That has to raise the
+// later item's revision: it is what keeps reopening the earlier one from taking
+// it back as its own next item, and deleting it.
+func (s *Service) deleteRow(ctx context.Context, tx *sql.Tx, now time.Time, id string) error {
 	// Read both now: an earlier delete in this transaction may have moved them.
 	var prev, next sql.NullString
 	if err := tx.QueryRowContext(ctx, `SELECT repeat_prev_id, (SELECT n.id FROM items n WHERE n.repeat_prev_id = i.id) FROM items i WHERE i.id = ?`, id).
@@ -216,13 +241,15 @@ func deleteRow(ctx context.Context, tx *sql.Tx, now time.Time, id string) error 
 	if !prev.Valid || !next.Valid {
 		return nil
 	}
-	var owner, visibility string
-	if err := tx.QueryRowContext(ctx, `UPDATE items SET repeat_prev_id = ?, revision = revision + 1 WHERE id = ? RETURNING owner_id, visibility`,
-		prev.String, next.String).Scan(&owner, &visibility); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE items SET repeat_prev_id = ?, updated_at = ?, revision = revision + 1 WHERE id = ?`,
+		prev.String, domain.MS(now), next.String); err != nil {
 		return err
 	}
-	return changes.Record(ctx, tx, now, changes.Change{Kind: changes.KindItem, ID: next.String, Action: changes.Updated, OwnerID: owner,
-		Household: visibility == "household"})
+	later, err := scanItem(tx.QueryRowContext(ctx, `SELECT `+cols+` FROM items i WHERE i.id = ?`, next.String))
+	if err != nil {
+		return err
+	}
+	return s.relinked(ctx, tx, now, &later, []string{"previous_item_id"})
 }
 
 // Skip moves a repeating item on without doing it: the item is archived and

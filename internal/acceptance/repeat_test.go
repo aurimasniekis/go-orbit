@@ -132,6 +132,57 @@ func TestRepeatFinish(t *testing.T) {
 	}
 }
 
+// TestRepeatMoved: an item moved onto the next slot is followed by the one
+// after it, and next_due_at says so beforehand.
+func TestRepeatMoved(t *testing.T) {
+	for name, tc := range map[string]struct {
+		allDay bool
+		rule   map[string]any
+		moved  int // days
+		want   int // days from the first date to the next item's
+	}{
+		"timed":    {false, every(1, "week"), 7, 14},
+		"all day":  {true, every(1, "week"), 7, 14},
+		"weekdays": {false, every(1, "week", "weekdays", []string{"mon", "thu"}), 3, 7},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := start(t)
+			c := e.WithToken(e.CreateToken("clock", true))
+			// A Monday after the clock's now.
+			now := e.Clock.Now().UTC()
+			due := time.Date(now.Year(), now.Month(), now.Day()+14-(int(now.Weekday())+6)%7, 10, 0, 0, 0, time.UTC)
+			if tc.allDay {
+				due = due.Add(-10 * time.Hour)
+			}
+			it := createRep(t, c, map[string]any{"title": "Bins", "due_at": due, "all_day": tc.allDay, "repeat": tc.rule})
+			moved := due.AddDate(0, 0, tc.moved)
+			patchRep(t, c, it.ID, map[string]any{"due_at": moved})
+			e.Clock.Set(moved.Add(-30 * time.Minute))
+			want := due.AddDate(0, 0, tc.want)
+			if got := getRep(t, c, it.ID); !sameTime(got.NextDueAt, want) {
+				t.Fatalf("next_due_at %v, want %v", got.NextDueAt, want)
+			}
+			if next := finishRep(t, c, it.ID); !sameTime(next.DueAt, want) {
+				t.Fatalf("next item due %v, want %v", next.DueAt, want)
+			}
+		})
+	}
+}
+
+// TestRepeatFineTimes: a date finer than a millisecond still moves on.
+func TestRepeatFineTimes(t *testing.T) {
+	e := start(t)
+	c := e.Admin
+	due := e.Clock.Now().UTC().Truncate(time.Second).Add(48*time.Hour + 123456*time.Microsecond)
+	it := createRep(t, c, map[string]any{"title": "Water", "due_at": due, "repeat": every(7, "day")})
+	for i := 1; i <= 2; i++ {
+		it = finishRep(t, c, it.ID)
+		if want := due.Truncate(time.Millisecond).AddDate(0, 0, 7*i); !sameTime(it.DueAt, want) {
+			t.Fatalf("item %d due %v, want %v", i, it.DueAt, want)
+		}
+	}
+}
+
 // TestRepeatDates covers how the plan's date rules reach the API; the table of
 // every basis and unit is in internal/repeat.
 func TestRepeatDates(t *testing.T) {
@@ -359,6 +410,10 @@ func TestRepeatReopen(t *testing.T) {
 			if back.Status != "open" || back.Repeat != nil || back.NextItemID == nil || *back.NextItemID != next.ID {
 				t.Fatalf("reopened %+v", back)
 			}
+			if n := countRows(t, e, `SELECT count(*) FROM audit_log WHERE action = 'item.reopen' AND target_id = ?
+				AND details LIKE '%"fields":["status","repeat"]%'`, it.ID); n != 1 {
+				t.Fatalf("%d audit rows say the rule went", n)
+			}
 			if kept := getRep(t, c, next.ID); kept.Repeat == nil || kept.Status != "open" {
 				t.Fatalf("kept %+v", kept)
 			}
@@ -422,9 +477,19 @@ func TestRepeatReopen(t *testing.T) {
 		third := finishRep(t, c, next.ID)
 		c.MustDo(http.MethodDelete, "/items/"+next.ID, nil, 204, nil)
 		c.MustDo(http.MethodDelete, "/trash/"+next.ID, nil, 204, nil)
-		if got := getRep(t, c, third.ID); got.PreviousItemID == nil || *got.PreviousItemID != it.ID {
-			t.Fatalf("previous %v", got.PreviousItemID)
+		got := getRep(t, c, third.ID)
+		if got.PreviousItemID == nil || *got.PreviousItemID != it.ID || got.Revision != 2 {
+			t.Fatalf("linked %+v", got)
 		}
+		if n := countRows(t, e, `SELECT count(*) FROM audit_log WHERE action = 'item.update' AND target_id = ?`, third.ID); n != 1 {
+			t.Fatalf("%d audit rows for the new link", n)
+		}
+		// The raised revision keeps the third one from being taken for the
+		// first one's own next item.
+		if back := step(t, c, it.ID, "reopen"); back.Repeat != nil {
+			t.Fatalf("reopened %+v", back)
+		}
+		getRep(t, c, third.ID)
 	})
 }
 
@@ -528,6 +593,42 @@ func TestRepeatCalendar(t *testing.T) {
 	syncCalendar(t, e)
 	if got := strings.Join(requestsSince(dav, from), "|"); !strings.Contains(got, "DELETE "+davObjectPath(next.ID)) {
 		t.Fatalf("requests after undo: %s", got)
+	}
+}
+
+// TestRepeatReopenCalendar: putting the next item on a calendar, or taking it
+// off, is a change that reopening the one before must not discard.
+func TestRepeatReopenCalendar(t *testing.T) {
+	for _, tc := range []struct {
+		name, method string
+		promoted     bool // the first item
+		status       int
+	}{
+		{"put on", http.MethodPost, false, 200},
+		{"taken off", http.MethodDelete, true, 200},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e, _ := calendarEnv(t, nil)
+			createDAVAccount(t, e.Admin, newFakeCalDAV(t))
+			it := createRep(t, e.Admin, map[string]any{"title": "Class", "due_at": e.Clock.Now().Add(time.Hour), "repeat": every(1, "week")})
+			if tc.promoted {
+				e.Admin.MustDo(http.MethodPost, "/items/"+it.ID+"/calendar", map[string]any{}, 200, nil)
+				syncCalendar(t, e)
+			}
+			next := finishRep(t, e.Admin, it.ID)
+			var body any
+			if tc.method == http.MethodPost {
+				body = map[string]any{}
+			}
+			e.Admin.MustDo(tc.method, "/items/"+next.ID+"/calendar", body, tc.status, nil, "If-Match", "*")
+			syncCalendar(t, e)
+			if back := step(t, e.Admin, it.ID, "reopen"); back.Repeat != nil || back.NextItemID == nil || *back.NextItemID != next.ID {
+				t.Fatalf("reopened %+v", back)
+			}
+			if kept := getRep(t, e.Admin, next.ID); (kept.Calendar != nil) == tc.promoted {
+				t.Fatalf("calendar %+v", kept.Calendar)
+			}
+		})
 	}
 }
 
@@ -657,6 +758,12 @@ func TestPulseRuleSetsRepeat(t *testing.T) {
 	}
 	for _, bad := range []string{`"weekly"`, `{"every": 1, "unit": "day", "count": 3}`, `{"every": "x", "unit": "day"}`, `{"every": 0, "unit": "day"}`} {
 		if p, raw := dryRun(bad); p.Outcome != "error" || !strings.Contains(raw, "repeat") {
+			t.Errorf("%s: %s", bad, raw)
+		}
+	}
+	for bad, want := range map[string]string{`{"every": 1, "unit": 2}`: "unit must be text, not a number",
+		`{"every": "x", "unit": "day"}`: "every must be a whole number, not a string"} {
+		if _, raw := dryRun(bad); !strings.Contains(raw, want) {
 			t.Errorf("%s: %s", bad, raw)
 		}
 	}

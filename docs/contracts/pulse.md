@@ -55,6 +55,9 @@ Every rule write is audited (`pulse_rule.create|update|delete`), appears in the 
 - **target.by**: `item_id` (the expression yields an item id), `source_event_id` (the id of the Pulse event that
   created the item), `label` (the value of `label_key` on the item, a correlation key). The newest item the
   owner can see wins.
+- Prefer `item_id` for [repeating items](core-api.md#repeating-items). The next item of a series carries the same labels
+  and `source_meta`, so a `label` or `source_event_id` target picks it once it exists: if the item was already ticked by
+  hand when its "done" event arrives, the rule finishes the next one too.
 - Expressions compile when the rule is saved: a problem answers `422` with code `invalid_expression` and
   `details.expressions: [{field, message, position, line, column}]` (`field` is `when`, `target` or
   `fields.<name>`; `position` in UTF-16 code units). Other problems are `422 validation_failed`.

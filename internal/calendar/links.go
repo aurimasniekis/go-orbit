@@ -351,6 +351,22 @@ func (s *Service) ItemRepeated(ctx context.Context, tx *sql.Tx, now time.Time, s
 	return s.putBack(ctx, tx, now, sv, *m)
 }
 
+// SameCalendar reports whether two items are on the same calendar, or both on
+// none. An event being removed counts as none.
+func (s *Service) SameCalendar(ctx context.Context, tx *sql.Tx, itemID, otherID string) (bool, error) {
+	var on [2]trashMemo
+	for i, id := range []string{itemID, otherID} {
+		m, state, err := loadMemo(ctx, tx, id)
+		if err != nil {
+			return false, err
+		}
+		if m != nil && state != StateDeleting {
+			on[i] = *m
+		}
+	}
+	return on[0].AccountID == on[1].AccountID && on[0].CalendarID == on[1].CalendarID, nil
+}
+
 // Links returns the calendar state of items (absent when not promoted).
 func (s *Service) Links(ctx context.Context, q store.Execer, itemIDs []string) (map[string]*items.ItemCalendar, error) {
 	out := map[string]*items.ItemCalendar{}

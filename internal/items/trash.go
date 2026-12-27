@@ -236,7 +236,7 @@ func (s *Service) hardDelete(ctx context.Context, tx *sql.Tx, now time.Time, cur
 	if err := attachments.DeleteForItemTx(ctx, tx, s.Events, now, id); err != nil {
 		return err
 	}
-	if err := deleteRow(ctx, tx, now, id); err != nil {
+	if err := s.deleteRow(ctx, tx, now, id); err != nil {
 		return err
 	}
 	var details map[string]any

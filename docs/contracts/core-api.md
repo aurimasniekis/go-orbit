@@ -112,7 +112,9 @@ at most one next item, and only the newest of a series is live. No next item is 
 **Dates.**
 
 - `schedule` takes the next slot of the pattern after both the item's own slot and now. Finished early, the same
-  occurrence does not come back; finished after several slots have passed, it gives one next item, not several.
+  occurrence does not come back; finished after several slots have passed, it gives one next item, not several. A slot
+  on the date the item has now (the same day for an all-day item) is passed over, so an item moved onto a later slot
+  is not followed by another on that date.
 - The pattern counts from the item's dates when `repeat` was last saved, so 31 January is followed by 28 February and
   31 March. Moving a date by hand moves that item only. Saving `repeat` again, adding or clearing a date, or changing
   `all_day` starts the pattern anew from the item's dates.
@@ -133,7 +135,7 @@ off. Reminders at a fixed time and snoozes stay behind. Mentioned people keep ac
 | The next item | Result |
 |---|---|
 | is as it was created | It is deleted for good, and the reopened item is the live one again. |
-| was changed (the item itself, its reminders or its files) or was itself finished | It stays, and the reopened item no longer repeats. |
+| was changed (the item itself, its reminders, its files, or its calendar now differs from the reopened item's) or was itself finished | It stays, and the reopened item no longer repeats. |
 | is in the trash | It loses its rule and its link, so restoring it gives an ordinary item. The reopened item is the live one again. |
 
 `previous_item_id` and `next_item_id` are `null` when the caller cannot see that item or it is in the trash. When an

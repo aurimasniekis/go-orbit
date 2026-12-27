@@ -290,7 +290,8 @@ func repeatOf(v any) (*items.Repeat, error) {
 	if err := d.Decode(&r); err != nil {
 		var te *json.UnmarshalTypeError
 		if errors.As(err, &te) {
-			return nil, fmt.Errorf("%s must be a %s, not a %s", te.Field, map[string]string{"int": "whole number", "[]string": "list"}[te.Type.String()], te.Value)
+			want := map[string]string{"int": "a whole number", "string": "text", "[]string": "a list"}[te.Type.String()]
+			return nil, fmt.Errorf("%s must be %s, not a %s", te.Field, want, te.Value)
 		}
 		return nil, fmt.Errorf("may only have every, unit, basis, weekdays and until")
 	}

@@ -1110,6 +1110,10 @@ func (s *Service) update(ctx context.Context, id string, rev int64, in PatchItem
 		if err := s.calendarSaved(ctx, tx, now, id, cur.OwnerID, f); err != nil {
 			return err
 		}
+		// A reopened item can lose its rule without being asked to.
+		if cur.Repeat != nil && f.repeat == nil && !slices.Contains(changed, "repeat") {
+			changed = append(changed, "repeat")
+		}
 		details := map[string]any{"fields": changed}
 		if nextID != "" {
 			details["next_item_id"] = nextID

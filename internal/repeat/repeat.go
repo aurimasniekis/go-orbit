@@ -115,13 +115,30 @@ func (d Dates) Base() *time.Time {
 	return d.Start
 }
 
-// Next returns the dates of the occurrence after the one in slot, for an item
-// finished (or skipped) at done. It is false when the series is over: the next
-// date would be after Until, or outside the years Orbit can store.
+// Occurrence is the current item of a series.
+type Occurrence struct {
+	// Slot is the date the pattern gave it, whatever it was moved to since.
+	Slot time.Time
+	// Date is its date now (see Dates.Base).
+	Date   time.Time
+	AllDay bool
+}
+
+// is reports whether t is the occurrence's date now: the same day for an
+// all-day item, otherwise the same moment as stored.
+func (o Occurrence) is(t time.Time, loc *time.Location) bool {
+	if o.AllDay {
+		return dayNumber(t.In(loc)) == dayNumber(o.Date.In(loc))
+	}
+	return t.Truncate(time.Millisecond).Equal(o.Date.Truncate(time.Millisecond))
+}
+
+// Next returns the dates of the occurrence after cur, for an item finished (or
+// skipped) at done. It is false when the series is over: the next date would be
+// after Until, or outside the years Orbit can store.
 //
-// anchor holds the item's dates when the rule was saved; slot is the date the
-// pattern gave the current occurrence, whatever it was moved to since.
-func (r Rule) Next(anchor Dates, slot, done time.Time, loc *time.Location) (Dates, bool) {
+// anchor holds the item's dates when the rule was saved.
+func (r Rule) Next(anchor Dates, cur Occurrence, done time.Time, loc *time.Location) (Dates, bool) {
 	from := anchor.Base()
 	if from == nil {
 		return Dates{}, false
@@ -136,11 +153,15 @@ func (r Rule) Next(anchor Dates, slot, done time.Time, loc *time.Location) (Date
 		y, m, day := r.step(d.Year(), d.Month(), d.Day(), 1)
 		base = onDay(first, y, m, day)
 	default:
-		after := slot
+		after := cur.Slot
 		if done.After(after) {
 			after = done
 		}
 		base = r.slotAfter(first, after.In(loc))
+		// An item moved onto a later slot has just been done there.
+		if cur.is(base, loc) {
+			base = r.slotAfter(first, base)
+		}
 	}
 	base = base.Truncate(time.Millisecond) // what is stored
 	if r.Until != nil && base.In(loc).Format(dateLayout) > *r.Until {

@@ -130,8 +130,38 @@ func TestNext(t *testing.T) {
 			if problems := check(tc.rule); len(problems) > 0 {
 				t.Fatalf("the rule is refused: %v", problems)
 			}
-			got, ok := tc.rule.Next(Dates{Due: ptr(t, tc.due)}, at(t, tc.slot), at(t, tc.done), vilnius)
+			got, ok := tc.rule.Next(Dates{Due: ptr(t, tc.due)}, Occurrence{Slot: at(t, tc.slot), Date: at(t, tc.slot)}, at(t, tc.done), vilnius)
 			if ok != (tc.want != "") || show(got.Due) != tc.want {
+				t.Fatalf("got %q (%v), want %q", show(got.Due), ok, tc.want)
+			}
+		})
+	}
+}
+
+// TestNextMoved: an item moved by hand is not followed by one on the date it
+// was moved to.
+func TestNextMoved(t *testing.T) {
+	weekly := Rule{Every: 1, Unit: Week, Basis: Schedule}
+	days := Rule{Every: 1, Unit: Week, Basis: Schedule, Weekdays: []string{"mon", "thu"}}
+	for _, tc := range []struct {
+		name       string
+		rule       Rule
+		allDay     bool
+		due, moved string // the slot, and where it was moved
+		done, want string
+	}{
+		{"onto the next slot", weekly, false, "2027-11-15 10:00", "2027-11-22 10:00", "2027-11-22 09:30", "2027-11-29 10:00"},
+		{"finished before that day", weekly, false, "2027-11-15 10:00", "2027-11-22 10:00", "2027-11-16 09:00", "2027-11-29 10:00"},
+		{"same day, another time", weekly, false, "2027-11-15 10:00", "2027-11-22 08:00", "2027-11-22 07:00", "2027-11-22 10:00"},
+		{"between slots", weekly, false, "2027-11-15 10:00", "2027-11-19 10:00", "2027-11-19 09:00", "2027-11-22 10:00"},
+		{"all day", weekly, true, "2027-11-15 00:00", "2027-11-22 00:00", "2027-11-21 18:00", "2027-11-29 00:00"},
+		{"all day, same day at another time", weekly, true, "2027-11-15 00:00", "2027-11-22 12:00", "2027-11-19 18:00", "2027-11-29 00:00"},
+		{"onto the next weekday", days, false, "2027-11-15 10:00", "2027-11-18 10:00", "2027-11-18 09:00", "2027-11-22 10:00"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := tc.rule.Next(Dates{Due: ptr(t, tc.due)}, Occurrence{Slot: at(t, tc.due), Date: at(t, tc.moved), AllDay: tc.allDay},
+				at(t, tc.done), vilnius)
+			if !ok || show(got.Due) != tc.want {
 				t.Fatalf("got %q (%v), want %q", show(got.Due), ok, tc.want)
 			}
 		})
@@ -141,7 +171,7 @@ func TestNext(t *testing.T) {
 // TestNextRepeatedHour: of a time that happens twice, the first one is used.
 func TestNextRepeatedHour(t *testing.T) {
 	due := at(t, "2027-10-30 03:30")
-	got, ok := Rule{Every: 1, Unit: Day, Basis: Schedule}.Next(Dates{Due: &due}, due, due, vilnius)
+	got, ok := Rule{Every: 1, Unit: Day, Basis: Schedule}.Next(Dates{Due: &due}, Occurrence{Slot: due, Date: due}, due, vilnius)
 	if want := time.Date(2027, 10, 31, 0, 30, 0, 0, time.UTC); !ok || !got.Due.Equal(want) {
 		t.Fatalf("got %v, want %v", got.Due, want)
 	}
@@ -173,7 +203,7 @@ func TestNextDates(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			anchor := Dates{Due: ptr(t, tc.due), Start: ptr(t, tc.start), End: ptr(t, tc.end)}
-			got, ok := tc.rule.Next(anchor, *anchor.Base(), at(t, tc.done), vilnius)
+			got, ok := tc.rule.Next(anchor, Occurrence{Slot: *anchor.Base(), Date: *anchor.Base()}, at(t, tc.done), vilnius)
 			if have := [3]string{show(got.Due), show(got.Start), show(got.End)}; !ok || have != tc.want {
 				t.Fatalf("got %q (%v), want %q", have, ok, tc.want)
 			}
@@ -186,11 +216,11 @@ func TestNextOutOfRange(t *testing.T) {
 	due := time.Date(9999, 12, 31, 12, 0, 0, 0, time.UTC)
 	for _, r := range []Rule{{Every: 1, Unit: Day, Basis: Schedule}, {Every: 1, Unit: Week, Basis: Schedule, Weekdays: []string{"mon"}},
 		{Every: 366, Unit: Year, Basis: CompletionDate}, {Every: 1, Unit: Day, Basis: CompletionTime}} {
-		if got, ok := r.Next(Dates{Due: &due}, due, due, time.UTC); ok {
+		if got, ok := r.Next(Dates{Due: &due}, Occurrence{Slot: due, Date: due}, due, time.UTC); ok {
 			t.Errorf("%+v gave %v", r, got.Due)
 		}
 	}
-	if _, ok := (Rule{Every: 1, Unit: Day}).Next(Dates{End: &due}, due, due, time.UTC); ok {
+	if _, ok := (Rule{Every: 1, Unit: Day}).Next(Dates{End: &due}, Occurrence{Slot: due, Date: due}, due, time.UTC); ok {
 		t.Error("an item without a due or start date repeated")
 	}
 }
