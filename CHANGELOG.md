@@ -16,8 +16,10 @@ generated from Conventional Commits by the release workflow.
   is next due after today (`next`, the default) or today (`today`).
 - Items are tasks or notes (`kind`). A note is something to keep that is never done: it is `open` or `archived`, is
   not in Anytime or on the app badge, shows in Today only on its own date, and its notifications have no Done action.
-  `kind` works in the API, capture, MCP, filters and Pulse rules; the web app does not use it yet. Existing items are
-  tasks.
+  `kind` works in the API, capture, MCP, filters and Pulse rules. Existing items are tasks.
+- In the web app a note shows a link or note icon instead of the checkmark. Items convert both ways from the menu and
+  the item panel; the composer has a Task/Note switch; a view can make new items notes, with an optional starting
+  text, and turn the items already in it into notes. New "Notes & links" view template.
 - The built-in Today and Anytime filters are updated for notes only if nobody has edited them. If you edited
   Anytime, add `&& kind == "task"`. If you edited Today, wrap your date condition as
   `((kind == "task" && (…your condition…)) || (kind == "note" && ((due_at >= today() && due_at < today() + days(1)) || (start_at >= today() && start_at < today() + days(1)))))`.

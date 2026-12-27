@@ -464,6 +464,7 @@ export function changeHolds(e: Pick<QueuedRequest, 'kind' | 'body'>, server: unk
     switch (k) {
       case 'title':
       case 'body_md':
+      case 'kind':
       case 'status':
       case 'all_day':
       case 'visibility':

@@ -3,7 +3,7 @@ import { ApiError, errorMessage } from '@/lib/api/client'
 import { analyseAudio, type AudioMeta } from './audio'
 import { deleteAttachment, listUnlinkedUploads, updateAttachmentMeta, uploadFile, type Attachment } from './api'
 import type { DateRole } from './dates'
-import { emptyDraft, loadDraft, saveDraft, type Draft, type DraftAttachment } from './draft'
+import { emptyDraft, isEmptyDraft, loadDraft, saveDraft, type Draft, type DraftAttachment } from './draft'
 
 /**
  * The composer's working state outside React: the draft text, date choices
@@ -35,6 +35,9 @@ export interface ComposerDraft {
   dismissedDates: string[]
   dateRoles: Record<string, DateRole>
   uploads: Upload[]
+  kind?: Draft['kind']
+  viewKind?: Draft['viewKind']
+  startText?: string
 }
 
 /** Create-item accepts at most this many attachment_ids. */
@@ -53,6 +56,9 @@ function fromDraft(d: Draft): ComposerDraft {
     text: d.text,
     dismissedDates: d.dismissedDates,
     dateRoles: d.dateRoles,
+    kind: d.kind,
+    viewKind: d.viewKind,
+    startText: d.startText,
     uploads: d.attachments.map((a) => ({
       localId: a.id,
       filename: a.filename,
@@ -75,6 +81,9 @@ export function toDraft(s: ComposerDraft): Draft {
     dismissedDates: s.dismissedDates,
     dateRoles: s.dateRoles,
     attachments: s.uploads.flatMap((u) => (u.status === 'done' && u.remote ? [u.remote] : [])),
+    ...(s.kind ? { kind: s.kind } : {}),
+    ...(s.viewKind ? { viewKind: s.viewKind } : {}),
+    ...(s.startText ? { startText: s.startText } : {}),
   }
 }
 
@@ -103,6 +112,39 @@ export function dismissDate(key: string) {
 
 export function setDateRole(key: string, role: DateRole) {
   draftStore.setState((s) => ({ ...s, dateRoles: { ...s.dateRoles, [key]: role } }))
+}
+
+/** setDraftKind remembers the user's Task/Note switch with the draft. */
+export function setDraftKind(kind: NonNullable<Draft['kind']>) {
+  draftStore.setState((s) => ({ ...s, kind }))
+}
+
+/**
+ * holdViewKind keeps a written draft the kind it was shown as, so reopening it
+ * in another view does not change it. An empty draft follows the view again.
+ */
+export function holdViewKind(shown: NonNullable<Draft['kind']>) {
+  const s = draftStore.state
+  const viewKind = isEmptyDraft(toDraft(s)) && !s.uploads.length ? undefined : (s.viewKind ?? shown)
+  if (viewKind !== s.viewKind) draftStore.setState((x) => ({ ...x, viewKind }))
+}
+
+/** followViewKind forgets the draft's kind (a prefill replaced what it was chosen for). */
+export function followViewKind() {
+  draftStore.setState((s) => ({ ...s, kind: undefined, viewKind: undefined }))
+}
+
+/**
+ * startDraft prepares an untouched draft for the view it was opened from: it
+ * forgets an earlier switch and returns the text to start with. A draft the
+ * user has written in is left alone (null).
+ */
+export function startDraft(viewText: string): string | null {
+  const s = draftStore.state
+  if (s.uploads.length || !isEmptyDraft(toDraft(s))) return null
+  const text = viewText.trim() ? `${viewText.trim()} ` : ''
+  draftStore.setState((x) => ({ ...x, kind: undefined, viewKind: undefined, startText: text || undefined }))
+  return text
 }
 
 // ---- Uploads -----------------------------------------------------------------

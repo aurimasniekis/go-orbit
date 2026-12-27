@@ -166,11 +166,9 @@ is also readable here. The full index is [docs/README.md](docs/README.md).
   structured times.
 - No sub-items (use Markdown task lists in the notes).
 - Repeating items can be set up through the API, MCP and Pulse rules only. The web app does not show or edit the rule yet;
-  ticking such an item there does create the next one.
+  ticking such an item there does create the next one. Turning such an item into a note there is refused.
 - A repeating item that is ticked offline counts as finished when the change reaches the server, so the next date of one
   that repeats from completion is counted from then.
-- Notes (items that are never done) exist in the API, MCP, capture and Pulse rules only. The web app cannot create
-  them yet and draws them like tasks; ticking one is refused.
 - OAuth for MCP apps (ChatGPT) is tested with a fake OAuth client only; a connection from ChatGPT itself has not been
   verified yet. The Terraform provider does not manage OAuth clients.
 - Folders: dragging a view or folder into another folder is not supported (use Move to…). A folder shared with you
