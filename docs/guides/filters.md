@@ -62,6 +62,10 @@ Pulse rules use a different, evaluated expression language over events. See
 | `me()` | The caller's user id. |
 | `minutes(n)`, `hours(n)`, `days(n)`, `weeks(n)` | A duration. |
 
+Added to or taken from `today()`, `days(n)` and `weeks(n)` count calendar days in `locale.timezone`:
+`today() + days(1)` is the next midnight, also when a clock change makes the day 23 or 25 hours long. Everywhere else,
+as in `now() + days(1)`, a day is 24 hours.
+
 Times also compare with string literals: an RFC 3339 time (`"2027-03-01T09:00:00Z"`) or a date (`"2027-03-01"`).
 
 ## Missing values and `!=`

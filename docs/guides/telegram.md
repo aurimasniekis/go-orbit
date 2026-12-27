@@ -92,7 +92,8 @@ commands. An unlinked chat that writes to the bot gets a short explanation of ho
 
 When a reminder fires, the bot sends a message with the item title, the time ("Due …" or "Starts …") and, when
 `http.public_url` is https, an **Open in Orbit** link. When someone mentions you, the message says who did and
-carries a **Done** button.
+carries a **Done** button. For a note there is no **Done**: the note's owner gets **Snooze 1h** and anyone else gets no
+button.
 
 | Button | Effect |
 |---|---|

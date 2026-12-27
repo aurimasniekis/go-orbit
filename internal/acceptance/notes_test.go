@@ -13,6 +13,7 @@ import (
 
 	"github.com/aurimasniekis/go-orbit/internal/apptest"
 	"github.com/aurimasniekis/go-orbit/internal/auth"
+	"github.com/aurimasniekis/go-orbit/internal/config"
 	"github.com/aurimasniekis/go-orbit/internal/pulsetest"
 )
 
@@ -177,6 +178,73 @@ func TestNotesInViewsAndSearch(t *testing.T) {
 	}
 }
 
+// keepSignedIn lets a test move the clock far without the session expiring.
+var keepSignedIn = apptest.WithConfig(func(c *config.Config) {
+	c.Auth.SessionIdleTimeout, c.Auth.SessionAbsoluteTimeout = 10*365*24*time.Hour, 10*365*24*time.Hour
+})
+
+// Today covers the whole local day, also when a clock change makes it 23 or 25
+// hours long.
+func TestTodayOnClockChangeDays(t *testing.T) {
+	for _, day := range []string{"2027-03-28", "2027-10-31"} {
+		t.Run(day, func(t *testing.T) {
+			e := start(t, keepSignedIn)
+			c := e.Admin
+			loc, err := time.LoadLocation("Europe/Vilnius")
+			if err != nil || e.Cfg.Locale.Timezone != loc.String() {
+				t.Fatalf("timezone %q %v", e.Cfg.Locale.Timezone, err)
+			}
+			d, err := time.ParseInLocation(time.DateOnly, day, loc)
+			if err != nil {
+				t.Fatal(err)
+			}
+			e.Clock.Set(d.Add(12 * time.Hour))
+			tomorrow := time.Date(d.Year(), d.Month(), d.Day()+1, 0, 0, 0, 0, loc)
+			for _, kind := range []string{"task", "note"} {
+				createKind(t, c, map[string]any{"title": kind + " late", "kind": kind, "due_at": time.Date(d.Year(), d.Month(), d.Day(), 23, 30, 0, 0, loc)})
+				createKind(t, c, map[string]any{"title": kind + " tomorrow", "kind": kind, "due_at": tomorrow, "all_day": true})
+			}
+			got := sortedTitles(t, c, url.Values{"view": {"today"}})
+			if got != "note late,task late" {
+				t.Fatalf("today: %s", got)
+			}
+		})
+	}
+}
+
+// A task ticked before its reminder and turned into a note later reopens, but
+// the reminder that came due meanwhile does not fire.
+func TestDoneTaskToNoteSkipsPassedReminders(t *testing.T) {
+	e, fp := pushEnv(t, 8)
+	c := e.Admin
+	c.MustDo(http.MethodPost, "/push/subscriptions", newBrowserKeys(t).subscription(fp.srv.URL+"/push/admin", "Phone"), 201, nil)
+	now := e.Clock.Now()
+	it := createKind(t, c, map[string]any{"title": "Ticked early",
+		"reminders": []map[string]any{{"at": now.Add(5 * time.Minute)}, {"at": now.Add(20 * time.Minute)}}})
+	c.MustDo(http.MethodPost, "/items/"+it.ID+"/complete", nil, 200, nil)
+	e.Clock.Advance(10 * time.Minute)
+	if got := patchKind(t, c, it.ID, map[string]any{"kind": "note"}); got.Status != "open" {
+		t.Fatalf("note %+v", got)
+	}
+	reminded := func() (n int) {
+		runJob(t, e, "reminders.fire")
+		for _, x := range listNotifications(t, c, "") {
+			if x.Kind == "reminder" && x.ItemID == it.ID {
+				n++
+			}
+		}
+		return n
+	}
+	if n := reminded(); n != 0 {
+		t.Fatalf("the passed reminder fired %d time(s)", n)
+	}
+	// The one still ahead is armed again.
+	e.Clock.Advance(11 * time.Minute)
+	if n := reminded(); n != 1 {
+		t.Fatalf("the later reminder fired %d time(s)", n)
+	}
+}
+
 func TestNoteNotifications(t *testing.T) {
 	e, fp := pushEnv(t, 8)
 	admin := e.Admin
@@ -286,6 +354,14 @@ func TestPulseRulesAndNotes(t *testing.T) {
 		"target": map[string]any{"by": "item_id", "expr": "payload.id"}, "fields": map[string]string{"kind": `"note"`}}
 	if p := dryRun(convert, done.ID); p.Outcome != "would_update" || p.Item.Kind != "note" || p.Item.Status != "open" {
 		t.Fatalf("dry run of a done task to a note: %+v", p)
+	}
+	// An empty kind or status is refused, as when the event arrives.
+	for _, field := range []string{"kind", "status"} {
+		empty := map[string]any{"name": "empty", "subject": "evt.shop.>", "action": "update_item",
+			"target": map[string]any{"by": "item_id", "expr": "payload.id"}, "fields": map[string]string{field: `""`}}
+		if p := dryRun(empty, done.ID); p.Outcome != "error" || !strings.Contains(p.Item.ValidationError, field+": must be one of") {
+			t.Fatalf("dry run of an empty %s: %+v", field, p)
+		}
 	}
 	create := map[string]any{"name": "keep", "subject": "evt.shop.>", "action": "create_item",
 		"fields": map[string]string{"title": `"Receipt"`, "kind": `"note"`}}

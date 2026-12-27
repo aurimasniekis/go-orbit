@@ -334,8 +334,9 @@ matches "Ąžuolas"), `nil`. Identifiers: `title`, `body`, `kind`
 `"x" in tags`), `has_attachments`, `has_place`, `has_reminders`, `all_day`.
 Functions: `now()`, `today()` (start of today in the configured timezone), `me()` (the caller's user id, for
 `owner == me()`), `minutes(n)`, `hours(n)`, `days(n)`, `weeks(n)`; times compare with `+` / `-` durations, e.g.
-`due_at < today() + days(7)`, or with RFC 3339 / `YYYY-MM-DD` string literals. A comparison with a missing value
-is false, `!=` included (`due_at < now()` skips items without a due date; `labels.x != "a"` matches only items
+`due_at < today() + days(7)`. Added to or taken from `today()`, `days(n)` and `weeks(n)` step by calendar days in the
+configured timezone (a day with a clock change is 23 or 25 hours); elsewhere a day is 24 hours. Times also compare with RFC 3339 /
+`YYYY-MM-DD` string literals. A comparison with a missing value is false, `!=` included (`due_at < now()` skips items without a due date; `labels.x != "a"` matches only items
 that have `labels.x`, set to something else; `due_at != "2026-12-08"` only items with another due date). Negate
 an equality for the complement: `!(labels.x == "a")` also matches items without `labels.x`. Anything else is rejected with a message and a position in UTF-16 code units.
 <!-- #endregion filter-language -->

@@ -85,11 +85,10 @@ runs (`push.enabled`, `telegram.enabled`).
 
 ## Other notifications
 
-When someone mentions you on an item (`@you`), you get a notification that says who did, with a **Done** button.
+When someone mentions you on an item (`@you`), you get a notification that says who did, with a **Done** button. You do not get one for mentioning yourself.
 
 A note cannot be done, so its reminder notifications have no **Done** button. A mention of a note has a **Snooze 1h**
 button for the item's owner and no button for anyone else.
-You do not get one for mentioning yourself.
 
 ## Delivery and retries
 

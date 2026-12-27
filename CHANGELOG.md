@@ -18,6 +18,9 @@ generated from Conventional Commits by the release workflow.
 
 ### Fixes
 
+- In filters, `today() + days(n)` and `weeks(n)` (and `-`) now count calendar days, not periods of 24 hours. This
+  affects every view that uses them, the built-in Today view included: on the days the clocks change, Today no longer
+  misses items due in the last hour or shows items of the next day. `now() + days(n)` is unchanged.
 - A date-time whose UTC value is outside years 0000-9999 (for example `9999-12-31T23:59:59-10:00`) is refused with
   a validation error. It used to be saved, after which every response containing it failed. An item already stored
   this way can be read again (its time shows clamped to the nearest end of the range), edited and deleted. Any

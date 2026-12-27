@@ -444,8 +444,9 @@ func RecomputeTx(ctx context.Context, tx *sql.Tx, now time.Time, it ItemTimes) e
 }
 
 // SkipPassedTx marks the item's reminders whose time has passed as fired,
-// without a notification. Restoring an item from the trash calls it: what
-// came due while the item was in the trash does not fire late.
+// without a notification. Restoring an item from the trash and a kind change
+// that reopens a done item call it: what came due meanwhile does not fire
+// late.
 func SkipPassedTx(ctx context.Context, tx *sql.Tx, now time.Time, itemID string) error {
 	_, err := tx.ExecContext(ctx, `UPDATE reminders SET fired_at = next_fire_at, next_fire_at = NULL, updated_at = ?, revision = revision + 1
 		WHERE item_id = ? AND next_fire_at IS NOT NULL AND next_fire_at <= ?`, domain.MS(now), itemID, domain.MS(now))

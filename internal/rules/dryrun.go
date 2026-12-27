@@ -361,7 +361,7 @@ func (s *Service) updatePreview(ctx context.Context, t *targetItem, pl *plan) (*
 	if pl.triaged != nil {
 		p.Triaged = *pl.triaged
 	}
-	p.ValidationError = validationText(items.Validate(items.CreateItemInput{Title: p.Title, BodyMD: p.BodyMD, Kind: p.Kind, Status: p.Status, Labels: p.Labels,
+	p.ValidationError = validationText(items.ValidateUpdate(items.CreateItemInput{Title: p.Title, BodyMD: p.BodyMD, Kind: p.Kind, Status: p.Status, Labels: p.Labels,
 		Tags: p.Tags, Mentions: p.Mentions, DueAt: p.DueAt, StartAt: p.StartAt, EndAt: p.EndAt, AllDay: p.AllDay, Place: p.Place,
 		Visibility: p.Visibility}))
 	return p, nil

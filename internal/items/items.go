@@ -691,6 +691,19 @@ func Validate(in CreateItemInput) error {
 	if f.visibility == "" {
 		f.visibility = "private"
 	}
+	return validateCopy(f)
+}
+
+// ValidateUpdate checks an item as an update would leave it. Unlike Validate
+// it has no defaults: an empty kind, status or visibility is refused.
+func ValidateUpdate(in CreateItemInput) error {
+	return validateCopy(&fields{title: in.Title, body: in.BodyMD, kind: in.Kind, status: in.Status, visibility: in.Visibility, sortKey: in.SortKey,
+		labels: maps(in.Labels), tags: in.Tags, mentions: in.Mentions, due: in.DueAt, start: in.StartAt, end: in.EndAt, allDay: in.AllDay,
+		place: in.Place, meta: in.SourceMeta})
+}
+
+// validateCopy validates without changing the caller's place.
+func validateCopy(f *fields) error {
 	if f.place != nil {
 		p := *f.place
 		f.place = &p
@@ -891,6 +904,8 @@ func (s *Service) update(ctx context.Context, id string, rev int64, in PatchItem
 		}
 		f := fieldsOf(cur)
 		changed := applyPatch(f, in)
+		// A finished task that becomes a note reopens without being asked to.
+		reopenedByKind := in.Status == nil && cur.Status == "done" && f.status != "done"
 		if err := f.validate(); err != nil {
 			return err
 		}
@@ -928,6 +943,10 @@ func (s *Service) update(ctx context.Context, id string, rev int64, in PatchItem
 			err = reminders.ReplaceTx(ctx, tx, now, itemTimes(id, cur.OwnerID, f), in.Reminders)
 		} else {
 			err = reminders.RecomputeTx(ctx, tx, now, itemTimes(id, cur.OwnerID, f))
+			// Its reminders that came due while it was done do not fire late.
+			if err == nil && reopenedByKind {
+				err = reminders.SkipPassedTx(ctx, tx, now, id)
+			}
 		}
 		if err != nil {
 			return err
