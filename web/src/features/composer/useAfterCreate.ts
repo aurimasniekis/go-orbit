@@ -7,7 +7,7 @@ import { errorMessage } from '@/lib/api/client'
 import { qk } from '@/lib/api/queries'
 import { isQueued } from '@/lib/offline/items'
 import { createFromComposer, type Item } from './api'
-import { openItem } from './composer-store'
+import { currentViewDefaults, openItem } from './composer-store'
 
 export type SubmitOutcome = { ok: true } | { ok: false; error: string }
 
@@ -39,7 +39,8 @@ export function useQuickCapture() {
   return React.useCallback(
     async (text: string): Promise<SubmitOutcome> => {
       const { buildCreateInput } = await import('./create')
-      const built = buildCreateInput(text, { now: new Date() })
+      const d = currentViewDefaults()
+      const built = buildCreateInput(d.text ? `${d.text} ${text}` : text, { now: new Date(), kind: d.kind })
       if (!built.ok) return built
       try {
         const item = await createFromComposer(built.input)

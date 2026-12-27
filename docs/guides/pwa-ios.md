@@ -89,7 +89,7 @@ Reminders can also go to Telegram, which has buttons everywhere ([telegram.md](t
   - creating an item in the composer;
   - completing, reopening and triaging an item;
   - snoozing;
-  - simple edits: title, notes, status, labels, tags, dates, place, visibility, order.
+  - simple edits: title, notes, task or note, status, labels, tags, dates, place, visibility, order.
 
 A counter with **Retry now** shows how many changes are waiting.
 

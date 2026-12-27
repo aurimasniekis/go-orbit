@@ -104,6 +104,23 @@ export const TEMPLATES: ViewTemplate[] = [
     ],
   },
   {
+    id: 'notes',
+    name: 'Notes & links',
+    description: 'Things to keep rather than do. What you add here is a note.',
+    draft: {
+      name: 'Notes & links',
+      icon: 'notebook',
+      description: 'Links, references and other notes.',
+      filter: 'kind == "note" && status != "archived"',
+      layout: 'list',
+      group_by: '',
+      sort: 'created_at:desc',
+      visible_fields: ['labels', 'tags'],
+      options: { new_items: { kind: 'note', text: '' } },
+    },
+    labelKeys: [],
+  },
+  {
     id: 'moodboard',
     name: 'Moodboard',
     description: 'Photos, voice notes and files as a Pinterest-style wall.',

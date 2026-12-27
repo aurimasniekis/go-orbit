@@ -2,6 +2,26 @@ import { Store, useSelector } from '@tanstack/react-store'
 
 export type ComposerIntent = 'text' | 'attach' | 'voice'
 
+/** What a new item starts as: the current view's "New items here are" setting. */
+export interface NewItemDefaults {
+  kind: 'task' | 'note'
+  /** Starting text such as "#links"; empty for none. */
+  text: string
+}
+
+const NO_DEFAULTS: NewItemDefaults = { kind: 'task', text: '' }
+let viewDefaults = NO_DEFAULTS
+
+/** setViewDefaults is called by the view on screen. Returns the restore function. */
+export function setViewDefaults(d: NewItemDefaults): () => void {
+  viewDefaults = d
+  return () => {
+    if (viewDefaults === d) viewDefaults = NO_DEFAULTS
+  }
+}
+
+export const currentViewDefaults = (): NewItemDefaults => viewDefaults
+
 export interface ComposerState {
   open: boolean
   /** Prefilled text, e.g. the palette query ("Capture: …"). Empty keeps the saved draft. */
@@ -11,6 +31,8 @@ export interface ComposerState {
   seq: number
   /** Prefill not yet applied to the editor (see takePrefill). */
   prefill: string | null
+  /** The view's defaults when the composer was last opened. */
+  defaults: NewItemDefaults
 }
 
 /**
@@ -19,10 +41,10 @@ export interface ComposerState {
  * `openComposer({ intent: 'voice' })`. The draft itself (text, uploads)
  * lives in state.ts and survives closing.
  */
-export const composerStore = new Store<ComposerState>({ open: false, text: '', intent: 'text', seq: 0, prefill: null })
+export const composerStore = new Store<ComposerState>({ open: false, text: '', intent: 'text', seq: 0, prefill: null, defaults: NO_DEFAULTS })
 
 export function openComposer(opts: { text?: string; intent?: ComposerIntent } = {}) {
-  composerStore.setState((s) => ({ open: true, text: opts.text ?? '', intent: opts.intent ?? 'text', seq: s.seq + 1, prefill: opts.text || null }))
+  composerStore.setState((s) => ({ open: true, text: opts.text ?? '', intent: opts.intent ?? 'text', seq: s.seq + 1, prefill: opts.text || null, defaults: viewDefaults }))
 }
 
 /**
@@ -49,6 +71,7 @@ export interface CreatedItem {
   title: string
   due_at?: string | null
   start_at?: string | null
+  kind?: 'task' | 'note'
 }
 
 export type Navigate = (to: string, search?: Record<string, string>) => void
@@ -57,12 +80,21 @@ export type ItemOpener = (item: CreatedItem, navigate: Navigate) => void
 /**
  * defaultItemOpener opens the item's inspector (`?item=itm_…`) on the smart
  * view it shows up in: Today when it is due or starts before tomorrow,
- * Upcoming when later, else Anytime.
+ * Upcoming when later, else Anytime. A note is not in Anytime, and is in
+ * Today only on its own day: otherwise it opens over the current page.
  */
 export const defaultItemOpener: ItemOpener = (item, navigate) => {
   const at = item.due_at ?? item.start_at
   const tomorrow = new Date()
   tomorrow.setHours(24, 0, 0, 0)
+  if (item.kind === 'note') {
+    const today = new Date()
+    today.setHours(0, 0, 0, 0)
+    if (!at || new Date(at) < today) {
+      navigate(window.location.pathname, { item: item.id })
+      return
+    }
+  }
   const path = !at ? '/anytime' : new Date(at) < tomorrow ? '/today' : '/upcoming'
   navigate(path, { item: item.id })
 }

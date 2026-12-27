@@ -8,6 +8,7 @@ import { qk } from '@/lib/api/queries'
 import type { Item, ItemStatus, PatchItemInput } from '@/lib/api/types'
 import { trashKeys } from '@/features/trash/keys'
 import { completeItem, deleteItem, etagFor, reopenItem, triageItem, untrashItem, updateItem } from './api'
+import { isNote, NOTE_NO_DONE } from './notes'
 import { applyPatch, findCachedItem, patchItemInCaches, removeItemFromLists, restoreItem, snapshotItem, storeServerItem } from './cache'
 
 /** How long the Undo toast stays after an item is moved to the trash. */
@@ -112,6 +113,11 @@ export function createItemActions(qc: QueryClient, opts: { undoMs?: number } = {
 
   async function complete(item: Item) {
     const before = latest(item)
+    // Every shortcut, swipe and menu ends here: a note is never completed.
+    if (isNote(before)) {
+      announce(NOTE_NO_DONE, 'info')
+      return
+    }
     const res = await optimistic(
       item.id,
       () => patchItemInCaches(qc, item.id, (it) => applyPatch(it, { status: 'done' })),
@@ -204,7 +210,10 @@ export function createItemActions(qc: QueryClient, opts: { undoMs?: number } = {
   }
 
   return {
-    toggleDone: (item) => (latest(item).status === 'done' ? reopen(item) : complete(item)),
+    toggleDone: (item) => {
+      const cur = latest(item)
+      return cur.status === 'done' && !isNote(cur) ? reopen(item) : complete(item)
+    },
     complete,
     reopen: (item, status) => reopen(item, status),
     triage,

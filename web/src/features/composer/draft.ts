@@ -23,14 +23,19 @@ export interface Draft {
   /** Due/start choice per date phrase, when the user changed it. */
   dateRoles: Record<string, DateRole>
   attachments: DraftAttachment[]
+  /** Task or note, when the user used the switch; unset follows the view. */
+  kind?: 'task' | 'note'
+  /** The view's starting text, while it is all there is. */
+  startText?: string
 }
 
 export const DRAFT_KEY = 'orbit.composer.draft.v1'
 
 export const emptyDraft = (): Draft => ({ text: '', dismissedDates: [], dateRoles: {}, attachments: [] })
 
+/** isEmptyDraft: nothing the user wrote or attached (a view's untouched starting text counts as nothing). */
 export function isEmptyDraft(d: Draft): boolean {
-  return !d.text.trim() && d.attachments.length === 0
+  return (!d.text.trim() || d.text === d.startText) && d.attachments.length === 0
 }
 
 function storage(): Storage | undefined {
@@ -51,6 +56,8 @@ export function loadDraft(store: Storage | undefined = storage()): Draft {
       dismissedDates: Array.isArray(d.dismissedDates) ? d.dismissedDates.filter((x) => typeof x === 'string') : [],
       dateRoles: d.dateRoles && typeof d.dateRoles === 'object' ? d.dateRoles : {},
       attachments: Array.isArray(d.attachments) ? d.attachments.filter((a) => a && typeof a.id === 'string') : [],
+      ...(d.kind === 'task' || d.kind === 'note' ? { kind: d.kind } : {}),
+      ...(typeof d.startText === 'string' ? { startText: d.startText } : {}),
     }
   } catch {
     return emptyDraft()

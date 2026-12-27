@@ -119,13 +119,14 @@ export function isOverdue(due: string | null | undefined, opts: { now?: Date; al
 export type DueBucket = 'overdue' | 'today' | 'week' | 'later' | 'none'
 
 /** dueBucket sorts a date into the `due` grouping: overdue, today, the next seven days, later, or no date. */
-export function dueBucket(v: string | null | undefined, opts: { now?: Date; allDay?: boolean } = {}): DueBucket {
+export function dueBucket(v: string | null | undefined, opts: { now?: Date; allDay?: boolean; note?: boolean } = {}): DueBucket {
   const d = toDate(v)
   if (!d) return 'none'
   const now = opts.now ?? new Date()
   const diff = dayDiff(d, now)
-  if (diff < 0) return 'overdue'
-  if (diff === 0) return isOverdue(v, opts) ? 'overdue' : 'today'
+  // A note is never overdue: a past one groups as "Later" with the rest that need nothing.
+  if (diff < 0) return opts.note ? 'later' : 'overdue'
+  if (diff === 0) return !opts.note && isOverdue(v, opts) ? 'overdue' : 'today'
   if (diff < 7) return 'week'
   return 'later'
 }

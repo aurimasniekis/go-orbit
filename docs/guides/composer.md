@@ -93,6 +93,12 @@ Paste, drop or pick files. Each uploads at once with a progress bar: images show
 duration, other files a name and size. Up to 20 per item. Create waits for running uploads. On phones the attach and
 microphone buttons open the system pickers; there is no in-app voice recorder.
 
+## Task or note
+
+The **Task** / **Note** switch beside **Create** says what the item will be. A note is something to keep, such as a
+link, and has no checkmark. The switch starts on the open view's **New items here are** setting
+([views.md](views.md#notes)), and an empty composer starts with that view's starting text.
+
 ## Keyboard
 
 `⌘` is `Ctrl` on Windows and Linux.
@@ -115,7 +121,7 @@ All shortcuts: [`reference/keyboard-shortcuts.md`](../reference/keyboard-shortcu
 
 ## Draft and offline
 
-- The draft (text, dismissed date phrases, finished uploads) is kept in the browser across closing and reloading.
+- The draft (text, dismissed date phrases, finished uploads and a Task/Note switch you changed) is kept in the browser across closing and reloading.
 - Without a connection, creating an item saves it to the offline queue and shows it in the list as waiting. It is
   created when the connection returns, without its attachments. See [pwa-ios.md](pwa-ios.md#offline).
 

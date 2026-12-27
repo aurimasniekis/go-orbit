@@ -1,4 +1,6 @@
 import * as React from 'react'
+import { NOTE_NO_DONE } from '@/features/items/notes'
+import { announce } from '@/lib/announce'
 import {
   closestCorners,
   DndContext,
@@ -27,7 +29,7 @@ import type { ItemGroup } from '../../grouping'
 import { prefillFromFilter } from '../../filter/builder'
 import { AddButton, useKeepSelectedVisible } from '../shared'
 import type { LayoutProps } from '../types'
-import { addPrefill, boardGroupBy, canDrag, columnTarget, planMove } from './board'
+import { addPrefill, boardGroupBy, canDrag, canEnter, columnTarget, planMove } from './board'
 import { BoardCard } from './BoardCard'
 
 type Containers = Record<string, string[]>
@@ -120,6 +122,11 @@ export function BoardLayout(p: LayoutProps) {
     const to = over ? columnOf(String(over.id)) : undefined
     if (!item || !o || !to || (to !== o.column && !columnTarget(to, p.groupBy, opts))) {
       setContainers(toContainers(columns))
+      return
+    }
+    if (to !== o.column && !canEnter(item, columnTarget(to, p.groupBy, opts))) {
+      setContainers(toContainers(columns))
+      announce(NOTE_NO_DONE, 'info')
       return
     }
     const ids = containers[to] ?? []
@@ -235,7 +242,7 @@ export function BoardLayout(p: LayoutProps) {
       )}
       <MoveToSheet
         item={moving}
-        columns={columns.filter((c) => columnTarget(c.key, p.groupBy, opts))}
+        columns={columns.filter((c) => columnTarget(c.key, p.groupBy, opts) && (!moving || canEnter(moving, columnTarget(c.key, p.groupBy, opts))))}
         current={moving ? columnOf(moving.id) : undefined}
         onClose={() => setMoving(null)}
         onPick={(key) => {

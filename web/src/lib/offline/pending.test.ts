@@ -20,6 +20,18 @@ describe('pending stand-ins', () => {
     expect(it.triaged_at).not.toBeNull()
   })
 
+  it('keeps notes out of Anytime, and in Today on their own day only', () => {
+    const note = (body: Record<string, unknown>) => pendingItem(create('n', { title: 'Link', kind: 'note', ...body }), now)
+    const where = (it: ReturnType<typeof pendingItem>) => ['inbox', 'today', 'upcoming', 'anytime'].filter((v) => belongsIn({ view: v }, it, [], now))
+    const yesterday = new Date(2026, 11, 7, 12, 0).toISOString()
+    expect(where(note({}))).toEqual([])
+    expect(where(note({ due_at: todayAt(18) }))).toEqual(['today'])
+    expect(where(note({ start_at: tomorrowAt(9) }))).toEqual(['upcoming'])
+    expect(where(note({ due_at: yesterday }))).toEqual([])
+    expect(matchesFilter('kind == "note"', note({}))).toBe(true)
+    expect(matchesFilter('kind == "task"', note({}))).toBe(false)
+  })
+
   it('places items in the smart views by their rules', () => {
     const undated = pendingItem(create('a', { title: 'Idea' }), now)
     const today = pendingItem(create('b', { title: 'Call', due_at: todayAt(18) }), now)

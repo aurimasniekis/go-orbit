@@ -25,6 +25,11 @@ describe('buildCreateInput', () => {
     }
   })
 
+  it('says note when the draft is one, and leaves the default out', () => {
+    expect(buildCreateInput('A link', { now: NOW, kind: 'note' })).toEqual({ ok: true, input: { title: 'A link', kind: 'note' } })
+    expect(buildCreateInput('A task', { now: NOW, kind: 'task' })).toEqual({ ok: true, input: { title: 'A task' } })
+  })
+
   it('adds the date phrase as a structured time and the uploads', () => {
     const r = buildCreateInput('Fix faucet urgency=high #home @partner tomorrow 9am', { now: NOW, attachmentIds: ['att_1'] })
     expect(r).toEqual({

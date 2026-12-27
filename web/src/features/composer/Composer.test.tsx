@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TooltipProvider } from '@/components/ui/tooltip'
-import { closeComposer, openComposer } from './composer-store'
+import { closeComposer, openComposer, setViewDefaults } from './composer-store'
 import { DRAFT_KEY } from './draft'
 import { draftStore, resetDraft, setDraftText } from './state'
 
@@ -94,6 +94,44 @@ describe('Composer', () => {
     // jsdom is not an Apple platform, so CodeMirror's Mod is Ctrl.
     await userEvent.keyboard('{Control>}z{/Control}')
     expect(draftStore.state.text).toBe('Old draft')
+    closeComposer()
+  })
+
+  it('starts on the view’s kind and text, and remembers the switch with the draft', async () => {
+    const restore = setViewDefaults({ kind: 'note', text: '#links' })
+    openComposer()
+    const first = await renderComposer()
+    await vi.waitFor(() => expect(draftStore.state.text).toBe('#links '))
+    expect(screen.getByRole('radio', { name: 'Note' })).toBeChecked()
+    // Untouched starting text is not a draft.
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull()
+
+    act(() => setDraftText('#links Good article'))
+    await userEvent.click(screen.getByRole('radio', { name: 'Task' }))
+    expect(JSON.parse(localStorage.getItem(DRAFT_KEY)!).kind).toBe('task')
+    first.unmount()
+    openComposer()
+    await renderComposer()
+    expect(screen.getByRole('radio', { name: 'Task' })).toBeChecked()
+
+    await userEvent.click(screen.getByRole('radio', { name: 'Note' }))
+    await userEvent.click(screen.getByRole('button', { name: /^Create/ }))
+    await vi.waitFor(() => expect(created).toEqual([{ title: 'Good article', tags: ['links'], kind: 'note' }]))
+    restore()
+    closeComposer()
+  })
+
+  it('drops the view’s untouched text when opened elsewhere', async () => {
+    const restore = setViewDefaults({ kind: 'note', text: '#links' })
+    openComposer()
+    const first = await renderComposer()
+    await vi.waitFor(() => expect(draftStore.state.text).toBe('#links '))
+    first.unmount()
+    restore()
+    openComposer()
+    await renderComposer()
+    await vi.waitFor(() => expect(draftStore.state.text).toBe(''))
+    expect(screen.getByRole('radio', { name: 'Task' })).toBeChecked()
     closeComposer()
   })
 

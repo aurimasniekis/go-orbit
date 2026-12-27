@@ -25,6 +25,7 @@ import { backToTemplates, cancelCloseViewEditor, closeViewEditor, isEditorDirty,
 import { ExpressionEditor, type ExprError } from './ExpressionEditor'
 import { FilterBuilder } from './FilterBuilder'
 import { LayoutPicker } from './LayoutPicker'
+import { NewItemsSection } from './NewItemsSection'
 import { FolderSection } from './FolderSection'
 import { draftInput, ensureLabelKeys, filterErrorOf } from './save'
 import { FieldsEditor, GroupBySelect, IconPicker, LayoutOptions, QuickFiltersEditor, Row, Section, SortEditor } from './sections'
@@ -461,6 +462,12 @@ function EditorBody({ heading }: { heading: boolean }) {
         <Section title="Fields" className="mt-5">
           <FieldsEditor value={draft.visible_fields} onChange={(visible_fields) => updateDraft({ visible_fields })} labelKeys={labelKeys} />
         </Section>
+
+        <NewItemsSection
+          value={opts.new_items}
+          onChange={(new_items) => updateDraft({ options: mergeOptions(viewEditor.state.draft.options, { new_items }) })}
+          filter={base ? st.validFilter : undefined}
+        />
 
         <Section title="Quick filters" className="mt-5">
           <QuickFiltersEditor value={opts.quick_filters} labelKeys={labelKeys} onChange={(quick_filters) => updateDraft({ options: mergeOptions(viewEditor.state.draft.options, { quick_filters }) })} />

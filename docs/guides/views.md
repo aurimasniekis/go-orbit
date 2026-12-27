@@ -15,12 +15,29 @@ The built-in views and your own views use the same engine. Shapes and rules are 
 
 An item is a task or a note. A note is something to keep, such as a link or a reference, and is never done. Notes
 show in the Inbox until reviewed, in Today only on their own date, in Upcoming when dated later, in search and in
-your own views; add `kind == "task"` to a view's filter to leave them out. Notes can be created through the API, MCP
-and Pulse rules; the web app does not yet create them or mark them apart from tasks.
+your own views; add `kind == "task"` to a view's filter to leave them out. See [Notes](#notes).
 
 Built-in views cannot be deleted. Their layout, grouping, sort, visible fields and options are **per user**: when you
 switch Today to a board, nobody else's Today changes. Their name, icon, description, filter and position are shared
 by everyone. `reset_view_preferences` (`DELETE /api/v1/views/{id}/preferences`) drops your own presentation.
+
+## Notes
+
+In every layout a note has a small link or note icon where a task has its circle. It cannot be completed: `x`, a
+swipe to the right, a drag into a Done or In progress column and a tap in the Aisle layout do not check it off
+(`x` and the swipe say why). A note is **open** or **archived**, and is never overdue.
+
+- **Convert one item** from its `…` menu (**Turn into note** / **Turn into task**) or with **Kind** in the item panel.
+  A task that is done or in progress becomes an open note. Turned back into a task, it keeps its status.
+- **Archive** a note from the same menu when you no longer want it, or delete it.
+- **Make a view add notes:** in **Edit view**, under **New items**, set **New items here are** to **Notes**. The
+  composer then starts on Note while that view is open, also offline and from the command palette's quick capture.
+  **Starting text** (for example `#links`) is put in the empty composer, so that new items match the view's filter.
+- **Convert what is already there:** **Turn the N items here into notes**, in the same section, changes every task the
+  view's filter matches, after a confirmation. It happens at once, without saving the view, and names any item it
+  could not change. Reminders that already passed are not sent again.
+
+For a link list, start from the **Notes & links** template.
 
 ## Your own views
 
@@ -148,7 +165,7 @@ in the browser from one fetched list, so every layout shows the same items.
 
 | Layout | What it is for | Notes |
 |---|---|---|
-| **List** | The default. Rows with chips, grouped under headers. | `j` / `k` move, `x` completes, `Enter` opens. On phones, swipe a row to complete or snooze. |
+| **List** | The default. Rows with chips, grouped under headers. | `j` / `k` move, `x` completes a task, `Enter` opens. On phones, swipe a row to complete (tasks) or snooze. |
 | **Board** | Columns to drag cards between. | Columns come from `group_by` (status or an enum label key) or from chosen tags. Dropping a card changes the status, label or tag. Drag within a column to reorder. Each card has a keyboard "Move" handle. On phones columns snap and a long press starts a drag. |
 | **Table** | A spreadsheet-like grid with inline editing. | Cells are typed by the label key (text, enum, number, date, duration). Sortable headers, column resize and reorder, comfortable or compact density. On phones rows become cards. |
 | **Gallery** | A masonry wall of pictures, voice notes and files. | Images at their natural ratio with a lightbox; audio with a player; items without a file as quote cards. Card size small, medium or large. |
@@ -215,13 +232,14 @@ In filters a label is `labels.<key>`. A number key compares numerically: `labels
 
 ## Templates
 
-**New view** offers five starters. Each is a complete view plus the label keys it needs. Keys that already exist are
+**New view** offers six starters. Each is a complete view plus the label keys it needs. Keys that already exist are
 left exactly as they are; only missing ones are created.
 
 | Template | Filter | Layout | Label keys it creates |
 |---|---|---|---|
 | Groceries | `"groceries" in tags && status != "archived"` | aisle | `aisle` (enum: produce, bakery, dairy, meat, pantry, frozen, household), `qty`, `store` |
 | Trip | `labels.trip != nil && status != "archived"` | timeline | `trip`, `booking` (enum: flight, stay, activity, food, transport) |
+| Notes & links | `kind == "note" && status != "archived"`, adds notes | list | none |
 | Moodboard | `has_attachments && status != "archived"` | gallery | `collection` |
 | Projects board | `labels.project != nil && status != "archived"` | board | `project` (enum: home, work, personal), `urgency` (enum: high, medium, low) |
 | Everything table | `status != "archived"` | table | `urgency` |

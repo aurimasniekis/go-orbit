@@ -10,13 +10,14 @@ import { subjectProblem } from './subject'
  */
 
 /** Item fields a rule can set, in the order the editor lists them (docs/contracts/pulse.md). */
-export const FIELD_NAMES = ['title', 'body', 'status', 'labels', 'tags', 'mentions', 'due_at', 'start_at', 'end_at', 'all_day', 'place', 'visibility', 'triaged'] as const
+export const FIELD_NAMES = ['title', 'body', 'kind', 'status', 'labels', 'tags', 'mentions', 'due_at', 'start_at', 'end_at', 'all_day', 'place', 'visibility', 'triaged'] as const
 export type FieldName = (typeof FIELD_NAMES)[number]
 export type ScalarField = Exclude<FieldName, 'labels'>
 
 export const FIELD_META: Record<FieldName, { label: string; hint: string; placeholder: string }> = {
   title: { label: 'Title', hint: 'Text', placeholder: '"Review: " + payload.pull_request.title' },
   body: { label: 'Body', hint: 'Markdown text', placeholder: 'payload.pull_request.html_url' },
+  kind: { label: 'Kind', hint: 'task or note', placeholder: '"note"' },
   status: { label: 'Status', hint: 'open, in_progress, done or archived', placeholder: '"done"' },
   labels: { label: 'Labels', hint: 'key → value', placeholder: '' },
   tags: { label: 'Tags', hint: 'List of text', placeholder: '["review"]' },
