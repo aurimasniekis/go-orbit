@@ -36,7 +36,12 @@ export function RepeatRow({ item, onChange, now }: { item: Item; onChange: (repe
   if (finished && !rule && !series) return null
   const preset = custom && rule ? 'custom' : presetOf(rule)
 
-  const set = (patch: Partial<RepeatRule>) => rule && onChange(newRule({ ...rule, ...patch }))
+  const set = (patch: Partial<RepeatRule>) => {
+    if (!rule) return
+    // Keeps the interval and weekday controls on screen while an edit passes through a preset.
+    if (preset === 'custom') setCustom(true)
+    onChange(newRule({ ...rule, ...patch }))
+  }
   const choose = (p: Preset) => {
     setCustom(p === 'custom')
     if (p === 'never') return onChange(null)

@@ -77,7 +77,7 @@ as structured times.
 ## Repeating
 
 `every …` on the title line makes a task repeat: `every 7 days`, `every 2 weeks`, `every month`, `every mon`, and
-`after done` to count from the moment you finish. It shows as a chip that you can change or remove. See
+`after done` to count from the moment you finish, and `until` with a day to end it. It shows as a chip that you can change or remove. See
 [repeating.md](repeating.md).
 
 ## Chips and suggestions

@@ -46,8 +46,8 @@ test('enter a repeating item in one line, finish it, get the next and undo', asy
   test.slow() // one series through the composer, the list, the menu and the panel
   const a = await api(page)
   const tag = await openView(page, a, 'resign')
-  const title = `Re-sign Pulse Exporter #${tag} every 7 days after done`
-  const name = 'Re-sign Pulse Exporter every 7 days after done'
+  const title = `Water the plants #${tag} every 7 days after done`
+  const name = 'Water the plants every 7 days after done'
 
   if (isPhone(page)) await page.getByRole('button', { name: 'Capture anything…' }).click()
   else await page.keyboard.press('c')

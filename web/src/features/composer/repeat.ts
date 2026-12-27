@@ -1,5 +1,5 @@
 import { newRule, WEEKDAYS, type RepeatBasis, type RepeatRule, type RepeatUnit, type Weekday } from '@/features/items/repeat'
-import { dateKey, itemTimes, type DatePhrase, type DateRole, type ItemTimes } from './dates'
+import { dateKey, findDatePhrases, itemTimes, type DatePhrase, type DateRole, type ItemTimes } from './dates'
 import type { Range } from './parse/tokenize'
 
 /**
@@ -26,9 +26,12 @@ export interface RepeatPhrase {
 
 const DAY_WORD = '(?:mon(?:day)?|tue(?:s(?:day)?)?|wed(?:nesday)?|thu(?:r(?:s(?:day)?)?)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)'
 const SEPARATOR = '(?:\\s*,\\s*(?:and\\s+)?|\\s+and\\s+|\\s*&\\s*)'
+/** A time or day between "every 7 days" and "after done"; the date reader still reads it. */
+const WHEN = '(?:(?:at\\s+)?(?:\\d{1,2}[:.]\\d{2}(?:\\s?[ap]m)?|\\d{1,2}\\s?[ap]m)|today|tomorrow|(?:on\\s+)?\\d{1,2}(?:st|nd|rd|th)?\\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)'
+const END = "(?![\\p{L}\\p{N}_'’-])"
 /** Only at the start or after a space, bracket or comma, so a quoted "every day" stays a name; whole words only. */
 const PHRASE = new RegExp(
-  `(?<=^|[\\s(,])every\\s+(?:(?:(\\d{1,3})\\s+)?(hour|day|week|month|year)(s)?|(${DAY_WORD}(?:${SEPARATOR}${DAY_WORD})*))(\\s+after\\s+done)?(?![\\p{L}\\p{N}_'’-])`,
+  `(?<=^|[\\s(,])every\\s+(?:(?:(\\d{1,3})\\s+)?(hour|day|week|month|year)(s)?|(${DAY_WORD}(?:${SEPARATOR}${DAY_WORD})*))(\\s+after\\s+done)?${END}(?=((?:\\s+${WHEN})+\\s+after\\s+done${END})?)`,
   'giu',
 )
 
@@ -40,7 +43,8 @@ export function findRepeatPhrases(text: string, exclude: Range[] = []): RepeatPh
   const line = nl === -1 ? text : text.slice(0, nl)
   const out: RepeatPhrase[] = []
   for (const m of line.matchAll(PHRASE)) {
-    const [whole, number, word, plural, days, after] = m
+    const [whole, number, word, plural, days, adjacent, later] = m
+    const after = adjacent || later
     const start = m.index
     const end = start + whole.length
     if (exclude.some((x) => overlaps(x, { from: start, to: end }))) continue
@@ -61,8 +65,30 @@ export function findRepeatPhrases(text: string, exclude: Range[] = []): RepeatPh
   return out
 }
 
+/** "until <date>": the date a repeating item ends on. */
+export interface UntilPhrase {
+  start: number
+  end: number
+  at: Date
+}
+
+/** findUntil reads the first "until" or "till" that a named day follows, on the first line. */
+export function findUntil(text: string, ref: Date, exclude: Range[] = []): UntilPhrase | undefined {
+  const nl = text.indexOf('\n')
+  const line = nl === -1 ? text : text.slice(0, nl)
+  for (const m of line.matchAll(/(?<=^|[\s(,])(?:until|till)\s+/giu)) {
+    const start = m.index
+    if (exclude.some((x) => overlaps(x, { from: start, to: start + m[0].length }))) continue
+    // Read from "until" on, so a time before it stays with the first date.
+    // Stop at blanked words ("until 9 dec every week"): the date reader trips over the run of spaces.
+    const found = findDatePhrases(' '.repeat(start) + line.slice(start).split(/\s{2,}/)[0], ref, exclude)[0]
+    if (found?.dayGiven && found.start <= start + m[0].length) return { start, end: found.end, at: found.at }
+  }
+  return undefined
+}
+
 /** maskPhrases blanks the phrases, keeping every offset, so the date reader does not read inside them. */
-export function maskPhrases(text: string, phrases: RepeatPhrase[]): string {
+export function maskPhrases(text: string, phrases: { start: number; end: number }[]): string {
   return phrases.reduceRight((t, p) => t.slice(0, p.start) + ' '.repeat(p.end - p.start) + t.slice(p.end), text)
 }
 
@@ -95,6 +121,8 @@ function addInterval(d: Date, every: number, unit: RepeatUnit): Date {
   return out
 }
 
+const localDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+
 /** onWeekday moves a date forward to the first of the days, keeping its time of day. */
 function onWeekday(d: Date, days: Weekday[]): Date {
   const out = new Date(d)
@@ -108,13 +136,13 @@ function onWeekday(d: Date, days: Weekday[]): Date {
  * first dates. Without a date the first slot is today (all day), except after
  * "after done", which starts one interval from now.
  */
-export function planRepeat(p: RepeatPhrase, date: DatePhrase | undefined, role: DateRole | undefined, chosen: RepeatBasis | undefined, now: Date): RepeatPlan {
+export function planRepeat(p: RepeatPhrase, date: DatePhrase | undefined, role: DateRole | undefined, chosen: RepeatBasis | undefined, now: Date, until?: Date): RepeatPlan {
   // Hours cannot be all day.
   const allDayDate = !!date?.allDay && p.unit !== 'hour'
   const bases: RepeatBasis[] = p.unit === 'hour' ? ['completion_time'] : p.weekdays.length ? ['schedule'] : allDayDate ? ['schedule', 'completion_date'] : ['schedule', 'completion_date', 'completion_time']
   let basis: RepeatBasis = chosen ?? (p.afterDone ? 'completion_time' : 'schedule')
   if (!bases.includes(basis)) basis = basis === 'completion_time' && bases.includes('completion_date') ? 'completion_date' : bases[0]!
-  const rule = newRule({ every: p.every, unit: p.unit, basis, weekdays: p.weekdays })
+  const rule = newRule({ every: p.every, unit: p.unit, basis, weekdays: p.weekdays, until: until ? localDate(until) : null })
 
   let phrase = date
   if (!phrase) {

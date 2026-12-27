@@ -65,6 +65,7 @@ function buildMarks(state: EditorState): DecorationSet {
   }
   if (a.date) marks.push({ from: a.date.start, to: a.date.end, deco: Decoration.mark({ class: 'cm-tok cm-tok-date', attributes: { 'data-token': 'date' } }) })
   if (a.repeat) marks.push({ from: a.repeat.start, to: a.repeat.end, deco: Decoration.mark({ class: 'cm-tok cm-tok-date', attributes: { 'data-token': 'repeat' } }) })
+  if (a.until) marks.push({ from: a.until.start, to: a.until.end, deco: Decoration.mark({ class: 'cm-tok cm-tok-date', attributes: { 'data-token': 'until' } }) })
   marks.sort((x, y) => x.from - y.from)
   const b = new RangeSetBuilder<Decoration>()
   b.add(0, 0, titleLine)

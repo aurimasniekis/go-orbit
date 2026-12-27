@@ -1,7 +1,8 @@
 import type { InfiniteData, QueryClient, QueryKey } from '@tanstack/react-query'
 import { qk } from '@/lib/api/queries'
 import type { Item, Page, PatchItemInput } from '@/lib/api/types'
-import { newRule } from './repeat'
+import { isFinished } from './notes'
+import { NEXT_UNKNOWN, newRule } from './repeat'
 
 /**
  * Item cache helpers. Item lists are infinite queries under qk.itemLists
@@ -52,6 +53,10 @@ export function applyPatch(item: Item, patch: PatchItemInput, now: Date = new Da
   next.tags = tags
 
   if (patch.mentions !== undefined) next.mentions = [...patch.mentions]
+  // A finished item that becomes a note stops repeating.
+  if (patch.kind === 'note' && isFinished(item)) next.repeat = null
+  const moved = [patch.repeat, patch.due_at, patch.start_at, patch.end_at, patch.all_day].some((v) => v !== undefined)
+  if (next.repeat && (moved || (isFinished(item) && !isFinished(next)))) next.next_due_at = NEXT_UNKNOWN
   return next
 }
 

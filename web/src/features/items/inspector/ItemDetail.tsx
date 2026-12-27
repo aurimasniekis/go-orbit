@@ -128,13 +128,13 @@ function Header({ editor, onClose, variant }: { editor: ItemEditor; onClose: () 
                       <DropdownMenuItem onSelect={() => void editor.flush().then(() => actions.skip(item))}>
                         <SkipForward strokeWidth={1.75} /> Skip this time
                       </DropdownMenuItem>
-                      <DropdownMenuItem onSelect={() => void editor.flush().then(() => actions.stopRepeating(item))}>
+                      <DropdownMenuItem onSelect={() => editor.edit({ repeat: null }, { immediate: true, onSaved: () => announce('Stopped repeating', 'success') })}>
                         <RepeatOff strokeWidth={1.75} /> Stop repeating
                       </DropdownMenuItem>
                     </>
                   )}
                   {/* A repeating item cannot become a note; the Kind row says why. */}
-                  {!item.repeat && (
+                  {!isLiveRepeat(item) && (
                     <DropdownMenuItem onSelect={() => editor.edit({ kind: isNote(item) ? 'task' : 'note' }, { immediate: true })}>
                       {isNote(item) ? <SquareCheck strokeWidth={1.75} /> : <StickyNote strokeWidth={1.75} />} {isNote(item) ? 'Turn into task' : 'Turn into note'}
                     </DropdownMenuItem>
@@ -217,12 +217,23 @@ function Body({ item, editor }: { item: Item; editor: ItemEditor }) {
   const [dragging, setDragging] = React.useState(false)
   const edit = editor.edit
   const actions = useItemActions()
-  // Finishing or archiving a repeating item goes through the actions, which say what comes next and offer Undo.
+  // Status goes through the save queue like every other edit, so a second tap or typing during the request is no conflict.
+  // For a repeating item the actions then say what comes next and offer Undo.
   const setStatus = (status: ItemStatus) => {
-    if (isLiveRepeat(item) && status === 'done') void editor.flush().then(() => actions.complete(item))
-    else if (isLiveRepeat(item) && status === 'archived') void editor.flush().then(() => actions.update(item, { status }))
-    else edit({ status }, { immediate: true })
+    edit(
+      { status },
+      {
+        immediate: true,
+        onSaved: item.repeat
+          ? (res, later) => {
+              // Changed again meanwhile: only the last choice is worth a message.
+              if ((later?.status ?? status) === status && res.status === status) actions.statusSaved(item, res, editor.flush)
+            }
+          : undefined,
+      },
+    )
   }
+  const stopRepeating = () => edit({ repeat: null }, { immediate: true, onSaved: () => announce('Stopped repeating', 'success') })
 
   return (
     // Drop files anywhere on the inspector, or paste an image.
@@ -316,17 +327,17 @@ function Body({ item, editor }: { item: Item; editor: ItemEditor }) {
               label="Kind"
               value={item.kind}
               onValueChange={(kind) => {
-                if (kind === 'note' && item.repeat) announce(NOTE_NO_REPEAT, 'info')
+                if (kind === 'note' && isLiveRepeat(item)) announce(NOTE_NO_REPEAT, 'info')
                 else edit({ kind }, { immediate: true })
               }}
               options={KIND_OPTIONS}
               className="ml-2 pointer-coarse:[&_button]:h-11"
             />
           </DetailRow>
-          {item.repeat && (
+          {isLiveRepeat(item) && (
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1 py-1 pl-7">
               <p className="min-w-0 flex-1 basis-40 text-meta text-muted">A repeating item cannot become a note.</p>
-              <Button size="sm" variant="ghost" className="pointer-coarse:h-11" onClick={() => void editor.flush().then(() => actions.stopRepeating(item))}>
+              <Button size="sm" variant="ghost" className="pointer-coarse:h-11" onClick={stopRepeating}>
                 <RepeatOff aria-hidden="true" strokeWidth={1.75} /> Stop repeating
               </Button>
             </div>

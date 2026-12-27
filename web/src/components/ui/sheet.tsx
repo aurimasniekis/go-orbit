@@ -5,7 +5,7 @@ import { useOverlayEscape } from '@/lib/overlay-stack'
 import { useIsMobile } from '@/lib/platform'
 import { cn } from '@/lib/utils'
 import { IconButton } from './button'
-import { OverlayContext, useOverlayRoot, type OverlayRootProps } from './overlay-root'
+import { keepOpenOnToast, OverlayContext, useOverlayRoot, type OverlayRootProps } from './overlay-root'
 
 /**
  * Sheet is one responsive drawer: a 400 px panel from the right on desktop,
@@ -93,8 +93,7 @@ export function SheetContent({ title, description, leading, actions, footer, wid
         ref={contentRef}
         onEscapeKeyDown={(e) => e.preventDefault()}
         onInteractOutside={(e) => {
-          // A toast's Undo belongs to what was just done in the sheet: using it keeps the sheet open.
-          if ((e.target as Element | null)?.closest?.('[data-sonner-toaster]')) e.preventDefault()
+          keepOpenOnToast(e)
           onInteractOutside?.(e)
         }}
         {...(description ? {} : { 'aria-describedby': undefined })}

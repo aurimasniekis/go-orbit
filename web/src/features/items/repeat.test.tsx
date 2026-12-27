@@ -1,13 +1,16 @@
+import * as React from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { qk } from '@/lib/api/queries'
 import { changeHolds } from '@/lib/offline/queue'
-import { classify } from '@/lib/offline/items'
+import { classify, pendingItem, prepare } from '@/lib/offline/items'
+import { ApiError } from '@/lib/api/client'
+import { applyPatch } from './cache'
 import { RepeatRow } from './inspector/RepeatRow'
 import { createItemActions } from './mutations'
-import { describeRule, newRule, nextText } from './repeat'
+import { describeRule, newRule, nextText, plainError } from './repeat'
 import { jsonResponse, makeItem, pages } from './test-fixtures'
 
 const toastMock = vi.hoisted(() => Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn(), dismiss: vi.fn() }))
@@ -84,6 +87,43 @@ describe('finishing a repeating item', () => {
   })
 })
 
+describe('before the server has answered', () => {
+  const unknown = 'The next date appears when this is saved'
+
+  it('shows no "last one" for a rule or date changed locally', () => {
+    const plain = makeItem({ due_at: item.due_at })
+    expect(nextText(applyPatch(plain, { repeat: weekly }))).toBe(unknown)
+    const known = { ...item, next_due_at: next }
+    expect(nextText(applyPatch(known, { repeat: { every: 2, unit: 'week' } }))).toBe(unknown)
+    expect(nextText(applyPatch(known, { due_at: '2026-11-17T09:00:00Z' }))).toBe(unknown)
+    expect(nextText(applyPatch({ ...item, status: 'done' }, { status: 'open' }))).toBe(unknown)
+    expect(applyPatch(known, { title: 'Recycling' }).next_due_at).toBe(next)
+  })
+
+  it('nor offline', () => {
+    const qc = new QueryClient()
+    qc.setQueryData(qk.item(item.id), item)
+    const queued = prepare(qc, { kind: 'update', itemId: item.id }, 'PATCH', '/items/itm_a', { repeat: { every: 2, unit: 'week' } }, '"r4"')
+    expect(nextText(queued!.response as typeof item)).toBe(unknown)
+    expect(nextText(pendingItem({ key: 'k', body: { title: 'Bins', repeat: weekly } }, new Date()))).toBe(unknown)
+  })
+})
+
+describe('refusals', () => {
+  it('words API field names for people', () => {
+    const e = new ApiError(422, 'validation_failed', 'repeat: a repeating item needs a due or start date: set one, or stop repeating first (repeat null)', 'req')
+    expect(plainError(e)).toBe('A repeating item needs a due or start date. Set one, or stop repeating it first.')
+  })
+
+  it('says that skipping needs a connection', async () => {
+    respond = () => {
+      throw new TypeError('offline')
+    }
+    await setup().skip(item)
+    expect(toastMock.error).toHaveBeenCalledWith('Skipping needs a connection.', expect.anything())
+  })
+})
+
 describe('offline', () => {
   it('queues a repeat change and recognises one the server already has', () => {
     expect(classify('PATCH', '/items/itm_a', { repeat: null }, false)).toEqual({ kind: 'update', itemId: 'itm_a' })
@@ -123,6 +163,17 @@ describe('RepeatRow', () => {
     expect(onChange).toHaveBeenLastCalledWith({ ...rule, every: 3 })
     await userEvent.click(screen.getByRole('button', { name: 'Fri' }))
     expect(onChange).toHaveBeenLastCalledWith({ ...rule, weekdays: ['fri'] })
+  })
+
+  it('keeps the custom controls while an edit passes through a preset', async () => {
+    function Row() {
+      const [rule, setRule] = React.useState(newRule({ every: 1, unit: 'week', weekdays: ['mon'] }))
+      return <RepeatRow item={{ ...item, repeat: rule }} onChange={(r) => setRule(r!)} now={now} />
+    }
+    render(<Row />)
+    await userEvent.click(screen.getByRole('button', { name: 'Mon' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Tue' }))
+    expect(screen.getByRole('button', { name: 'Tue' })).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('only shows the rule of a finished item', () => {

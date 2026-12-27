@@ -1,3 +1,4 @@
+import { ApiError, errorMessage } from '@/lib/api/client'
 import type { Item } from '@/lib/api/types'
 import { dayDiff, formatTime } from './dates'
 import { isFinished } from './notes'
@@ -22,6 +23,23 @@ export const BASIS_NAMES: Record<RepeatBasis, string> = {
 }
 
 export const NOTE_NO_REPEAT = 'A repeating item cannot become a note. Stop repeating it first.'
+
+/** `next_due_at` of a local copy whose rule or dates changed: only the server knows the next date. */
+export const NEXT_UNKNOWN = ''
+
+/** plainRepeatMessage words a server refusal that names API fields; undefined for any other message. */
+export function plainRepeatMessage(message: string): string | undefined {
+  if (message.includes('needs a due or start date')) return 'A repeating item needs a due or start date. Set one, or stop repeating it first.'
+  if (message.includes('count from completion_time')) return 'An all-day item cannot count from the moment you finish. Change “Count from” first, or turn All day off.'
+  return undefined
+}
+
+/** plainError is errorMessage with the repeat refusals worded for the web app. */
+export function plainError(e: unknown): string {
+  const fields = e instanceof ApiError ? (e.details as { fields?: { message: string }[] } | undefined)?.fields : undefined
+  const raw = e instanceof ApiError ? [e.message, ...(fields ?? []).map((f) => f.message)].join(' ') : ''
+  return plainRepeatMessage(raw) ?? errorMessage(e)
+}
 
 /** isLive: the one item of a series that can still be finished or skipped. */
 export function isLiveRepeat(item: Pick<Item, 'repeat' | 'status' | 'trashed_at'>): boolean {
@@ -67,5 +85,6 @@ export function nextText(item: Pick<Item, 'repeat' | 'next_due_at' | 'all_day'>,
     const n = `${r.every} ${r.unit}${r.every === 1 ? '' : 's'}`
     return r.basis === 'completion_time' ? `Next: ${n} after you finish` : `Next: ${n} after the day you finish`
   }
+  if (item.next_due_at === NEXT_UNKNOWN) return 'The next date appears when this is saved'
   return item.next_due_at ? `Next: ${formatNext(item.next_due_at, item.all_day, now)}` : 'This is the last one'
 }

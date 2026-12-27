@@ -1,6 +1,6 @@
 import type { CreateItemInput } from './api'
 import { activeDate, findDatePhrases, itemTimes, type DatePhrase, type DateRole } from './dates'
-import { findRepeatPhrases, maskPhrases, planRepeat, type RepeatPhrase, type RepeatPlan } from './repeat'
+import { findRepeatPhrases, findUntil, maskPhrases, planRepeat, type RepeatPhrase, type RepeatPlan, type UntilPhrase } from './repeat'
 import type { RepeatBasis } from '@/features/items/repeat'
 import { codeRangesOf, parse, type ParseResult, type Range } from './parse/tokenize'
 
@@ -20,22 +20,34 @@ export interface Analysis {
   excluded: Range[]
   /** The phrase that makes the item repeat (first not dismissed). */
   repeat?: RepeatPhrase
+  /** Where that repeat ends. */
+  until?: UntilPhrase
 }
 
-/** `repeats: false` reads no "every …": a note cannot repeat, and quick capture has no chip to dismiss it. */
+/**
+ * `repeats: false` makes no rule from "every …": a note cannot repeat, and
+ * quick capture has no chip to dismiss it. The words set no date either.
+ */
 export function analyse(text: string, now: Date, dismissed: readonly string[] = [], repeats = true): Analysis {
   const parsed = parse(text)
   const excluded = [...parsed.tokens.map((t) => ({ from: t.start, to: t.end })), ...codeRangesOf(text)]
-  const phrases = repeats ? findRepeatPhrases(text, excluded) : []
-  // A dismissed phrase is still masked: "every mon" turned down is not one Monday either.
-  const dates = findDatePhrases(maskPhrases(text, phrases), now, excluded)
-  return { parsed, dates, date: activeDate(dates, dismissed), excluded, repeat: phrases.find((p) => !dismissed.includes(p.key)) }
+  const phrases = findRepeatPhrases(text, excluded)
+  const repeat = repeats ? phrases.find((p) => !dismissed.includes(p.key)) : undefined
+  // A dismissed or unused phrase is still masked: "every mon" turned down is not one Monday either.
+  let masked = maskPhrases(text, phrases)
+  // An end date is never the first date.
+  const until = repeat || (!repeats && phrases.length) ? findUntil(masked, now, excluded) : undefined
+  if (until) masked = maskPhrases(masked, [until])
+  let dates = findDatePhrases(masked, now, excluded)
+  // "every mon 9:00" without a rule: a time alone would put it on some other day.
+  if (!repeats && phrases.some((p) => p.weekdays.length)) dates = dates.filter((d) => d.dayGiven)
+  return { parsed, dates, date: activeDate(dates, dismissed), excluded, repeat, until: repeat && until }
 }
 
 /** repeatPlan is the rule and first dates of the analysed text, with the choices made on the chips. */
 export function repeatPlan(a: Analysis, now: Date, dateRoles: Record<string, DateRole> = {}, repeatBases: Record<string, RepeatBasis> = {}): RepeatPlan | undefined {
   if (!a.repeat) return undefined
-  return planRepeat(a.repeat, a.date, a.date && dateRoles[a.date.key], repeatBases[a.repeat.key], now)
+  return planRepeat(a.repeat, a.date, a.date && dateRoles[a.date.key], repeatBases[a.repeat.key], now, a.until?.at)
 }
 
 export const EMPTY_TITLE = 'Add a few words on the first line; they become the title.'

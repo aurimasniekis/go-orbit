@@ -15,7 +15,7 @@ const rule = (every: number, unit: string, basis = 'schedule', weekdays: string[
 
 describe('findRepeatPhrases', () => {
   const found: [string, string, number, string, string[], boolean][] = [
-    ['Re-sign Pulse Exporter every 7 days after done', 'every 7 days after done', 7, 'day', [], true],
+    ['Water the plants every 7 days after done', 'every 7 days after done', 7, 'day', [], true],
     ['Water plants every 2 weeks', 'every 2 weeks', 2, 'week', [], false],
     ['Pay rent every month', 'every month', 1, 'month', [], false],
     ['Bins every mon', 'every mon', 1, 'week', ['mon'], false],
@@ -55,8 +55,8 @@ describe('findRepeatPhrases', () => {
 
 describe('buildCreateInput with "every"', () => {
   it('reads the example in one line: completion_time, 7 days', () => {
-    expect(build('Re-sign Pulse Exporter every 7 days after done')).toEqual({
-      title: 'Re-sign Pulse Exporter every 7 days after done',
+    expect(build('Water the plants every 7 days after done')).toEqual({
+      title: 'Water the plants every 7 days after done',
       repeat: rule(7, 'day', 'completion_time'),
       due_at: local(11, 22, 10),
     })
@@ -90,6 +90,31 @@ describe('buildCreateInput with "every"', () => {
     // Another date on the line still counts.
     expect(build('Read every day poem tomorrow', { now: NOW, dismissedDates: ['every day'] })).toMatchObject({ due_at: local(11, 16) })
     expect(build('Read every day poem tomorrow', { now: NOW, dismissedDates: ['every day'] }).repeat).toBeUndefined()
+  })
+
+  it('ends the series on the "until" day, which is never the first date', () => {
+    expect(build('Stretch every day until friday')).toMatchObject({ repeat: { ...rule(1, 'day'), until: '2026-11-20' }, due_at: local(11, 15) })
+    expect(build('Standup every mon 9:00 until 9 dec')).toMatchObject({ repeat: { until: '2026-12-09' }, due_at: local(11, 16, 9) })
+    expect(build('Gym until 9 dec every week tomorrow')).toMatchObject({ repeat: { until: '2026-12-09' }, due_at: local(11, 16) })
+    expect(analyse('Stretch every day until further notice', NOW).until).toBeUndefined()
+    // Turned down, it is an ordinary date again, which the chip shows.
+    expect(build('Read every day until friday', { now: NOW, dismissedDates: ['every day'] })).toMatchObject({ due_at: local(11, 20) })
+  })
+
+  it('reads "after done" after a time or a day', () => {
+    expect(build('Water plants every 7 days 9:00 after done')).toMatchObject({ repeat: rule(7, 'day', 'completion_time'), due_at: local(11, 16, 9) })
+    expect(build('Water plants every 2 weeks tomorrow after done')).toMatchObject({ repeat: rule(2, 'week', 'completion_date') })
+    expect(build('Check every week what is left after done')).toMatchObject({ repeat: rule(1, 'week') })
+  })
+
+  it('a note and quick capture make no date from the words', () => {
+    for (const o of [{ now: NOW, kind: 'note' as const }, { now: NOW, repeats: false }]) {
+      for (const text of ['Bins every mon', 'Bins every mon 9:00', 'Bins every mon until friday']) {
+        const input = build(text, o)
+        expect(input.due_at, text).toBeUndefined()
+        expect(input.repeat, text).toBeUndefined()
+      }
+    }
   })
 
   it('a note and quick capture read no repeat', () => {
