@@ -13,6 +13,7 @@ export const BUILDER_FIELDS: { group: string; fields: { id: string; name: string
   {
     group: 'Item',
     fields: [
+      { id: 'kind', name: 'Kind' },
       { id: 'status', name: 'Status' },
       { id: 'tags', name: 'Tags' },
       { id: 'title', name: 'Title' },

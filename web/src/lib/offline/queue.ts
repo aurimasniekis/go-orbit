@@ -443,6 +443,16 @@ const sameTime = (a: unknown, b: unknown) => (a == null && b == null) || (typeof
 const sameSet = (a: unknown, b: unknown) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((x) => b.includes(x))
 const sameJSON = (a: unknown, b: unknown) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
 
+type RuleLike = { every?: number; unit?: string; basis?: string; weekdays?: string[]; until?: string | null } | null | undefined
+
+/** sameRepeat compares a sent repeat rule with the server's, which fills in the defaults. */
+function sameRepeat(server: unknown, sent: unknown): boolean {
+  const a = server as RuleLike
+  const b = sent as RuleLike
+  if (!a || !b) return !a && !b
+  return a.every === b.every && a.unit === b.unit && a.basis === (b.basis ?? 'schedule') && sameSet(a.weekdays ?? [], b.weekdays ?? []) && (a.until ?? null) === (b.until ?? null)
+}
+
 /**
  * changeHolds tells whether the server's copy already shows a queued change
  * (used when an interrupted attempt may have been applied, then got 412).
@@ -460,6 +470,7 @@ export function changeHolds(e: Pick<QueuedRequest, 'kind' | 'body'>, server: unk
     switch (k) {
       case 'title':
       case 'body_md':
+      case 'kind':
       case 'status':
       case 'all_day':
       case 'visibility':
@@ -473,6 +484,9 @@ export function changeHolds(e: Pick<QueuedRequest, 'kind' | 'body'>, server: unk
         break
       case 'triaged':
         if ((it.triaged_at != null) !== v) return false
+        break
+      case 'repeat':
+        if (!sameRepeat(it[k], v)) return false
         break
       case 'place':
       case 'labels':

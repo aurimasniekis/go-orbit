@@ -142,7 +142,10 @@ const instructions = "Orbit is the user's personal life-capture app: tasks, remi
 	"(\"Buy milk #groceries store=lidl\"), find_items to search (filter expressions, full-text q, view slugs such as inbox or today, " +
 	"near=lat,lng,radius_m) and create_upload to add a file (it returns a one-time URL and a curl command that sends the file from your shell; " +
 	"attach with base64 or a public URL is only for files of a few KB). Read orbit://label-keys first and reuse existing label " +
-	"keys, values and tags. Items you create land in the user's Inbox for review. Read tools are safe; tools marked [changes data] or " +
+	"keys, values and tags. Items you create land in the user's Inbox for review. " +
+	"An item is a task by default; set kind note for something to keep rather than do, such as a link, a reference or an idea: a note " +
+	"is never done (archive it instead). For a chore or anything else that comes back, set repeat on one item: completing it creates the next, " +
+	"so do not create it again yourself; skip_item moves on without doing it. Read tools are safe; tools marked [changes data] or " +
 	"[DESTRUCTIVE] modify the user's records, so confirm intent before deleting."
 
 // MCP returns the SDK server, to serve over any transport.

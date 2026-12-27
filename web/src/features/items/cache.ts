@@ -1,6 +1,8 @@
 import type { InfiniteData, QueryClient, QueryKey } from '@tanstack/react-query'
 import { qk } from '@/lib/api/queries'
 import type { Item, Page, PatchItemInput } from '@/lib/api/types'
+import { isFinished } from './notes'
+import { NEXT_UNKNOWN, newRule } from './repeat'
 
 /**
  * Item cache helpers. Item lists are infinite queries under qk.itemLists
@@ -25,9 +27,18 @@ export function applyPatch(item: Item, patch: PatchItemInput, now: Date = new Da
   if (patch.start_at !== undefined) next.start_at = patch.start_at
   if (patch.end_at !== undefined) next.end_at = patch.end_at
   if (patch.place !== undefined) next.place = patch.place
+  if (patch.repeat !== undefined) next.repeat = patch.repeat && newRule(patch.repeat)
   if (patch.status !== undefined && patch.status !== item.status) {
     next.status = patch.status
     next.completed_at = patch.status === 'done' ? iso : null
+  }
+  if (patch.kind !== undefined) {
+    next.kind = patch.kind
+    // A task that is in progress or done becomes an open note.
+    if (patch.status === undefined && patch.kind === 'note' && (item.status === 'done' || item.status === 'in_progress')) {
+      next.status = 'open'
+      next.completed_at = null
+    }
   }
   if (patch.triaged !== undefined) next.triaged_at = patch.triaged ? (item.triaged_at ?? iso) : null
 
@@ -42,12 +53,18 @@ export function applyPatch(item: Item, patch: PatchItemInput, now: Date = new Da
   next.tags = tags
 
   if (patch.mentions !== undefined) next.mentions = [...patch.mentions]
+  // A finished item that becomes a note stops repeating.
+  if (patch.kind === 'note' && isFinished(item)) next.repeat = null
+  const moved = [patch.repeat, patch.due_at, patch.start_at, patch.end_at, patch.all_day].some((v) => v !== undefined)
+  if (next.repeat && (moved || (isFinished(item) && !isFinished(next)))) next.next_due_at = NEXT_UNKNOWN
   return next
 }
 
 /** mergePatches combines two pending changes into one request (the later wins per field). */
 export function mergePatches(a: PatchItemInput, b: PatchItemInput): PatchItemInput {
   const out: PatchItemInput = { ...a, ...b }
+  // A pending "done" or "in progress" does not survive turning into a note.
+  if (b.kind === 'note' && b.status === undefined && (a.status === 'done' || a.status === 'in_progress')) delete out.status
   if (a.set_labels || b.set_labels) {
     out.set_labels = { ...a.set_labels, ...b.set_labels }
     for (const k of b.unset_labels ?? []) delete out.set_labels[k]

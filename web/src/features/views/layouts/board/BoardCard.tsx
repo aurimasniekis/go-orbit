@@ -1,7 +1,7 @@
 import * as React from 'react'
 import { ArrowRightLeft } from 'lucide-react'
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu'
-import { StatusToggle } from '@/components/ui/status-toggle'
+import { ItemCheck } from '@/features/items/components/ItemCheck'
 import { ItemChips } from '@/features/items/components/ItemChips'
 import { ItemMenu } from '@/features/items/components/ItemMenu'
 import { firstImage } from '@/features/items/components/Thumb'
@@ -61,7 +61,7 @@ export const BoardCard = React.memo(function BoardCard({ item, selected, labelKe
       )}
       <div className="px-3 pt-2.5 pb-3">
         <div className="flex items-start gap-2.5">
-          <StatusToggle status={item.status === 'archived' ? 'done' : item.status} label={item.title} onToggle={() => onToggleDone(item)} className="mt-px" />
+          <ItemCheck item={item} onToggle={() => onToggleDone(item)} className="mt-px" />
           <TitleLink item={item} onOpen={onOpen} onSelect={onSelect} className="line-clamp-3 min-w-0 flex-1 break-words" />
           {!overlay && (
             <ItemMenu

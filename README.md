@@ -164,7 +164,10 @@ is also readable here. The full index is [docs/README.md](docs/README.md).
 - HEIC images that arrive over MCP or Telegram are stored without a thumbnail. PDFs have no page thumbnail.
 - Natural-language dates are read in the browser composer only. API, MCP, Telegram and Pulse callers send
   structured times.
-- No recurring items and no sub-items (use Markdown task lists in the notes).
+- No sub-items (use Markdown task lists in the notes).
+- Skipping a repeating item needs a connection; finishing one offline is queued.
+- A repeating item that is ticked offline counts as finished when the change reaches the server, so the next date of one
+  that repeats from completion is counted from then.
 - OAuth for MCP apps (ChatGPT) is tested with a fake OAuth client only; a connection from ChatGPT itself has not been
   verified yet. The Terraform provider does not manage OAuth clients.
 - Folders: dragging a view or folder into another folder is not supported (use Move to…). A folder shared with you

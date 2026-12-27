@@ -44,6 +44,9 @@ export const STATUS_META: Record<ItemStatus, { name: string; tone: ChipTone }> =
 
 export const STATUS_ORDER: ItemStatus[] = ['open', 'in_progress', 'done', 'archived']
 
+/** A note is only open or archived. */
+export const NOTE_STATUS_ORDER: ItemStatus[] = ['open', 'archived']
+
 export const SOURCE_META: Record<ItemSource, { name: string; tone: ChipTone }> = {
   user: { name: 'You', tone: 'neutral' },
   mcp: { name: 'AI via MCP', tone: 'mcp' },

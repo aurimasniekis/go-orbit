@@ -23,6 +23,7 @@ Pulse rules use a different, evaluated expression language over events. See
 |---|---|---|
 | `title` | text | |
 | `body` | text | The Markdown notes. |
+| `kind` | text | `task`, `note`. A note is something to keep that is never done; `kind == "task"` leaves notes out. |
 | `status` | text | `open`, `in_progress`, `done`, `archived`. Any other value is rejected. |
 | `source` | text | `user`, `mcp`, `pulse`, `telegram`, `api`. |
 | `visibility` | text | `private`, `household`. |
@@ -38,6 +39,7 @@ Pulse rules use a different, evaluated expression language over events. See
 | `has_place` | boolean | The item has a place. |
 | `has_reminders` | boolean | The item has at least one reminder, in any state. |
 | `all_day` | boolean | |
+| `repeats` | boolean | The item has a repeat rule. Finished items of a series keep theirs, so add `status == "open"` for the live ones. |
 
 ## Operators
 
@@ -60,6 +62,10 @@ Pulse rules use a different, evaluated expression language over events. See
 | `today()` | The start of today in `locale.timezone`. |
 | `me()` | The caller's user id. |
 | `minutes(n)`, `hours(n)`, `days(n)`, `weeks(n)` | A duration. |
+
+Added to or taken from `today()`, `days(n)` and `weeks(n)` count calendar days in `locale.timezone`:
+`today() + days(1)` is the next midnight, also when a clock change makes the day 23 or 25 hours long. Everywhere else,
+as in `now() + days(1)`, a day is 24 hours.
 
 Times also compare with string literals: an RFC 3339 time (`"2027-03-01T09:00:00Z"`) or a date (`"2027-03-01"`).
 

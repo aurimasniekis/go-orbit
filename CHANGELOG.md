@@ -52,6 +52,27 @@ again at the next start. Start with the same `secrets.key`, `secrets.key_file` o
 Backup copies made before the upgrade still hold authenticator secrets in the clear: delete the `.pre-*.bak` files once
 the new version works.
 
+### Features
+
+- Items can repeat (`repeat`): every few days, weeks, months or years on a fixed schedule, or counted from when they were
+  finished. Finishing one, from anywhere, creates the next with the same details, offset reminders and files; the files
+  are shared, not copied. `skip-item` (MCP `skip_item`) moves on without doing it, and reopening takes the next one
+  back if nobody has changed it. It works in the API, MCP and Pulse rules, with a `repeats` filter field.
+  `repeat.all_day_late` sets whether an all-day item finished late on a day of its pattern
+  is next due after today (`next`, the default) or today (`today`).
+- In the web app: a **Repeat** setting in the item panel, `every …` phrases in the composer (with `after done`), a
+  repeat icon in the lists, **Skip this time** and **Stop repeating**, and Undo after finishing. Ticking one offline
+  shows the next item once it syncs.
+- Items are tasks or notes (`kind`). A note is something to keep that is never done: it is `open` or `archived`, is
+  not in Anytime or on the app badge, shows in Today only on its own date, and its notifications have no Done action.
+  `kind` works in the API, capture, MCP, filters and Pulse rules. Existing items are tasks.
+- In the web app a note shows a link or note icon instead of the checkmark. Items convert both ways from the menu and
+  the item panel; the composer has a Task/Note switch; a view can make new items notes, with an optional starting
+  text, and turn the items already in it into notes. New "Notes & links" view template.
+- The built-in Today and Anytime filters are updated for notes only if nobody has edited them. If you edited
+  Anytime, add `&& kind == "task"`. If you edited Today, wrap your date condition as
+  `((kind == "task" && (…your condition…)) || (kind == "note" && ((due_at >= today() && due_at < today() + days(1)) || (start_at >= today() && start_at < today() + days(1)))))`.
+
 ### Breaking for API clients
 
 - **Error bodies.** Every error under `/api/v1` is an RFC 9457 problem document with `Content-Type:
@@ -210,6 +231,11 @@ the new version works.
   sealed, it refuses and changes nothing, so a command from a newer version cannot break a server that still runs. It
   leaves re-sealing and the `VACUUM` to `serve` and `migrate`. Orbit 0.4.1 and older hold no database lock: stop them
   yourself before you run `serve` or `migrate`.
+- Undoing a composer prefill also brings back the draft's Task/Note choice.
+- In filters, `today() + days(n)` and `weeks(n)` (and `-`) now count calendar days, not periods of 24 hours. This
+  affects every view that uses them, the built-in Today view included: on the days the clocks change, Today no longer
+  misses items due in the last hour or shows items of the next day. `now() + days(n)` is unchanged.
+  Where the clocks change at midnight, a day starts at its first instant (01:00), not at 23:00 the evening before.
 - A date-time whose UTC value is outside years 0000-9999 (for example `9999-12-31T23:59:59-10:00`) is refused with
   a validation error. It used to be saved, after which every response containing it failed. An item already stored
   this way can be read again (its time shows clamped to the nearest end of the range), edited and deleted. Any

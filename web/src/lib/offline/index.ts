@@ -2,6 +2,7 @@ import * as React from 'react'
 import type { QueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { storeServerItem } from '@/features/items/cache'
+import { plainRepeatMessage } from '@/features/items/repeat'
 import { csrfToken, setOfflineHandler, type OfflineRequest } from '@/lib/api/client'
 import { sessionQuery, type SessionInfo as Session } from '@/lib/session'
 import { classify, isItem, isPendingItem, isQueued, overlay, prepare, randomKey } from './items'
@@ -145,7 +146,7 @@ const KIND_TEXT: Record<string, string> = {
 export function noticeText(n: Pick<Notice, 'reason' | 'kind' | 'title' | 'message'>): string {
   const what = n.title ? `“${n.title}”` : 'An offline change'
   if (n.reason === 'conflict') return `${what} changed elsewhere, so your offline change was not applied.`
-  return `${what} ${KIND_TEXT[n.kind] ?? 'was not saved'}: ${n.message}`
+  return `${what} ${KIND_TEXT[n.kind] ?? 'was not saved'}: ${plainRepeatMessage(n.message) ?? n.message}`
 }
 
 async function showNotices() {

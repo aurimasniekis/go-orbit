@@ -76,6 +76,9 @@ item. Clients refetch the item to see the new `calendar` value. These changes do
 `revision`, so the ETag a client holds stays valid. Calendar accounts stream as `kind: "calendar_account"`
 (created, updated — including status changes from sync — and deleted) to their owner only.
 
+When a repeating item that is on a calendar is finished or skipped, its event stays and the next item is put on the same
+calendar (`pending`), if that account still exists. Taking the next item back by reopening removes its event.
+
 ## The event
 
 | Event          | From the item                                                                                                  |

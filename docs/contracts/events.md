@@ -18,7 +18,7 @@ attempts is marked failed and skipped).
 ## `orbit.attachment.created.v1`
 
 - Subject: `evt.orbit.attachment.created.<id>`
-- Sent when: A file is uploaded (attached to an item or not yet linked).
+- Sent when: A file is uploaded (attached to an item or not yet linked), or carried over to the next item of a repeating one.
 
 ```json
 {
@@ -104,7 +104,7 @@ attempts is marked failed and skipped).
 ## `orbit.item.completed.v1`
 
 - Subject: `evt.orbit.item.completed.<id>`
-- Sent when: An item's status changes to done.
+- Sent when: An item's status changes to done. When that created the next item of a repeating one, it has next_item_id.
 
 ```json
 {
@@ -121,11 +121,31 @@ attempts is marked failed and skipped).
     "id": {
       "type": "string"
     },
+    "kind": {
+      "enum": [
+        "task",
+        "note"
+      ],
+      "type": "string"
+    },
     "labels": {
       "additionalProperties": {
         "type": "string"
       },
       "type": "object"
+    },
+    "next_due_at": {
+      "description": "The due date (or start) of next_item_id.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "next_item_id": {
+      "description": "The item that finishing or skipping this repeating item created.",
+      "type": "string"
+    },
+    "previous_item_id": {
+      "description": "item.created only: the repeating item this one follows.",
+      "type": "string"
     },
     "source": {
       "type": "string"
@@ -152,6 +172,7 @@ attempts is marked failed and skipped).
   "required": [
     "id",
     "title",
+    "kind",
     "status",
     "labels",
     "tags",
@@ -164,7 +185,7 @@ attempts is marked failed and skipped).
 ## `orbit.item.created.v1`
 
 - Subject: `evt.orbit.item.created.<id>`
-- Sent when: An item is created (UI, API, MCP, capture, Pulse or Telegram).
+- Sent when: An item is created (UI, API, MCP, capture, Pulse or Telegram), or a repeating item is finished or skipped and this is the next one (it has previous_item_id).
 
 ```json
 {
@@ -181,11 +202,31 @@ attempts is marked failed and skipped).
     "id": {
       "type": "string"
     },
+    "kind": {
+      "enum": [
+        "task",
+        "note"
+      ],
+      "type": "string"
+    },
     "labels": {
       "additionalProperties": {
         "type": "string"
       },
       "type": "object"
+    },
+    "next_due_at": {
+      "description": "The due date (or start) of next_item_id.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "next_item_id": {
+      "description": "The item that finishing or skipping this repeating item created.",
+      "type": "string"
+    },
+    "previous_item_id": {
+      "description": "item.created only: the repeating item this one follows.",
+      "type": "string"
     },
     "source": {
       "type": "string"
@@ -212,6 +253,7 @@ attempts is marked failed and skipped).
   "required": [
     "id",
     "title",
+    "kind",
     "status",
     "labels",
     "tags",
@@ -224,7 +266,7 @@ attempts is marked failed and skipped).
 ## `orbit.item.deleted.v1`
 
 - Subject: `evt.orbit.item.deleted.<id>`
-- Sent when: An item is deleted for good: from the trash (delete-forever, empty-trash) or by the purge trash.retention after it was trashed (the payload is its last state).
+- Sent when: An item is deleted for good: from the trash (delete-forever, empty-trash) or by the purge trash.retention after it was trashed (the payload is its last state); or reopening a repeating item takes back the next one, which nobody had changed.
 
 ```json
 {
@@ -241,11 +283,31 @@ attempts is marked failed and skipped).
     "id": {
       "type": "string"
     },
+    "kind": {
+      "enum": [
+        "task",
+        "note"
+      ],
+      "type": "string"
+    },
     "labels": {
       "additionalProperties": {
         "type": "string"
       },
       "type": "object"
+    },
+    "next_due_at": {
+      "description": "The due date (or start) of next_item_id.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "next_item_id": {
+      "description": "The item that finishing or skipping this repeating item created.",
+      "type": "string"
+    },
+    "previous_item_id": {
+      "description": "item.created only: the repeating item this one follows.",
+      "type": "string"
     },
     "source": {
       "type": "string"
@@ -272,6 +334,7 @@ attempts is marked failed and skipped).
   "required": [
     "id",
     "title",
+    "kind",
     "status",
     "labels",
     "tags",
@@ -341,11 +404,31 @@ attempts is marked failed and skipped).
     "id": {
       "type": "string"
     },
+    "kind": {
+      "enum": [
+        "task",
+        "note"
+      ],
+      "type": "string"
+    },
     "labels": {
       "additionalProperties": {
         "type": "string"
       },
       "type": "object"
+    },
+    "next_due_at": {
+      "description": "The due date (or start) of next_item_id.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "next_item_id": {
+      "description": "The item that finishing or skipping this repeating item created.",
+      "type": "string"
+    },
+    "previous_item_id": {
+      "description": "item.created only: the repeating item this one follows.",
+      "type": "string"
     },
     "source": {
       "type": "string"
@@ -372,6 +455,7 @@ attempts is marked failed and skipped).
   "required": [
     "id",
     "title",
+    "kind",
     "status",
     "labels",
     "tags",
@@ -401,11 +485,31 @@ attempts is marked failed and skipped).
     "id": {
       "type": "string"
     },
+    "kind": {
+      "enum": [
+        "task",
+        "note"
+      ],
+      "type": "string"
+    },
     "labels": {
       "additionalProperties": {
         "type": "string"
       },
       "type": "object"
+    },
+    "next_due_at": {
+      "description": "The due date (or start) of next_item_id.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "next_item_id": {
+      "description": "The item that finishing or skipping this repeating item created.",
+      "type": "string"
+    },
+    "previous_item_id": {
+      "description": "item.created only: the repeating item this one follows.",
+      "type": "string"
     },
     "source": {
       "type": "string"
@@ -432,6 +536,7 @@ attempts is marked failed and skipped).
   "required": [
     "id",
     "title",
+    "kind",
     "status",
     "labels",
     "tags",
@@ -444,7 +549,7 @@ attempts is marked failed and skipped).
 ## `orbit.item.updated.v1`
 
 - Subject: `evt.orbit.item.updated.<id>`
-- Sent when: An item changes, except a change to done (see item.completed).
+- Sent when: An item changes, except a change to done (see item.completed). A repeating item that was skipped has next_item_id.
 
 ```json
 {
@@ -461,11 +566,31 @@ attempts is marked failed and skipped).
     "id": {
       "type": "string"
     },
+    "kind": {
+      "enum": [
+        "task",
+        "note"
+      ],
+      "type": "string"
+    },
     "labels": {
       "additionalProperties": {
         "type": "string"
       },
       "type": "object"
+    },
+    "next_due_at": {
+      "description": "The due date (or start) of next_item_id.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "next_item_id": {
+      "description": "The item that finishing or skipping this repeating item created.",
+      "type": "string"
+    },
+    "previous_item_id": {
+      "description": "item.created only: the repeating item this one follows.",
+      "type": "string"
     },
     "source": {
       "type": "string"
@@ -492,6 +617,7 @@ attempts is marked failed and skipped).
   "required": [
     "id",
     "title",
+    "kind",
     "status",
     "labels",
     "tags",

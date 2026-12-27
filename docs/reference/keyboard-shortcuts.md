@@ -35,7 +35,7 @@ On any view page.
 | `j` or `↓` | Next item | When the inspector is open, it follows the selection. |
 | `k` or `↑` | Previous item | |
 | `Enter` | Open item | Opens the selected item in the inspector. |
-| `x` | Mark done or reopen | |
+| `x` | Mark done or reopen | A note has no done state; the key only says so. |
 | `e` | Move out of Inbox | Triages the selected item. In the Inbox the selection moves to the next item. |
 | `Esc` | Close item | Closes the inspector panel. A menu, select or popover inside it closes first. |
 | `Esc` | Close the view editor | When the Edit View panel is open. |

@@ -1,11 +1,13 @@
 import * as React from 'react'
-import { AlarmClock, Bell, Check, Ellipsis, Inbox, Link2, PanelRightOpen, RotateCcw, Trash2 } from 'lucide-react'
+import { AlarmClock, Archive, ArchiveRestore, Bell, Check, Ellipsis, Inbox, Link2, PanelRightOpen, RepeatOff, RotateCcw, SkipForward, SquareCheck, StickyNote, Trash2 } from 'lucide-react'
 import { IconButton } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { announce } from '@/lib/announce'
 import type { Item } from '@/lib/api/types'
 import { cn } from '@/lib/utils'
 import type { ItemActions } from '../mutations'
+import { isNote } from '../notes'
+import { isLiveRepeat } from '../repeat'
 import { snoozeTarget } from '../reminders'
 import type { ReminderDialogMode } from '../inspector/ReminderDialog'
 
@@ -46,9 +48,11 @@ export function itemLink(id: string): string {
   return u.toString()
 }
 
-/** ItemMenu is the row and inspector `…` menu: open, done/reopen, triage, snooze, copy link, delete. */
+/** ItemMenu is the row and inspector `…` menu: open, done/reopen (archive for a note), task/note, triage, snooze, copy link, delete. */
 export function ItemMenu({ item, actions, onOpen, onDeleted, className, align = 'end', open, onOpenChange, triggerClassName, extra }: ItemMenuProps) {
   const done = item.status === 'done'
+  const note = isNote(item)
+  const archived = item.status === 'archived'
   const [dialog, setDialog] = React.useState<ReminderDialogMode | null>(null)
   return (
     <>
@@ -63,8 +67,27 @@ export function ItemMenu({ item, actions, onOpen, onDeleted, className, align = 
             </DropdownMenuItem>
           )}
           {extra}
-          <DropdownMenuItem onSelect={() => void actions.toggleDone(item)} shortcut="x">
-            {done ? <RotateCcw strokeWidth={1.75} /> : <Check strokeWidth={1.75} />} {done ? 'Reopen' : 'Mark done'}
+          {note ? (
+            <DropdownMenuItem onSelect={() => void (archived ? actions.reopen(item) : actions.update(item, { status: 'archived' }))}>
+              {archived ? <ArchiveRestore strokeWidth={1.75} /> : <Archive strokeWidth={1.75} />} {archived ? 'Unarchive' : 'Archive'}
+            </DropdownMenuItem>
+          ) : (
+            <DropdownMenuItem onSelect={() => void actions.toggleDone(item)} shortcut="x">
+              {done ? <RotateCcw strokeWidth={1.75} /> : <Check strokeWidth={1.75} />} {done ? 'Reopen' : 'Mark done'}
+            </DropdownMenuItem>
+          )}
+          {isLiveRepeat(item) && (
+            <>
+              <DropdownMenuItem onSelect={() => void actions.skip(item)}>
+                <SkipForward strokeWidth={1.75} /> Skip this time
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void actions.stopRepeating(item)}>
+                <RepeatOff strokeWidth={1.75} /> Stop repeating
+              </DropdownMenuItem>
+            </>
+          )}
+          <DropdownMenuItem onSelect={() => void actions.update(item, { kind: note ? 'task' : 'note' })}>
+            {note ? <SquareCheck strokeWidth={1.75} /> : <StickyNote strokeWidth={1.75} />} {note ? 'Turn into task' : 'Turn into note'}
           </DropdownMenuItem>
           {item.triaged_at === null ? (
             <DropdownMenuItem onSelect={() => void actions.triage(item)} shortcut="e">

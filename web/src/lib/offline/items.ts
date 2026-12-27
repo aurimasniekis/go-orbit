@@ -1,5 +1,6 @@
 import type { QueryClient } from '@tanstack/react-query'
 import { applyPatch, findCachedItem, patchItemInCaches, removeItemFromLists } from '@/features/items/cache'
+import { NEXT_UNKNOWN } from '@/features/items/repeat'
 import type { components } from '@/lib/api/schema.gen'
 import type { CreateItemInput, Item, PatchItemInput } from '@/lib/api/types'
 import type { QueuedRequest, QueueKind } from './queue'
@@ -19,6 +20,7 @@ const ITEM = /^\/items\/(itm_[0-9A-Za-z]{1,64})(?:\/(complete|reopen|triage|snoo
 const SIMPLE_FIELDS = new Set([
   'title',
   'body_md',
+  'kind',
   'status',
   'triaged',
   'due_at',
@@ -33,6 +35,7 @@ const SIMPLE_FIELDS = new Set([
   'remove_tags',
   'mentions',
   'place',
+  'repeat',
   'visibility',
   'sort_key',
 ])
@@ -84,6 +87,7 @@ export function pendingItem(req: Pick<QueuedRequest, 'body' | 'key'>, createdAt:
     owner_id: ownerId,
     title: b.title ?? '',
     body_md: b.body_md ?? '',
+    kind: b.kind || 'task',
     status: b.status ?? 'open',
     labels: b.labels ?? {},
     tags: b.tags ?? [],
@@ -105,6 +109,10 @@ export function pendingItem(req: Pick<QueuedRequest, 'body' | 'key'>, createdAt:
     calendar: null,
     links: [],
     trashed_at: null,
+    repeat: b.repeat ?? null,
+    previous_item_id: null,
+    next_item_id: null,
+    next_due_at: b.repeat ? NEXT_UNKNOWN : null,
     created_at: iso,
     updated_at: iso,
     revision: 0,

@@ -7,10 +7,12 @@ import { toneDot } from '@/components/ui/chip'
 import { ItemChips } from '@/features/items/components/ItemChips'
 import { ItemMenu } from '@/features/items/components/ItemMenu'
 import { completeItem } from '@/features/items/api'
+import { NoteMarker } from '@/features/items/components/ItemCheck'
 import { storeServerItem } from '@/features/items/cache'
 import { invalidateAfterWrite } from '@/features/items/mutations'
 import { plainPreview } from '@/features/items/text'
 import { announce } from '@/lib/announce'
+import { isNote } from '@/features/items/notes'
 import type { Item } from '@/lib/api/types'
 import { cn } from '@/lib/utils'
 import { prefillFromFilter } from '../../filter/builder'
@@ -67,14 +69,20 @@ export function AisleLayout(p: LayoutProps) {
   }
 
   const [status, setStatus] = React.useState('')
+  const { onOpen } = p
   const check = React.useCallback(
     (item: Item) => {
+      // A note has nothing to check off: tapping it opens it.
+      if (isNote(item)) {
+        onOpen(item.id)
+        return
+      }
       const done = item.status === 'done'
       void p.actions.update(item, { status: done ? 'open' : 'done' })
       const checked = model.checked + (done ? -1 : 1)
       setStatus(`${item.title} ${done ? 'unchecked' : 'checked'}. ${checked} of ${model.total}.`)
     },
-    [p.actions, model.checked, model.total],
+    [p.actions, onOpen, model.checked, model.total],
   )
 
   const clearDone = () => {
@@ -137,7 +145,7 @@ export function AisleLayout(p: LayoutProps) {
         {status}
       </p>
 
-      {model.total === 0 && (
+      {model.sections.length === 0 && model.done.items.length === 0 && (
         <div className="flex flex-col items-center gap-3 rounded-lg border border-dashed border-default px-4 py-8 text-center">
           <p className="text-[13px] text-muted">The list is empty. Add what you need and it sorts itself by aisle.</p>
           <AddButton prefill={addPrefill(null, base)} label="Add an item" className="max-w-60 justify-center" />
@@ -199,7 +207,8 @@ function Section({ g, first, collapsed, onToggle, children }: { g: ItemGroup; fi
 const Row = React.memo(function Row({ item, p, qty, chipLabels, onCheck }: { item: Item; p: LayoutProps; qty: string | null; chipLabels: ReadonlySet<string>; onCheck: (item: Item) => void }) {
   const done = item.status === 'done'
   const selected = item.id === p.selectedId
-  const note = plainPreview(item.body_md, 90)
+  const note = isNote(item)
+  const preview = plainPreview(item.body_md, 90)
   return (
     <li
       data-item-id={item.id}
@@ -208,28 +217,32 @@ const Row = React.memo(function Row({ item, p, qty, chipLabels, onCheck }: { ite
     >
       <button
         type="button"
-        role="checkbox"
-        aria-checked={done}
+        role={note ? undefined : 'checkbox'}
+        aria-checked={note ? undefined : done}
         onClick={() => {
           p.onSelect(item.id)
           onCheck(item)
         }}
         className="flex min-h-14 min-w-0 flex-1 items-center gap-3 py-2 pr-1 pl-3 text-left transition-colors duration-150 ease-orbit outline-offset-[-2px] hover:bg-surface-hover active:bg-surface-hover"
       >
-        <span
-          aria-hidden="true"
-          className={cn(
-            'flex size-6 shrink-0 items-center justify-center rounded-full border-[1.5px] transition-[background-color,border-color,transform] duration-150 ease-orbit motion-reduce:transition-none',
-            done ? 'scale-95 border-location bg-location text-canvas' : 'border-strong group-hover/row:border-secondary',
-          )}
-        >
-          {done && <Check className="size-4" strokeWidth={2.25} />}
-        </span>
+        {note ? (
+          <NoteMarker item={item} className="size-6" />
+        ) : (
+          <span
+            aria-hidden="true"
+            className={cn(
+              'flex size-6 shrink-0 items-center justify-center rounded-full border-[1.5px] transition-[background-color,border-color,transform] duration-150 ease-orbit motion-reduce:transition-none',
+              done ? 'scale-95 border-location bg-location text-canvas' : 'border-strong group-hover/row:border-secondary',
+            )}
+          >
+            {done && <Check className="size-4" strokeWidth={2.25} />}
+          </span>
+        )}
         <span className="min-w-0 flex-1">
           <span className={cn('block text-[15px] leading-6 break-words', done ? 'text-muted line-through decoration-faint' : 'text-primary')}>{item.title || 'Untitled'}</span>
-          {(note || chipLabels.size > 0) && !done && (
+          {(preview || chipLabels.size > 0 || item.repeat) && !done && (
             <span className="flex flex-col gap-1">
-              {note && <span className="block truncate text-[13px] leading-5 text-muted">{note}</span>}
+              {preview && <span className="block truncate text-[13px] leading-5 text-muted">{preview}</span>}
               <ItemChips item={item} labelKeys={p.labelKeys} labels={chipLabels} tags={false} source={false} files={false} due="auto" placeLink={false} reminders={false} now={p.now} className="empty:hidden" />
             </span>
           )}
