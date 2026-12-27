@@ -130,7 +130,7 @@ func TestNext(t *testing.T) {
 			if problems := check(tc.rule); len(problems) > 0 {
 				t.Fatalf("the rule is refused: %v", problems)
 			}
-			got, ok := tc.rule.Next(Dates{Due: ptr(t, tc.due)}, Occurrence{Slot: at(t, tc.slot), Date: at(t, tc.slot)}, at(t, tc.done), vilnius)
+			got, ok := tc.rule.Next(Dates{Due: ptr(t, tc.due)}, Occurrence{Slot: at(t, tc.slot), Date: at(t, tc.slot)}, at(t, tc.done), vilnius, false)
 			if ok != (tc.want != "") || show(got.Due) != tc.want {
 				t.Fatalf("got %q (%v), want %q", show(got.Due), ok, tc.want)
 			}
@@ -160,7 +160,7 @@ func TestNextMoved(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, ok := tc.rule.Next(Dates{Due: ptr(t, tc.due)}, Occurrence{Slot: at(t, tc.due), Date: at(t, tc.moved), AllDay: tc.allDay},
-				at(t, tc.done), vilnius)
+				at(t, tc.done), vilnius, false)
 			if !ok || show(got.Due) != tc.want {
 				t.Fatalf("got %q (%v), want %q", show(got.Due), ok, tc.want)
 			}
@@ -171,7 +171,7 @@ func TestNextMoved(t *testing.T) {
 // TestNextRepeatedHour: of a time that happens twice, the first one is used.
 func TestNextRepeatedHour(t *testing.T) {
 	due := at(t, "2027-10-30 03:30")
-	got, ok := Rule{Every: 1, Unit: Day, Basis: Schedule}.Next(Dates{Due: &due}, Occurrence{Slot: due, Date: due}, due, vilnius)
+	got, ok := Rule{Every: 1, Unit: Day, Basis: Schedule}.Next(Dates{Due: &due}, Occurrence{Slot: due, Date: due}, due, vilnius, false)
 	if want := time.Date(2027, 10, 31, 0, 30, 0, 0, time.UTC); !ok || !got.Due.Equal(want) {
 		t.Fatalf("got %v, want %v", got.Due, want)
 	}
@@ -203,7 +203,7 @@ func TestNextDates(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			anchor := Dates{Due: ptr(t, tc.due), Start: ptr(t, tc.start), End: ptr(t, tc.end)}
-			got, ok := tc.rule.Next(anchor, Occurrence{Slot: *anchor.Base(), Date: *anchor.Base()}, at(t, tc.done), vilnius)
+			got, ok := tc.rule.Next(anchor, Occurrence{Slot: *anchor.Base(), Date: *anchor.Base()}, at(t, tc.done), vilnius, false)
 			if have := [3]string{show(got.Due), show(got.Start), show(got.End)}; !ok || have != tc.want {
 				t.Fatalf("got %q (%v), want %q", have, ok, tc.want)
 			}
@@ -216,11 +216,11 @@ func TestNextOutOfRange(t *testing.T) {
 	due := time.Date(9999, 12, 31, 12, 0, 0, 0, time.UTC)
 	for _, r := range []Rule{{Every: 1, Unit: Day, Basis: Schedule}, {Every: 1, Unit: Week, Basis: Schedule, Weekdays: []string{"mon"}},
 		{Every: 366, Unit: Year, Basis: CompletionDate}, {Every: 1, Unit: Day, Basis: CompletionTime}} {
-		if got, ok := r.Next(Dates{Due: &due}, Occurrence{Slot: due, Date: due}, due, time.UTC); ok {
+		if got, ok := r.Next(Dates{Due: &due}, Occurrence{Slot: due, Date: due}, due, time.UTC, false); ok {
 			t.Errorf("%+v gave %v", r, got.Due)
 		}
 	}
-	if _, ok := (Rule{Every: 1, Unit: Day}).Next(Dates{End: &due}, Occurrence{Slot: due, Date: due}, due, time.UTC); ok {
+	if _, ok := (Rule{Every: 1, Unit: Day}).Next(Dates{End: &due}, Occurrence{Slot: due, Date: due}, due, time.UTC, false); ok {
 		t.Error("an item without a due or start date repeated")
 	}
 }

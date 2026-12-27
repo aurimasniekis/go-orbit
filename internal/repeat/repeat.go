@@ -137,8 +137,10 @@ func (o Occurrence) is(t time.Time, loc *time.Location) bool {
 // skipped) at done. It is false when the series is over: the next date would be
 // after Until, or outside the years Orbit can store.
 //
-// anchor holds the item's dates when the rule was saved.
-func (r Rule) Next(anchor Dates, cur Occurrence, done time.Time, loc *time.Location) (Dates, bool) {
+// anchor holds the item's dates when the rule was saved. With allDayToday, an
+// all-day item on the schedule basis that is finished late can be followed by
+// one due on the day it is finished; otherwise that day counts as covered.
+func (r Rule) Next(anchor Dates, cur Occurrence, done time.Time, loc *time.Location, allDayToday bool) (Dates, bool) {
 	from := anchor.Base()
 	if from == nil {
 		return Dates{}, false
@@ -153,9 +155,15 @@ func (r Rule) Next(anchor Dates, cur Occurrence, done time.Time, loc *time.Locat
 		y, m, day := r.step(d.Year(), d.Month(), d.Day(), 1)
 		base = onDay(first, y, m, day)
 	default:
+		passed := done
+		if cur.AllDay && allDayToday {
+			// The last moment of yesterday, so that today's slot is still ahead.
+			y, m, d := done.In(loc).Date()
+			passed = clock.Date(y, m, d, 0, 0, 0, 0, loc).Add(-time.Nanosecond)
+		}
 		after := cur.Slot
-		if done.After(after) {
-			after = done
+		if passed.After(after) {
+			after = passed
 		}
 		base = r.slotAfter(first, after.In(loc))
 		// An item moved onto a later slot has just been done there.

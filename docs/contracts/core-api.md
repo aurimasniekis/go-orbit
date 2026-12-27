@@ -115,9 +115,12 @@ at most one next item, and only the newest of a series is live. No next item is 
   occurrence does not come back; finished after several slots have passed, it gives one next item, not several. A slot
   on the date the item has now (the same day for an all-day item) is passed over, so an item moved onto a later slot
   is not followed by another on that date.
-- An all-day item finished late covers today's slot too, so the next one is after today: last Monday's weekly item
-  finished this Monday goes to next Monday, and yesterday's daily item goes to tomorrow. An item with a time of day
-  still comes back today if that time has not passed.
+- When an all-day item on `schedule` is finished late on a day of its pattern, `repeat.all_day_late` decides whether
+  that day still counts. `next` (default): it is covered, so the next one is after today. Last Monday's weekly item
+  finished this Monday goes to next Monday, and yesterday's daily item goes to tomorrow. `today`: the next one is due
+  today, so those two give this Monday and today. With either value the date of the item just finished does not come
+  back: an item dated today gives the slot after today. An item with a time of day still comes back today if that time
+  has not passed.
 - The pattern counts from the item's dates when `repeat` was last saved, so 31 January is followed by 28 February and
   31 March. Moving a date by hand moves that item only. Saving `repeat` again, adding or clearing a date, or changing
   `all_day` starts the pattern anew from the item's dates.

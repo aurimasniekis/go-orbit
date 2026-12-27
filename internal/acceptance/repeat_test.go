@@ -169,39 +169,68 @@ func TestRepeatMoved(t *testing.T) {
 	}
 }
 
-// TestRepeatLate: finishing an all-day item late covers today's slot too; an
-// item with a time still to come today gets it.
+// TestRepeatLate: what finishing late gives. An all-day item's day of finishing
+// counts as covered unless repeat.all_day_late is today; an item with a time
+// still to come today gets it either way.
 func TestRepeatLate(t *testing.T) {
-	for name, tc := range map[string]struct {
-		allDay       bool
-		rule         map[string]any
-		finish, want int // days after the item's date
+	monday := every(1, "week", "weekdays", []string{"mon"})
+	daily := every(1, "day")
+	// Days are counted from the item's first date; moved is where it was moved
+	// to by hand (0: not moved), next and today are the next item's date.
+	cases := []struct {
+		name          string
+		allDay        bool
+		rule          map[string]any
+		moved, finish int
+		next, today   int
 	}{
-		"all day, weekday": {true, every(1, "week", "weekdays", []string{"mon"}), 7, 14},
-		"all day, daily":   {true, every(1, "day"), 1, 2},
-		"timed, weekday":   {false, every(1, "week", "weekdays", []string{"mon"}), 7, 7},
-		"timed, daily":     {false, every(1, "day"), 1, 1},
-	} {
-		t.Run(name, func(t *testing.T) {
-			e := start(t)
-			c := e.WithToken(e.CreateToken("clock", true))
-			// A Monday after the clock's now, at midnight or 10:00.
-			now := e.Clock.Now().UTC()
-			day := time.Date(now.Year(), now.Month(), now.Day()+14-(int(now.Weekday())+6)%7, 0, 0, 0, 0, time.UTC)
-			due := day
-			if !tc.allDay {
-				due = day.Add(10 * time.Hour)
+		{"all day weekday, on time", true, monday, 0, 0, 7, 7},
+		{"all day weekday, late", true, monday, 0, 7, 14, 7},
+		{"all day weekday, dated today", true, monday, 7, 7, 14, 14},
+		{"all day daily, on time", true, daily, 0, 0, 1, 1},
+		{"all day daily, late", true, daily, 0, 1, 2, 1},
+		{"all day daily, dated today", true, daily, 1, 1, 2, 2},
+		{"timed weekday, late", false, monday, 0, 7, 7, 7},
+		{"timed daily, late", false, daily, 0, 1, 1, 1},
+	}
+	for _, setting := range []string{"", "today"} { // "": the default, next
+		for _, action := range []string{"complete", "skip"} {
+			for _, tc := range cases {
+				t.Run(setting+"/"+action+"/"+tc.name, func(t *testing.T) {
+					var opts []apptest.Option
+					want := tc.next
+					if setting != "" {
+						opts = append(opts, apptest.WithConfig(func(c *config.Config) { c.Repeat.AllDayLate = setting }))
+						want = tc.today
+					}
+					e := start(t, opts...)
+					c := e.WithToken(e.CreateToken("clock", true))
+					// A Monday after the clock's now, at midnight or 10:00.
+					now := e.Clock.Now().UTC()
+					day := time.Date(now.Year(), now.Month(), now.Day()+14-(int(now.Weekday())+6)%7, 0, 0, 0, 0, time.UTC)
+					due := day
+					if !tc.allDay {
+						due = day.Add(10 * time.Hour)
+					}
+					it := createRep(t, c, map[string]any{"title": "Bins", "due_at": due, "all_day": tc.allDay, "repeat": tc.rule})
+					if tc.moved != 0 {
+						patchRep(t, c, it.ID, map[string]any{"due_at": due.AddDate(0, 0, tc.moved)})
+					}
+					e.Clock.Set(day.AddDate(0, 0, tc.finish).Add(9 * time.Hour))
+					wantDue := due.AddDate(0, 0, want)
+					if got := getRep(t, c, it.ID); !sameTime(got.NextDueAt, wantDue) {
+						t.Fatalf("next_due_at %v, want %v", got.NextDueAt, wantDue)
+					}
+					done := step(t, c, it.ID, action)
+					if done.NextItemID == nil {
+						t.Fatalf("no next item: %+v", done)
+					}
+					if next := getRep(t, c, *done.NextItemID); !sameTime(next.DueAt, wantDue) {
+						t.Fatalf("next item due %v, want %v", next.DueAt, wantDue)
+					}
+				})
 			}
-			it := createRep(t, c, map[string]any{"title": "Bins", "due_at": due, "all_day": tc.allDay, "repeat": tc.rule})
-			e.Clock.Set(day.AddDate(0, 0, tc.finish).Add(9 * time.Hour))
-			want := due.AddDate(0, 0, tc.want)
-			if got := getRep(t, c, it.ID); !sameTime(got.NextDueAt, want) {
-				t.Fatalf("next_due_at %v, want %v", got.NextDueAt, want)
-			}
-			if next := finishRep(t, c, it.ID); !sameTime(next.DueAt, want) {
-				t.Fatalf("next item due %v, want %v", next.DueAt, want)
-			}
-		})
+		}
 	}
 }
 

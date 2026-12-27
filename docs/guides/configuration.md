@@ -239,6 +239,15 @@ See [Secrets](#secrets) above and [security.md](security.md#secrets-at-rest).
 
 The purge runs hourly. Durations use Go syntax (`720h` is 30 days; `d` is not a unit).
 
+## `repeat`
+
+| Key and environment variable | Default | Meaning |
+|---|---|---|
+| `repeat.all_day_late`<br>`ORBIT_REPEAT_ALL_DAY_LATE` | `next` | What an all-day item on the `schedule` basis gets when it is finished late on a day of its pattern: `next` (today counts as covered; the next item is after today) or `today` (the next item is due today). |
+
+Finishing last Monday's weekly item this Monday gives next Monday with `next`, and this Monday with `today`. See
+[repeating items](../contracts/core-api.md#repeating-items).
+
 ## `push`
 
 | Key and environment variable | Default | Meaning |

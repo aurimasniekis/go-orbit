@@ -78,6 +78,9 @@ type Service struct {
 	// TrashRetention is how long a trashed item is kept before the purge
 	// deletes it for good (trash.retention; DefaultTrashRetention when 0).
 	TrashRetention time.Duration
+	// AllDayLateToday lets an all-day repeating item that is finished late be
+	// followed by one due that same day (repeat.all_day_late: today).
+	AllDayLateToday bool
 }
 
 // MentionHook reacts to the people an item mentions, inside the item's
@@ -1056,7 +1059,7 @@ func (s *Service) update(ctx context.Context, id string, rev int64, in PatchItem
 		nextID := ""
 		if !finished(cur.Status) && (f.status == "done" || o.skip) {
 			var more bool
-			if next, more = f.next(now, s.loc()); more {
+			if next, more = s.next(f, now); more {
 				nextID = ids.NewAt(ids.Item, now)
 			}
 		}

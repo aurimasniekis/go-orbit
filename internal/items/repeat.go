@@ -106,7 +106,7 @@ func asStored(t *time.Time) *time.Time {
 
 // next returns the dates of the item after this one when it is finished at
 // done; false when it does not repeat or was the last.
-func (f *fields) next(done time.Time, loc *time.Location) (repeat.Dates, bool) {
+func (s *Service) next(f *fields, done time.Time) (repeat.Dates, bool) {
 	if f.repeat == nil || f.anchor == nil || f.slot == nil {
 		return repeat.Dates{}, false
 	}
@@ -114,7 +114,7 @@ func (f *fields) next(done time.Time, loc *time.Location) (repeat.Dates, bool) {
 	if cur == nil {
 		return repeat.Dates{}, false
 	}
-	return repeat.Rule(*f.repeat).Next(*f.anchor, repeat.Occurrence{Slot: *f.slot, Date: *cur, AllDay: f.allDay}, done, loc)
+	return repeat.Rule(*f.repeat).Next(*f.anchor, repeat.Occurrence{Slot: *f.slot, Date: *cur, AllDay: f.allDay}, done, s.loc(), s.AllDayLateToday)
 }
 
 func (s *Service) loc() *time.Location {
@@ -276,7 +276,7 @@ func (s *Service) withSeries(ctx context.Context, q store.Execer, list []*Item) 
 		}
 		if it.Status == "open" || it.Status == "in_progress" {
 			if it.Repeat != nil && it.Repeat.Basis == repeat.Schedule {
-				if d, ok := fieldsOf(it).next(s.Clock.Now(), s.loc()); ok {
+				if d, ok := s.next(fieldsOf(it), s.Clock.Now()); ok {
 					it.NextDueAt = d.Base()
 				}
 			}
