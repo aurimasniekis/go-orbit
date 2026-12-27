@@ -23,6 +23,8 @@ export interface ComposerContext {
   labelKeys: () => LabelKey[] | undefined
   dismissedDates: () => readonly string[]
   now: () => Date
+  /** Whether "every …" is read (not for a note). */
+  repeats?: () => boolean
 }
 
 const defaultContext: ComposerContext = { labelKeys: () => undefined, dismissedDates: () => [], now: () => new Date() }
@@ -50,7 +52,7 @@ const titleLine = Decoration.line({ class: 'cm-title-line' })
 function buildMarks(state: EditorState): DecorationSet {
   const ctx = state.facet(composerContext)
   const text = state.doc.toString()
-  const a = analyse(text, ctx.now(), ctx.dismissedDates())
+  const a = analyse(text, ctx.now(), ctx.dismissedDates(), ctx.repeats?.() ?? true)
   const marks: { from: number; to: number; deco: Decoration }[] = []
   const keys = ctx.labelKeys()
   for (const tok of a.parsed.tokens) {
@@ -62,6 +64,7 @@ function buildMarks(state: EditorState): DecorationSet {
     marks.push({ from: tok.start, to: tok.end, deco: Decoration.mark({ class: cls, attributes: { 'data-token': tok.kind } }) })
   }
   if (a.date) marks.push({ from: a.date.start, to: a.date.end, deco: Decoration.mark({ class: 'cm-tok cm-tok-date', attributes: { 'data-token': 'date' } }) })
+  if (a.repeat) marks.push({ from: a.repeat.start, to: a.repeat.end, deco: Decoration.mark({ class: 'cm-tok cm-tok-date', attributes: { 'data-token': 'repeat' } }) })
   marks.sort((x, y) => x.from - y.from)
   const b = new RangeSetBuilder<Decoration>()
   b.add(0, 0, titleLine)

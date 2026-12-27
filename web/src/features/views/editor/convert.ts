@@ -30,6 +30,8 @@ export async function listTasks(filter: string, signal?: AbortSignal): Promise<I
 export interface Converted {
   changed: number
   failed: { title: string; reason: string }[]
+  /** Titles of repeating items, which cannot become notes and were not sent. */
+  repeating?: string[]
   /** Items that changed meanwhile and no longer match, so they were not touched. */
   skipped?: number
   /** Set when it stopped early: items not changed yet, and how many of them wait in the offline queue. */
@@ -37,10 +39,13 @@ export interface Converted {
 }
 
 /** 'skipped': no longer a task the view matches. */
-type Outcome = 'changed' | 'queued' | 'skipped'
+type Outcome = 'changed' | 'queued' | 'skipped' | 'repeating'
 
 async function toNote(item: Item, filter: string): Promise<Outcome> {
-  const patch = async (it: Item): Promise<Outcome> => (isQueued(await updateItem(it.id, { kind: 'note' }, etagFor(it.revision))) ? 'queued' : 'changed')
+  const patch = async (it: Item): Promise<Outcome> => {
+    if (it.repeat) return 'repeating'
+    return isQueued(await updateItem(it.id, { kind: 'note' }, etagFor(it.revision))) ? 'queued' : 'changed'
+  }
   try {
     return await patch(item)
   } catch (e) {
@@ -59,6 +64,7 @@ export async function turnIntoNotes(items: readonly Item[], filter: string): Pro
       const outcome = await toNote(item, filter)
       if (outcome === 'queued') return { ...out, stopped: { left: items.length - i, queued: 1 } }
       if (outcome === 'changed') out.changed++
+      if (outcome === 'repeating') (out.repeating ??= []).push(item.title || 'Untitled')
       if (outcome === 'skipped') out.skipped = (out.skipped ?? 0) + 1
     } catch (e) {
       if (e instanceof ApiError && e.status === 0) return { ...out, stopped: { left: items.length - i, queued: 0 } }
@@ -74,6 +80,10 @@ export const countItems = (n: number) => `${n} ${n === 1 ? 'item' : 'items'}`
 export function convertSummary(r: Converted): string {
   let out = `Turned ${countItems(r.changed)} into ${r.changed === 1 ? 'a note' : 'notes'}.`
   if (r.failed.length) out += ` Could not change ${r.failed.map((f) => `“${f.title}” (${f.reason})`).join(', ')}.`
+  if (r.repeating?.length) {
+    const one = r.repeating.length === 1
+    out += ` ${r.repeating.map((t) => `“${t}”`).join(', ')} ${one ? 'repeats, so it stays a task' : 'repeat, so they stay tasks'}. Stop repeating ${one ? 'it' : 'them'} first.`
+  }
   if (r.skipped) out += ` ${r.skipped} no longer matched and ${r.skipped === 1 ? 'was' : 'were'} left alone.`
   if (r.stopped) {
     const { left, queued } = r.stopped

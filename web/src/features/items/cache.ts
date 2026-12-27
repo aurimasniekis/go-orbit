@@ -1,6 +1,7 @@
 import type { InfiniteData, QueryClient, QueryKey } from '@tanstack/react-query'
 import { qk } from '@/lib/api/queries'
 import type { Item, Page, PatchItemInput } from '@/lib/api/types'
+import { newRule } from './repeat'
 
 /**
  * Item cache helpers. Item lists are infinite queries under qk.itemLists
@@ -25,6 +26,7 @@ export function applyPatch(item: Item, patch: PatchItemInput, now: Date = new Da
   if (patch.start_at !== undefined) next.start_at = patch.start_at
   if (patch.end_at !== undefined) next.end_at = patch.end_at
   if (patch.place !== undefined) next.place = patch.place
+  if (patch.repeat !== undefined) next.repeat = patch.repeat && newRule(patch.repeat)
   if (patch.status !== undefined && patch.status !== item.status) {
     next.status = patch.status
     next.completed_at = patch.status === 'done' ? iso : null

@@ -34,6 +34,7 @@ const SIMPLE_FIELDS = new Set([
   'remove_tags',
   'mentions',
   'place',
+  'repeat',
   'visibility',
   'sort_key',
 ])

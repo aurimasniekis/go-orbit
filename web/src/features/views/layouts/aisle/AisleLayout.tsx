@@ -240,7 +240,7 @@ const Row = React.memo(function Row({ item, p, qty, chipLabels, onCheck }: { ite
         )}
         <span className="min-w-0 flex-1">
           <span className={cn('block text-[15px] leading-6 break-words', done ? 'text-muted line-through decoration-faint' : 'text-primary')}>{item.title || 'Untitled'}</span>
-          {(preview || chipLabels.size > 0) && !done && (
+          {(preview || chipLabels.size > 0 || item.repeat) && !done && (
             <span className="flex flex-col gap-1">
               {preview && <span className="block truncate text-[13px] leading-5 text-muted">{preview}</span>}
               <ItemChips item={item} labelKeys={p.labelKeys} labels={chipLabels} tags={false} source={false} files={false} due="auto" placeLink={false} reminders={false} now={p.now} className="empty:hidden" />

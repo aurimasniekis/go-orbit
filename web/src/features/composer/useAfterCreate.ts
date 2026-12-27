@@ -40,7 +40,7 @@ export function useQuickCapture() {
     async (text: string): Promise<SubmitOutcome> => {
       const { buildCreateInput } = await import('./create')
       const d = currentViewDefaults()
-      const built = buildCreateInput(withViewText(text), { now: new Date(), kind: d.kind })
+      const built = buildCreateInput(withViewText(text), { now: new Date(), kind: d.kind, repeats: false })
       if (!built.ok) return built
       try {
         const item = await createFromComposer(built.input)

@@ -7,8 +7,10 @@ import { ApiError, errorMessage } from '@/lib/api/client'
 import { qk } from '@/lib/api/queries'
 import type { Item, ItemStatus, PatchItemInput } from '@/lib/api/types'
 import { trashKeys } from '@/features/trash/keys'
-import { completeItem, deleteItem, etagFor, reopenItem, triageItem, untrashItem, updateItem } from './api'
+import { completeItem, deleteItem, etagFor, reopenItem, skipItem, triageItem, untrashItem, updateItem } from './api'
 import { isNote, NOTE_NO_DONE } from './notes'
+import { formatNext, isLiveRepeat, NOTE_NO_REPEAT } from './repeat'
+import { isQueued } from '@/lib/offline/items'
 import { applyPatch, findCachedItem, patchItemInCaches, removeItemFromLists, restoreItem, snapshotItem, storeServerItem } from './cache'
 
 /** How long the Undo toast stays after an item is moved to the trash. */
@@ -60,6 +62,10 @@ export interface ItemActions {
   triage: (item: Item) => Promise<void>
   untriage: (item: Item) => Promise<void>
   update: (item: Item, patch: PatchItemInput) => Promise<void>
+  /** skip moves a repeating item on without doing it, and offers Undo. */
+  skip: (item: Item) => Promise<void>
+  /** stopRepeating clears the rule; the item stays. */
+  stopRepeating: (item: Item) => Promise<void>
   /** remove moves the item to the trash and offers Undo (restore). */
   remove: (item: Item, opts?: { onRemoved?: () => void }) => void
   /** restore takes an item out of the trash. */
@@ -100,7 +106,8 @@ export function createItemActions(qc: QueryClient, opts: { undoMs?: number } = {
    * reopened revision.
    */
   async function reopen(item: Item, status: ItemStatus = 'open') {
-    await optimistic(
+    const before = latest(item)
+    const res = await optimistic(
       item.id,
       () => patchItemInCaches(qc, item.id, (it) => applyPatch(it, { status: isNote(it) ? 'open' : status })),
       async () => {
@@ -110,6 +117,23 @@ export function createItemActions(qc: QueryClient, opts: { undoMs?: number } = {
         return updateItem(item.id, { status }, etagFor(res.revision))
       },
     )
+    if (res && !isQueued(res) && before.repeat && !res.repeat) {
+      announce('Reopened. The next one had already changed, so this one no longer repeats.', 'info')
+    }
+  }
+
+  /** finished tells that an item was done or skipped, what comes next for a repeating one, and offers Undo. */
+  function finished(what: 'Completed' | 'Skipped', before: Item, res: Item) {
+    const previous = before.status === 'done' || before.status === 'archived' ? 'open' : before.status
+    let title: string = what
+    let description = res.title
+    if (before.repeat) {
+      // Offline, the server has not worked out the next one yet.
+      if (isQueued(res)) description = `${res.title} · the next one appears when this syncs`
+      else if (res.next_item_id && res.next_due_at) title = `${what} · next ${formatNext(res.next_due_at, res.all_day)}`
+      else title = `${what} · that was the last one`
+    }
+    toast(title, { description, action: { label: 'Undo', onClick: () => void reopen(res, previous) } })
   }
 
   async function complete(item: Item) {
@@ -124,24 +148,47 @@ export function createItemActions(qc: QueryClient, opts: { undoMs?: number } = {
       () => patchItemInCaches(qc, item.id, (it) => applyPatch(it, { status: 'done' })),
       () => completeItem(item.id),
     )
-    if (!res) return
-    const previous = before.status === 'done' ? 'open' : before.status
-    toast('Completed', {
-      description: res.title,
-      action: {
-        label: 'Undo',
-        onClick: () => void reopen(res, previous),
-      },
-    })
+    if (res) finished('Completed', before, res)
+  }
+
+  async function skip(item: Item) {
+    const before = latest(item)
+    const res = await optimistic(
+      item.id,
+      () => patchItemInCaches(qc, item.id, (it) => applyPatch(it, { status: 'archived' })),
+      () => skipItem(item.id),
+    )
+    if (res) finished('Skipped', before, res)
+  }
+
+  async function stopRepeating(item: Item) {
+    const cur = latest(item)
+    const res = await optimistic(
+      item.id,
+      () => patchItemInCaches(qc, item.id, (it) => applyPatch(it, { repeat: null })),
+      () => updateItem(item.id, { repeat: null }, etagFor(cur.revision)),
+    )
+    if (res) announce('Stopped repeating', 'success')
   }
 
   async function update(item: Item, patch: PatchItemInput) {
     const cur = latest(item)
-    await optimistic(
+    // The server refuses it; say why and offer the step that comes first.
+    if (patch.kind === 'note' && cur.repeat && patch.repeat !== null) {
+      toast.warning(NOTE_NO_REPEAT, { action: { label: 'Stop repeating', onClick: () => void stopRepeating(cur) } })
+      return
+    }
+    const res = await optimistic(
       item.id,
       () => patchItemInCaches(qc, item.id, (it) => applyPatch(it, patch)),
       () => updateItem(item.id, patch, etagFor(cur.revision)),
     )
+    if (!res || !isLiveRepeat(cur)) return
+    // A board column, a table cell or the aisle checkbox also finish a series' item.
+    if (patch.status === 'done') finished('Completed', cur, res)
+    else if (patch.status === 'archived') {
+      toast('Archived · it will not repeat', { description: res.title, action: { label: 'Undo', onClick: () => void reopen(res, cur.status) } })
+    }
   }
 
   async function triage(item: Item) {
@@ -192,7 +239,7 @@ export function createItemActions(qc: QueryClient, opts: { undoMs?: number } = {
         await deleteItem(item.id, etagFor(cur.revision))
         qc.removeQueries({ queryKey: qk.item(item.id), exact: true })
         toast('Moved to trash', {
-          description: cur.title,
+          description: isLiveRepeat(cur) ? `${cur.title} · its repeat ends with it` : cur.title,
           duration: undoMs,
           action: { label: 'Undo', onClick: () => void restore(cur, { quiet: true }) },
         })
@@ -220,6 +267,8 @@ export function createItemActions(qc: QueryClient, opts: { undoMs?: number } = {
     triage,
     untriage,
     update,
+    skip,
+    stopRepeating,
     remove,
     restore,
   }

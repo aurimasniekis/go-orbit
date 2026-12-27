@@ -38,6 +38,7 @@ export function useComposerSubmit() {
         now: new Date(),
         dismissedDates: s.dismissedDates,
         dateRoles: s.dateRoles,
+        repeatBases: s.repeatBases,
         attachmentIds: s.uploads.flatMap((u) => (u.remote ? [u.remote.id] : [])),
       })
       if (!built.ok) return built

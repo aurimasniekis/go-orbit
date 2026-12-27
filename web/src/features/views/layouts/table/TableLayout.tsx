@@ -20,6 +20,8 @@ import { ArrowDown, ArrowUp, ChevronRight, GripVertical, Save, X } from 'lucide-
 import { Button } from '@/components/ui/button'
 import { toneDot } from '@/components/ui/chip'
 import { ItemCheck } from '@/features/items/components/ItemCheck'
+import { RepeatMarker } from '@/features/items/components/ItemChips'
+import { isFinished } from '@/features/items/notes'
 import { ItemMenu } from '@/features/items/components/ItemMenu'
 import type { Item } from '@/lib/api/types'
 import { useIsMobile } from '@/lib/platform'
@@ -275,6 +277,7 @@ function DesktopTable(p: LayoutProps & { columns: string[] }) {
                     >
                       {id === TITLE && <ItemCheck item={item} onToggle={() => p.onToggleDone(item)} />}
                       <CellContent id={id} ctx={ctx} />
+                      {id === TITLE && !isFinished(item) && <RepeatMarker item={item} />}
                     </div>
                   ))}
                   <div role="cell" style={{ width: sizeOf.get(ACTIONS) }} className="flex shrink-0 items-center justify-center">
@@ -402,6 +405,7 @@ function TableCards(p: LayoutProps & { columns: string[] }) {
                 <div className="flex items-start gap-3">
                   <ItemCheck item={item} onToggle={() => p.onToggleDone(item)} className="mt-0.5" />
                   <TitleLink item={item} onOpen={p.onOpen} onSelect={p.onSelect} className="min-w-0 flex-1 py-0.5 text-[15px] leading-5" />
+                  {!isFinished(item) && <RepeatMarker item={item} className="mt-0.5" />}
                   <ItemMenu item={item} actions={p.actions} onOpen={() => p.onOpen(item.id)} triggerClassName="-mt-2 -mr-2 text-faint" />
                 </div>
                 <dl className="mt-1.5 grid grid-cols-[auto_1fr] items-center gap-x-4 border-t border-subtle py-1 pl-8">

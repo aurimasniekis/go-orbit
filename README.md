@@ -165,8 +165,7 @@ is also readable here. The full index is [docs/README.md](docs/README.md).
 - Natural-language dates are read in the browser composer only. API, MCP, Telegram and Pulse callers send
   structured times.
 - No sub-items (use Markdown task lists in the notes).
-- Repeating items can be set up through the API, MCP and Pulse rules only. The web app does not show or edit the rule yet;
-  ticking such an item there does create the next one. Turning such an item into a note there is refused.
+- Skipping a repeating item needs a connection; finishing one offline is queued.
 - A repeating item that is ticked offline counts as finished when the change reaches the server, so the next date of one
   that repeats from completion is counted from then.
 - OAuth for MCP apps (ChatGPT) is tested with a fake OAuth client only; a connection from ChatGPT itself has not been

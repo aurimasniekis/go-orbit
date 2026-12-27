@@ -31,7 +31,7 @@ export function Toaster() {
           description: 'mt-0.5 text-muted',
           content: 'min-w-0 flex-1',
           actionButton:
-            'ml-auto shrink-0 rounded-sm px-2 py-0.5 text-meta text-accent-fg hover:bg-elevated-hover focus-visible:outline-2 focus-visible:outline-accent',
+            'ml-auto shrink-0 rounded-sm px-2 py-0.5 text-meta text-accent-fg hover:bg-elevated-hover focus-visible:outline-2 focus-visible:outline-accent pointer-coarse:min-h-11 pointer-coarse:px-3',
           cancelButton: 'shrink-0 rounded-sm px-2 py-0.5 text-meta text-muted hover:bg-elevated-hover',
           closeButton: 'text-muted',
         },

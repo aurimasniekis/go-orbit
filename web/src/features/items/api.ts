@@ -50,6 +50,11 @@ export function reopenItem(id: string, ifMatch?: string): Promise<Item> {
   return api<Item>(`/items/${encodeURIComponent(id)}/reopen`, { method: 'POST', ifMatch })
 }
 
+/** skipItem archives a repeating item without doing it and creates the next one. */
+export function skipItem(id: string, ifMatch?: string): Promise<Item> {
+  return api<Item>(`/items/${encodeURIComponent(id)}/skip`, { method: 'POST', ifMatch })
+}
+
 export function triageItem(id: string, ifMatch?: string): Promise<Item> {
   return api<Item>(`/items/${encodeURIComponent(id)}/triage`, { method: 'POST', ifMatch })
 }

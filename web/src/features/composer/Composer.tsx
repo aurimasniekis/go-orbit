@@ -12,11 +12,11 @@ import { fetchMentions, fetchTags, labelKeysQuery } from './api'
 import { AttachmentStrip } from './AttachmentStrip'
 import { applyChanges, removalChanges, tokenChips, type TokenChip } from './chips'
 import { takePrefill, useComposer, type ComposerIntent } from './composer-store'
-import { analyse } from './create'
+import { analyse, repeatPlan } from './create'
 import type { DatePhrase } from './dates'
 import { ComposerEditor } from './editor/ComposerEditor'
 import { kindChoice, type KindChoice } from './editor/extensions'
-import { addFiles, dismissDate, draftStore, followViewKind, holdViewKind, MAX_ATTACHMENTS, pruneStaleUploads, setDateRole, setDraftKind, setDraftText, startDraft, useDraft } from './state'
+import { addFiles, dismissDate, draftStore, followViewKind, holdViewKind, MAX_ATTACHMENTS, pruneStaleUploads, setDateRole, setDraftKind, setDraftText, setRepeatBasis, startDraft, useDraft } from './state'
 import { useLinkPreview } from './link-preview'
 import { TokenChips } from './TokenChips'
 import { useComposerSubmit } from './useCreateItem'
@@ -96,7 +96,9 @@ export default function Composer({ mobile, intent, onPopupCloser }: ComposerProp
 
   React.useEffect(() => holdViewKind(defaults.kind), [text, uploads.length, seq, defaults.kind])
 
-  const analysis = React.useMemo(() => analyse(text, now, dismissed), [text, now, dismissed])
+  const repeatBases = useDraft((s) => s.repeatBases)
+  const analysis = React.useMemo(() => analyse(text, now, dismissed, kind !== 'note'), [text, now, dismissed, kind])
+  const repeat = repeatPlan(analysis, now, roles, repeatBases)
   const chips = React.useMemo(() => tokenChips(analysis.parsed.tokens), [analysis])
   const firstUrl = chips.find((c) => c.kind === 'url')?.value
   const preview = useLinkPreview(firstUrl)
@@ -153,7 +155,7 @@ export default function Composer({ mobile, intent, onPopupCloser }: ComposerProp
     v.focus()
   }
 
-  const marksVersion = `${keysAt}:${dismissed.join('\u0000')}`
+  const marksVersion = `${keysAt}:${kind}:${dismissed.join('\u0000')}`
 
   // Hidden pickers; the buttons below forward to them.
   const fileInput = React.useRef<HTMLInputElement>(null)
@@ -191,7 +193,12 @@ export default function Composer({ mobile, intent, onPopupCloser }: ComposerProp
     >
       <div className={cn('flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain', mobile ? 'px-4 pt-1 pb-3' : 'px-5 pt-1 pb-4')}>
         <ComposerEditor
-          context={{ labelKeys: () => labelKeys, dismissedDates: () => draftStore.state.dismissedDates, now: () => new Date() }}
+          context={{
+            labelKeys: () => labelKeys,
+            dismissedDates: () => draftStore.state.dismissedDates,
+            now: () => new Date(),
+            repeats: () => (draftStore.state.kind ?? draftStore.state.viewKind ?? defaults.kind) !== 'note',
+          }}
           completions={{ labelKeys: () => labelKeys, tags: fetchTags, mentions: fetchMentions }}
           onSubmit={onSubmit}
           onFiles={onFiles}
@@ -222,6 +229,9 @@ export default function Composer({ mobile, intent, onPopupCloser }: ComposerProp
           chips={chips}
           date={date}
           dateRole={dateRole}
+          repeat={analysis.repeat && repeat ? { phrase: analysis.repeat, plan: repeat } : undefined}
+          onDismissRepeat={(key) => dismissDate(key)}
+          onRepeatBasis={setRepeatBasis}
           now={now}
           labelKeys={labelKeys}
           onRemove={removeChip}

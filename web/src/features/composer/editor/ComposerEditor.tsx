@@ -45,6 +45,7 @@ export function ComposerEditor({ context, completions, onSubmit, onFiles, marksV
             labelKeys: () => live.current.context.labelKeys(),
             dismissedDates: () => live.current.context.dismissedDates(),
             now: () => live.current.context.now(),
+            repeats: () => live.current.context.repeats?.() ?? true,
           },
           completions: {
             labelKeys: () => live.current.completions.labelKeys(),

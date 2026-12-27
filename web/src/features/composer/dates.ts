@@ -24,6 +24,8 @@ export interface DatePhrase {
   endAt?: Date
   /** No time of day was given ("tomorrow", "12 nov"). */
   allDay: boolean
+  /** A day was named, not only a time of day. */
+  dayGiven?: boolean
   /** "from monday" and ranges start something; everything else is due. */
   role: DateRole
 }
@@ -61,7 +63,8 @@ export function findDatePhrases(text: string, ref: Date, exclude: Range[] = []):
     const at = r.start.date()
     if (allDay) at.setHours(0, 0, 0, 0)
     const endAt = r.end?.date()
-    out.push({ start, end, text: r.text, key, at, endAt, allDay, role: endAt || START_INTRO.test(before) ? 'start' : 'due' })
+    const dayGiven = r.start.isCertain('day') || r.start.isCertain('weekday')
+    out.push({ start, end, text: r.text, key, at, endAt, allDay, dayGiven, role: endAt || START_INTRO.test(before) ? 'start' : 'due' })
   }
   return out
 }

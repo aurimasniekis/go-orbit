@@ -1,3 +1,4 @@
+import type { RepeatBasis } from '@/features/items/repeat'
 import type { DateRole } from './dates'
 
 /**
@@ -18,8 +19,10 @@ export interface DraftAttachment {
 
 export interface Draft {
   text: string
-  /** Date phrases (normalised) the user dismissed. */
+  /** Date and repeat phrases (normalised) the user dismissed. */
   dismissedDates: string[]
+  /** "Count from" per repeat phrase, when the user changed it. */
+  repeatBases?: Record<string, RepeatBasis>
   /** Due/start choice per date phrase, when the user changed it. */
   dateRoles: Record<string, DateRole>
   attachments: DraftAttachment[]
@@ -57,6 +60,7 @@ export function loadDraft(store: Storage | undefined = storage()): Draft {
       text: typeof d.text === 'string' ? d.text : '',
       dismissedDates: Array.isArray(d.dismissedDates) ? d.dismissedDates.filter((x) => typeof x === 'string') : [],
       dateRoles: d.dateRoles && typeof d.dateRoles === 'object' ? d.dateRoles : {},
+      ...(d.repeatBases && typeof d.repeatBases === 'object' ? { repeatBases: d.repeatBases } : {}),
       attachments: Array.isArray(d.attachments) ? d.attachments.filter((a) => a && typeof a.id === 'string') : [],
       ...(d.kind === 'task' || d.kind === 'note' ? { kind: d.kind } : {}),
       ...(d.viewKind === 'task' || d.viewKind === 'note' ? { viewKind: d.viewKind } : {}),

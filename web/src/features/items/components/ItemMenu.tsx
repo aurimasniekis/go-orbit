@@ -1,5 +1,5 @@
 import * as React from 'react'
-import { AlarmClock, Archive, ArchiveRestore, Bell, Check, Ellipsis, Inbox, Link2, PanelRightOpen, RotateCcw, SquareCheck, StickyNote, Trash2 } from 'lucide-react'
+import { AlarmClock, Archive, ArchiveRestore, Bell, Check, Ellipsis, Inbox, Link2, PanelRightOpen, RepeatOff, RotateCcw, SkipForward, SquareCheck, StickyNote, Trash2 } from 'lucide-react'
 import { IconButton } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { announce } from '@/lib/announce'
@@ -7,6 +7,7 @@ import type { Item } from '@/lib/api/types'
 import { cn } from '@/lib/utils'
 import type { ItemActions } from '../mutations'
 import { isNote } from '../notes'
+import { isLiveRepeat } from '../repeat'
 import { snoozeTarget } from '../reminders'
 import type { ReminderDialogMode } from '../inspector/ReminderDialog'
 
@@ -74,6 +75,16 @@ export function ItemMenu({ item, actions, onOpen, onDeleted, className, align = 
             <DropdownMenuItem onSelect={() => void actions.toggleDone(item)} shortcut="x">
               {done ? <RotateCcw strokeWidth={1.75} /> : <Check strokeWidth={1.75} />} {done ? 'Reopen' : 'Mark done'}
             </DropdownMenuItem>
+          )}
+          {isLiveRepeat(item) && (
+            <>
+              <DropdownMenuItem onSelect={() => void actions.skip(item)}>
+                <SkipForward strokeWidth={1.75} /> Skip this time
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void actions.stopRepeating(item)}>
+                <RepeatOff strokeWidth={1.75} /> Stop repeating
+              </DropdownMenuItem>
+            </>
           )}
           <DropdownMenuItem onSelect={() => void actions.update(item, { kind: note ? 'task' : 'note' })}>
             {note ? <SquareCheck strokeWidth={1.75} /> : <StickyNote strokeWidth={1.75} />} {note ? 'Turn into task' : 'Turn into note'}

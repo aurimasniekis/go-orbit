@@ -44,7 +44,7 @@ export interface SheetContentProps extends Omit<React.ComponentProps<typeof D.Co
 const DISMISS_DISTANCE = 120
 const DISMISS_VELOCITY = 0.6 // px per ms
 
-export function SheetContent({ title, description, leading, actions, footer, width = 400, bare, className, bodyClassName, children, style, ...props }: SheetContentProps) {
+export function SheetContent({ title, description, leading, actions, footer, width = 400, bare, className, bodyClassName, children, style, onInteractOutside, ...props }: SheetContentProps) {
   const { open, setOpen } = React.useContext(OverlayContext)
   const mobile = useIsMobile()
   const contentRef = React.useRef<HTMLDivElement>(null)
@@ -92,6 +92,11 @@ export function SheetContent({ title, description, leading, actions, footer, wid
       <D.Content
         ref={contentRef}
         onEscapeKeyDown={(e) => e.preventDefault()}
+        onInteractOutside={(e) => {
+          // A toast's Undo belongs to what was just done in the sheet: using it keeps the sheet open.
+          if ((e.target as Element | null)?.closest?.('[data-sonner-toaster]')) e.preventDefault()
+          onInteractOutside?.(e)
+        }}
         {...(description ? {} : { 'aria-describedby': undefined })}
         style={mobile ? style : { width: `min(${width}px, 100vw)`, ...style }}
         className={cn(
