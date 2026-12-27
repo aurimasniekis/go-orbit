@@ -48,7 +48,7 @@ Every rule write is audited (`pulse_rule.create|update|delete`), appears in the 
   more. The second token (the domain) must be a literal other than `orbit`: a rule can never match Orbit's own
   `evt.orbit.>` events (`evt.>` and `evt.*.…` are rejected). Without a final `>` the filter needs at least
   `evt.<domain>.<entity>.<action>`.
-- **fields** keys: `title`, `body`, `status`, `labels` (object), `tags` (list), `mentions` (list), `due_at`,
+- **fields** keys: `title`, `body`, `kind` (`task` or `note`), `status`, `labels` (object), `tags` (list), `mentions` (list), `due_at`,
   `start_at`, `end_at` (a time, RFC 3339 text or unix seconds or milliseconds), `all_day`, `place` (text or
   `{name, address, lat, lng}`), `visibility`, `triaged` (bool). A field whose expression yields `nil` is left
   unset. `create_item` (and `fallback_create`) needs `title`.
@@ -103,7 +103,8 @@ For each enabled rule whose subject matches:
 4. Fields are computed; a failure → `error` with the field and position.
 5. `create_item`: an item with `source: "pulse"`, untriaged (Inbox) unless `triaged` is true, and
    `source_meta: {event_id, rule_id, subject, type, event_source}`. `update_item`: the target is found and patched
-   (labels merged, tags and mentions added, other present fields replaced); no target and no
+   (labels merged, tags and mentions added, other present fields replaced; `kind: "note"` without a `status` field
+   reopens a done or in-progress item, and `status` `done` or `in_progress` on a note is an `error`); no target and no
    `fallback_create` → `skipped`.
 6. The item write and the log row (`matched`) commit in one transaction, audited as the owner with `via: pulse`.
 

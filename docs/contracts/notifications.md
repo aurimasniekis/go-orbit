@@ -121,7 +121,7 @@ dead; 429 / 5xx retry. The service worker receives:
   "badge_count": 3 }
 ```
 
-`badge_count` is the recipient's visible open / in-progress items due before tomorrow. A tapped action calls
+`badge_count` is the recipient's visible open / in-progress tasks (not notes) due before tomorrow. A tapped action calls
 `act-on-notification` with the session. Without an item, `url` is `/` and `tag` is `orbit:<notification id>`.
 
 ## Telegram

@@ -42,7 +42,7 @@ type itemMatchPath struct {
 	api.IfMatch
 }
 
-const filterDoc = `Filter expression (expr-lang syntax translated to SQL). Fields: title, body, status (open|in_progress|done|archived), ` +
+const filterDoc = `Filter expression (expr-lang syntax translated to SQL). Fields: title, body, kind (task|note), status (open|in_progress|done|archived), ` +
 	`source (user|mcp|pulse|telegram|api), visibility (private|household), owner, created_at, updated_at, due_at, start_at, end_at, ` +
 	`completed_at, triaged_at, labels.<key>, tags and mentions (use "x" in tags), has_attachments, has_place, has_reminders, all_day. ` +
 	`Operators: == != < <= > >= && || ! in, not in, contains, startsWith, endsWith, nil. Functions: now(), today(), me(), ` +

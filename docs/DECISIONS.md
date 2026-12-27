@@ -164,6 +164,14 @@ per user; their filter is shared.
 changing everyone's view.
 **Rejected.** Hard-coded smart views in the UI.
 
+### An item is a task or a note
+**Decision.** `items.kind` is `task` or `note`. A note is never done or in progress; every write path refuses it in
+the item service. The built-in Today view shows a note on its own day only and Anytime leaves notes out; the
+migration changes each of those filters only while it is still the seeded text.
+**Why.** "No checkmark" describes the item, so it holds in every view, in search, in notifications and over MCP.
+**Rejected.** A view option that hides the checkmark (the item could still be completed everywhere else) and a
+reserved label (a typo would change behaviour).
+
 ### The Inbox is "not triaged yet"
 **Decision.** An item is in the Inbox while `triaged_at` is empty. Items from an assistant, Pulse, Telegram or the
 API start untriaged; items from the browser start triaged.

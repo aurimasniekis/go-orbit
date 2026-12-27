@@ -68,6 +68,7 @@ var LabelKeyRE = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
 
 // Enumerations checked when a filter compares them with a literal.
 var (
+	Kinds        = []string{"task", "note"}
 	Statuses     = []string{"open", "in_progress", "done", "archived"}
 	Sources      = []string{"user", "mcp", "pulse", "telegram", "api"}
 	Visibilities = []string{"private", "household"}
@@ -191,6 +192,7 @@ type column struct {
 var columns = map[string]column{
 	"title":        {sql: "i.title", k: kString},
 	"body":         {sql: "i.body_md", k: kString},
+	"kind":         {sql: "i.kind", k: kString, enum: Kinds},
 	"status":       {sql: "i.status", k: kString, enum: Statuses},
 	"source":       {sql: "i.source", k: kString, enum: Sources},
 	"visibility":   {sql: "i.visibility", k: kString, enum: Visibilities},

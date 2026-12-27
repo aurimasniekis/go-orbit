@@ -149,7 +149,7 @@ func New(d domain.Deps) *Service { return &Service{Deps: d} }
 
 const cols = `i.id, i.owner_id, i.title, i.body_md, i.status, i.labels, i.tags, i.mentions, i.due_at, i.start_at, i.end_at, i.all_day,
 	i.place, i.source, i.source_meta, i.source_event_id, i.triaged_at, i.completed_at, i.visibility, i.sort_key, i.created_at, i.updated_at, i.revision,
-	i.trashed_at, i.trashed_by`
+	i.trashed_at, i.trashed_by, i.kind`
 
 func scanItem(sc store.Scanner, extra ...any) (Item, error) {
 	var it Item
@@ -160,7 +160,7 @@ func scanItem(sc store.Scanner, extra ...any) (Item, error) {
 	var created, updated int64
 	dest := []any{&it.ID, &it.OwnerID, &it.Title, &it.BodyMD, &it.Status, &lab, &tags, &ments, &due, &start, &end, &it.AllDay,
 		&place, &it.Source, &meta, &eventID, &triaged, &completed, &it.Visibility, &it.SortKey, &created, &updated, &it.Revision,
-		&trashed, &trashedBy}
+		&trashed, &trashedBy, &it.Kind}
 	if err := sc.Scan(append(dest, extra...)...); err != nil {
 		return it, err
 	}
@@ -276,13 +276,13 @@ func itemTimes(id, owner string, f *fields) reminders.ItemTimes {
 // ---------- validation and normalisation ----------
 
 type fields struct {
-	title, body, status, visibility, sortKey string
-	labels                                   map[string]string
-	tags, mentions                           []string
-	due, start, end                          *time.Time
-	allDay                                   bool
-	place                                    *Place
-	meta                                     map[string]any
+	title, body, kind, status, visibility, sortKey string
+	labels                                         map[string]string
+	tags, mentions                                 []string
+	due, start, end                                *time.Time
+	allDay                                         bool
+	place                                          *Place
+	meta                                           map[string]any
 }
 
 // NormalizeTag strips # and lower-cases.
@@ -318,8 +318,13 @@ func (f *fields) validate() error {
 	if len(f.body) > 100000 {
 		v.Add("body_md", "must be at most 100000 bytes")
 	}
+	if !slices.Contains(query.Kinds, f.kind) {
+		v.Add("kind", "must be one of %s", strings.Join(query.Kinds, ", "))
+	}
 	if !slices.Contains(query.Statuses, f.status) {
 		v.Add("status", "must be one of %s", strings.Join(query.Statuses, ", "))
+	} else if f.kind == "note" && (f.status == "done" || f.status == "in_progress") {
+		v.Add("status", "a note cannot be %s: archive it (status archived) or turn it into a task (kind task)", f.status)
 	}
 	if !slices.Contains(query.Visibilities, f.visibility) {
 		v.Add("visibility", "must be private or household")
@@ -448,7 +453,7 @@ func (s *Service) writeIndexes(ctx context.Context, tx *sql.Tx, now time.Time, i
 }
 
 func (s *Service) event(id string, f *fields, source string) ItemEvent {
-	e := ItemEvent{ID: id, Title: f.title, Status: f.status, Labels: f.labels, Tags: f.tags, Source: source, DueAt: f.due}
+	e := ItemEvent{ID: id, Title: f.title, Kind: f.kind, Status: f.status, Labels: f.labels, Tags: f.tags, Source: source, DueAt: f.due}
 	if s.Events != nil && s.Events.IncludeBody {
 		e.BodyMD = f.body
 	}
@@ -497,8 +502,11 @@ func (s *Service) Create(ctx context.Context, in CreateItemInput, o CreateOption
 	} else {
 		o.SourceEventID, o.Triaged = "", false
 	}
-	f := &fields{title: in.Title, body: in.BodyMD, status: in.Status, visibility: in.Visibility, sortKey: in.SortKey, labels: in.Labels,
+	f := &fields{title: in.Title, body: in.BodyMD, kind: in.Kind, status: in.Status, visibility: in.Visibility, sortKey: in.SortKey, labels: in.Labels,
 		tags: in.Tags, mentions: in.Mentions, due: in.DueAt, start: in.StartAt, end: in.EndAt, allDay: in.AllDay, place: in.Place, meta: in.SourceMeta}
+	if f.kind == "" {
+		f.kind = "task"
+	}
 	if f.status == "" {
 		f.status = "open"
 	}
@@ -554,11 +562,11 @@ func (s *Service) Create(ctx context.Context, in CreateItemInput, o CreateOption
 		}
 		place, lat, lng := placeCols(f.place)
 		if _, err := tx.ExecContext(ctx, `INSERT INTO items(id, owner_id, title, body_md, status, labels, tags, mentions, due_at, start_at, end_at,
-			all_day, place, place_lat, place_lng, source, source_meta, source_event_id, triaged_at, completed_at, visibility, sort_key, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			all_day, place, place_lat, place_lng, source, source_meta, source_event_id, triaged_at, completed_at, visibility, sort_key, created_at, updated_at, kind)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			id, owner, f.title, f.body, f.status, jsonText(f.labels), jsonText(f.tags), jsonText(f.mentions), nullTime(f.due), nullTime(f.start),
 			nullTime(f.end), f.allDay, place, lat, lng, source, jsonText(f.meta), domain.NullString(o.SourceEventID), triaged, completed,
-			f.visibility, f.sortKey, domain.MS(now), domain.MS(now)); err != nil {
+			f.visibility, f.sortKey, domain.MS(now), domain.MS(now), f.kind); err != nil {
 			if domain.IsForeignKey(err) {
 				return domain.Invalid("owner_id", "unknown user")
 			}
@@ -672,8 +680,11 @@ func (s *Service) PruneIdempotency(ctx context.Context) error {
 // Validate checks the fields of a new item as Create does, without writing
 // (Pulse rule dry runs).
 func Validate(in CreateItemInput) error {
-	f := &fields{title: in.Title, body: in.BodyMD, status: in.Status, visibility: in.Visibility, sortKey: in.SortKey, labels: maps(in.Labels),
+	f := &fields{title: in.Title, body: in.BodyMD, kind: in.Kind, status: in.Status, visibility: in.Visibility, sortKey: in.SortKey, labels: maps(in.Labels),
 		tags: in.Tags, mentions: in.Mentions, due: in.DueAt, start: in.StartAt, end: in.EndAt, allDay: in.AllDay, place: in.Place, meta: in.SourceMeta}
+	if f.kind == "" {
+		f.kind = "task"
+	}
 	if f.status == "" {
 		f.status = "open"
 	}
@@ -691,6 +702,7 @@ func Validate(in CreateItemInput) error {
 type CaptureItemInput struct {
 	Text          string   `json:"text" minLength:"1" maxLength:"20000" doc:"First line is the title, the rest is Markdown notes. key=value, #tag and @mention tokens become labels, tags and mentions and are removed from the title."`
 	AttachmentIDs []string `json:"attachment_ids,omitempty" maxItems:"20" doc:"Your unlinked uploads to attach."`
+	Kind          string   `json:"kind,omitempty" enum:"task,note," doc:"task (default), or note: something to keep that is never done, such as a link or a reference."`
 }
 
 // Capture parses free text with the composer's grammar and creates the item.
@@ -700,13 +712,13 @@ func (s *Service) Capture(ctx context.Context, in CaptureItemInput, o CreateOpti
 		return nil, domain.Invalid("text", "the first line needs some words besides tokens; it becomes the title")
 	}
 	return s.Create(ctx, CreateItemInput{Title: r.Title, BodyMD: r.BodyMD, Labels: r.Labels, Tags: r.Tags, Mentions: r.Mentions,
-		AttachmentIDs: in.AttachmentIDs}, o)
+		AttachmentIDs: in.AttachmentIDs, Kind: in.Kind}, o)
 }
 
 // ---------- update ----------
 
 func fieldsOf(it *Item) *fields {
-	return &fields{title: it.Title, body: it.BodyMD, status: it.Status, visibility: it.Visibility, sortKey: it.SortKey, labels: it.Labels,
+	return &fields{title: it.Title, body: it.BodyMD, kind: it.Kind, status: it.Status, visibility: it.Visibility, sortKey: it.SortKey, labels: it.Labels,
 		tags: it.Tags, mentions: it.Mentions, due: it.DueAt, start: it.StartAt, end: it.EndAt, allDay: it.AllDay, place: it.Place, meta: it.SourceMeta}
 }
 
@@ -724,6 +736,16 @@ func applyPatch(f *fields, in PatchItemInput) []string {
 	if in.Status != nil {
 		f.status = *in.Status
 		mark("status")
+	}
+	if in.Kind != nil {
+		if in.Status == nil {
+			if next := StatusForKind(f.kind, *in.Kind, f.status); next != f.status {
+				f.status = next
+				mark("status")
+			}
+		}
+		f.kind = *in.Kind
+		mark("kind")
 	}
 	if in.Labels != nil {
 		f.labels = maps(in.Labels)
@@ -809,6 +831,16 @@ func applyPatch(f *fields, in PatchItemInput) []string {
 	return changed
 }
 
+// StatusForKind is the status an item keeps when its kind changes and no new
+// status is given: a note has no done state, so a task that is in progress or
+// done becomes an open note.
+func StatusForKind(from, to, status string) string {
+	if from != "note" && to == "note" && (status == "done" || status == "in_progress") {
+		return "open"
+	}
+	return status
+}
+
 func maps(m map[string]string) map[string]string {
 	out := make(map[string]string, len(m))
 	for k, v := range m {
@@ -881,10 +913,10 @@ func (s *Service) update(ctx context.Context, id string, rev int64, in PatchItem
 			}
 		}
 		place, lat, lng := placeCols(f.place)
-		if _, err := tx.ExecContext(ctx, `UPDATE items SET title = ?, body_md = ?, status = ?, labels = ?, tags = ?, mentions = ?, due_at = ?,
+		if _, err := tx.ExecContext(ctx, `UPDATE items SET title = ?, body_md = ?, kind = ?, status = ?, labels = ?, tags = ?, mentions = ?, due_at = ?,
 			start_at = ?, end_at = ?, all_day = ?, place = ?, place_lat = ?, place_lng = ?, source_meta = ?, triaged_at = ?, completed_at = ?,
 			visibility = ?, sort_key = ?, updated_at = ?, revision = revision + 1 WHERE id = ?`,
-			f.title, f.body, f.status, jsonText(f.labels), jsonText(f.tags), jsonText(f.mentions), nullTime(f.due), nullTime(f.start), nullTime(f.end),
+			f.title, f.body, f.kind, f.status, jsonText(f.labels), jsonText(f.tags), jsonText(f.mentions), nullTime(f.due), nullTime(f.start), nullTime(f.end),
 			f.allDay, place, lat, lng, jsonText(f.meta), nullTime(triaged), nullTime(completed), f.visibility, f.sortKey, domain.MS(now), id); err != nil {
 			return err
 		}

@@ -23,6 +23,7 @@ Pulse rules use a different, evaluated expression language over events. See
 |---|---|---|
 | `title` | text | |
 | `body` | text | The Markdown notes. |
+| `kind` | text | `task`, `note`. A note is something to keep that is never done; `kind == "task"` leaves notes out. |
 | `status` | text | `open`, `in_progress`, `done`, `archived`. Any other value is rejected. |
 | `source` | text | `user`, `mcp`, `pulse`, `telegram`, `api`. |
 | `visibility` | text | `private`, `household`. |

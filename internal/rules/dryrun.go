@@ -47,6 +47,7 @@ type ItemPreview struct {
 	Revision        int64             `json:"revision,omitempty"`
 	Title           string            `json:"title"`
 	BodyMD          string            `json:"body_md"`
+	Kind            string            `json:"kind" enum:"task,note"`
 	Status          string            `json:"status"`
 	Labels          map[string]string `json:"labels"`
 	Tags            []string          `json:"tags"`
@@ -261,9 +262,12 @@ func validationText(err error) string {
 }
 
 func createPreview(in items.CreateItemInput, triaged bool) *ItemPreview {
-	p := &ItemPreview{Title: in.Title, BodyMD: in.BodyMD, Status: in.Status, Labels: in.Labels, Tags: in.Tags, Mentions: in.Mentions,
+	p := &ItemPreview{Title: in.Title, BodyMD: in.BodyMD, Kind: in.Kind, Status: in.Status, Labels: in.Labels, Tags: in.Tags, Mentions: in.Mentions,
 		DueAt: in.DueAt, StartAt: in.StartAt, EndAt: in.EndAt, AllDay: in.AllDay, Place: in.Place, Visibility: in.Visibility, Triaged: triaged,
 		Source: "pulse"}
+	if p.Kind == "" {
+		p.Kind = "task"
+	}
 	if p.Status == "" {
 		p.Status = "open"
 	}
@@ -296,8 +300,8 @@ func (s *Service) updatePreview(ctx context.Context, t *targetItem, pl *plan) (*
 	var labels, tags, mentions, place string
 	var placeNull *string
 	var due, start, end, triaged *int64
-	err := s.DB.R.QueryRowContext(ctx, `SELECT id, revision, title, body_md, status, labels, tags, mentions, due_at, start_at, end_at, all_day,
-		place, visibility, source, triaged_at FROM items WHERE id = ?`, t.id).Scan(&it.ID, &it.Revision, &it.Title, &it.BodyMD, &it.Status, &labels,
+	err := s.DB.R.QueryRowContext(ctx, `SELECT id, revision, title, body_md, kind, status, labels, tags, mentions, due_at, start_at, end_at, all_day,
+		place, visibility, source, triaged_at FROM items WHERE id = ?`, t.id).Scan(&it.ID, &it.Revision, &it.Title, &it.BodyMD, &it.Kind, &it.Status, &labels,
 		&tags, &mentions, &due, &start, &end, &it.AllDay, &placeNull, &it.Visibility, &it.Source, &triaged)
 	if err != nil {
 		return nil, err
@@ -305,7 +309,7 @@ func (s *Service) updatePreview(ctx context.Context, t *targetItem, pl *plan) (*
 	if placeNull != nil {
 		place = *placeNull
 	}
-	p := &ItemPreview{ID: it.ID, Revision: it.Revision, Title: it.Title, BodyMD: it.BodyMD, Status: it.Status, Labels: map[string]string{},
+	p := &ItemPreview{ID: it.ID, Revision: it.Revision, Title: it.Title, BodyMD: it.BodyMD, Kind: it.Kind, Status: it.Status, Labels: map[string]string{},
 		AllDay: it.AllDay, Visibility: it.Visibility, Source: it.Source, Triaged: triaged != nil}
 	_ = json.Unmarshal([]byte(labels), &p.Labels)
 	_ = json.Unmarshal([]byte(tags), &p.Tags)
@@ -328,6 +332,10 @@ func (s *Service) updatePreview(ctx context.Context, t *targetItem, pl *plan) (*
 	}
 	set(&p.Title, pl.title)
 	set(&p.BodyMD, pl.body)
+	if pl.kind != nil {
+		p.Status = items.StatusForKind(p.Kind, *pl.kind, p.Status)
+		p.Kind = *pl.kind
+	}
 	set(&p.Status, pl.status)
 	set(&p.Visibility, pl.visibility)
 	for k, v := range pl.labels {
@@ -353,7 +361,7 @@ func (s *Service) updatePreview(ctx context.Context, t *targetItem, pl *plan) (*
 	if pl.triaged != nil {
 		p.Triaged = *pl.triaged
 	}
-	p.ValidationError = validationText(items.Validate(items.CreateItemInput{Title: p.Title, BodyMD: p.BodyMD, Status: p.Status, Labels: p.Labels,
+	p.ValidationError = validationText(items.Validate(items.CreateItemInput{Title: p.Title, BodyMD: p.BodyMD, Kind: p.Kind, Status: p.Status, Labels: p.Labels,
 		Tags: p.Tags, Mentions: p.Mentions, DueAt: p.DueAt, StartAt: p.StartAt, EndAt: p.EndAt, AllDay: p.AllDay, Place: p.Place,
 		Visibility: p.Visibility}))
 	return p, nil

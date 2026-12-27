@@ -6,6 +6,16 @@ generated from Conventional Commits by the release workflow.
 
 ## Unreleased
 
+### Features
+
+- Items are tasks or notes (`kind`). A note is something to keep that is never done: it is `open` or `archived`, is
+  not in Anytime or on the app badge, shows in Today only on its own date, and its notifications have no Done action.
+  `kind` works in the API, capture, MCP, filters and Pulse rules; the web app does not use it yet. Existing items are
+  tasks.
+- The built-in Today and Anytime filters are updated for notes only if nobody has edited them. If you edited
+  Anytime, add `&& kind == "task"`. If you edited Today, wrap your date condition as
+  `((kind == "task" && (…your condition…)) || (kind == "note" && ((due_at >= today() && due_at < today() + days(1)) || (start_at >= today() && start_at < today() + days(1)))))`.
+
 ### Fixes
 
 - A date-time whose UTC value is outside years 0000-9999 (for example `9999-12-31T23:59:59-10:00`) is refused with

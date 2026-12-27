@@ -468,7 +468,7 @@ export interface paths {
         put?: never;
         /**
          * Check a filter expression
-         * @description Reports whether a filter is valid and, if not, what is wrong and where. Nothing is saved. Filter expression (expr-lang syntax translated to SQL). Fields: title, body, status (open|in_progress|done|archived), source (user|mcp|pulse|telegram|api), visibility (private|household), owner, created_at, updated_at, due_at, start_at, end_at, completed_at, triaged_at, labels.<key>, tags and mentions (use "x" in tags), has_attachments, has_place, has_reminders, all_day. Operators: == != < <= > >= && || ! in, not in, contains, startsWith, endsWith, nil. Functions: now(), today(), me(), minutes(n), hours(n), days(n), weeks(n); dates compare with RFC 3339 or YYYY-MM-DD strings. Example: status != "done" && labels.project == "home" && due_at < today() + days(7).
+         * @description Reports whether a filter is valid and, if not, what is wrong and where. Nothing is saved. Filter expression (expr-lang syntax translated to SQL). Fields: title, body, kind (task|note), status (open|in_progress|done|archived), source (user|mcp|pulse|telegram|api), visibility (private|household), owner, created_at, updated_at, due_at, start_at, end_at, completed_at, triaged_at, labels.<key>, tags and mentions (use "x" in tags), has_attachments, has_place, has_reminders, all_day. Operators: == != < <= > >= && || ! in, not in, contains, startsWith, endsWith, nil. Functions: now(), today(), me(), minutes(n), hours(n), days(n), weeks(n); dates compare with RFC 3339 or YYYY-MM-DD strings. Example: status != "done" && labels.project == "home" && due_at < today() + days(7).
          */
         post: operations["validate-filter"];
         delete?: never;
@@ -506,7 +506,7 @@ export interface paths {
         };
         /**
          * Find items
-         * @description Searches the items you can see (yours and household items). Combine filter, q (full-text), view (or folder: every view in a view folder) and near; results are paged with cursor/next_cursor. Use view=inbox for untriaged items, view=today for what is due or overdue. Filter expression (expr-lang syntax translated to SQL). Fields: title, body, status (open|in_progress|done|archived), source (user|mcp|pulse|telegram|api), visibility (private|household), owner, created_at, updated_at, due_at, start_at, end_at, completed_at, triaged_at, labels.<key>, tags and mentions (use "x" in tags), has_attachments, has_place, has_reminders, all_day. Operators: == != < <= > >= && || ! in, not in, contains, startsWith, endsWith, nil. Functions: now(), today(), me(), minutes(n), hours(n), days(n), weeks(n); dates compare with RFC 3339 or YYYY-MM-DD strings. Example: status != "done" && labels.project == "home" && due_at < today() + days(7).
+         * @description Searches the items you can see (yours and household items). Combine filter, q (full-text), view (or folder: every view in a view folder) and near; results are paged with cursor/next_cursor. Use view=inbox for untriaged items, view=today for what is due or overdue. Filter expression (expr-lang syntax translated to SQL). Fields: title, body, kind (task|note), status (open|in_progress|done|archived), source (user|mcp|pulse|telegram|api), visibility (private|household), owner, created_at, updated_at, due_at, start_at, end_at, completed_at, triaged_at, labels.<key>, tags and mentions (use "x" in tags), has_attachments, has_place, has_reminders, all_day. Operators: == != < <= > >= && || ! in, not in, contains, startsWith, endsWith, nil. Functions: now(), today(), me(), minutes(n), hours(n), days(n), weeks(n); dates compare with RFC 3339 or YYYY-MM-DD strings. Example: status != "done" && labels.project == "home" && due_at < today() + days(7).
          */
         get: operations["list-items"];
         put?: never;
@@ -2111,6 +2111,11 @@ export interface components {
         CaptureItemInput: {
             /** @description Your unlinked uploads to attach. */
             attachment_ids?: string[];
+            /**
+             * @description task (default), or note: something to keep that is never done, such as a link or a reference.
+             * @enum {string}
+             */
+            kind?: "task" | "note" | "";
             /** @description First line is the title, the rest is Markdown notes. key=value, #tag and @mention tokens become labels, tags and mentions and are removed from the title. */
             text: string;
         };
@@ -2191,6 +2196,11 @@ export interface components {
             due_at?: string;
             /** Format: date-time */
             end_at?: string;
+            /**
+             * @description task (default), or note: something to keep that is never done, such as a link or a reference.
+             * @enum {string}
+             */
+            kind?: "task" | "note" | "";
             /** @description key -> value. Keys: lowercase letters, digits and _, starting with a letter (max 32). Values up to 200 characters. New keys are created automatically. */
             labels?: {
                 [key: string]: string;
@@ -2587,6 +2597,11 @@ export interface components {
             /** Format: date-time */
             end_at: string | null;
             id: string;
+            /**
+             * @description task, or note: something to keep that is never done.
+             * @enum {string}
+             */
+            kind: "task" | "note";
             labels: {
                 [key: string]: string;
             };
@@ -2660,6 +2675,8 @@ export interface components {
             end_at: string | null;
             /** @description The updated item (update_item). */
             id?: string;
+            /** @enum {string} */
+            kind: "task" | "note";
             labels: {
                 [key: string]: string;
             };
@@ -3142,6 +3159,11 @@ export interface components {
              * @description null clears it.
              */
             end_at?: string | null;
+            /**
+             * @description Turns a task into a note or back. A task that is in_progress or done becomes an open note.
+             * @enum {string}
+             */
+            kind?: "task" | "note";
             /** @description Replaces every label ({} removes all). */
             labels?: {
                 [key: string]: string;
@@ -3175,7 +3197,7 @@ export interface components {
              */
             start_at?: string | null;
             /**
-             * @description done sets completed_at; leaving done clears it.
+             * @description done sets completed_at; leaving done clears it. A note is only open or archived.
              * @enum {string}
              */
             status?: "open" | "in_progress" | "done" | "archived";
@@ -3565,7 +3587,7 @@ export interface components {
             enabled?: boolean;
             /** @description update_item: create the item (needs a title field) when no target is found. */
             fallback_create?: boolean;
-            /** @description Item field -> expression: title, body, status, labels (map), tags (list), mentions (list), due_at, start_at, end_at (time, RFC 3339 or unix), all_day, place (text or {name, address, lat, lng}), visibility, triaged. */
+            /** @description Item field -> expression: title, body, kind (task or note), status, labels (map), tags (list), mentions (list), due_at, start_at, end_at (time, RFC 3339 or unix), all_day, place (text or {name, address, lat, lng}), visibility, triaged. */
             fields: {
                 [key: string]: string;
             };

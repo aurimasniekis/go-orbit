@@ -18,6 +18,7 @@ export function previewItem(p: ItemPreview, now: Date): Item {
     id: p.id || 'itm_preview',
     title: p.title ?? '',
     body_md: p.body_md ?? '',
+    kind: p.kind === 'note' ? 'note' : 'task',
     status: STATUSES.includes(p.status as ItemStatus) ? (p.status as ItemStatus) : 'open',
     labels: p.labels ?? {},
     tags: p.tags ?? [],

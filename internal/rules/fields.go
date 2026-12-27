@@ -14,12 +14,12 @@ import (
 // types. A nil pointer or map means the field was not set (no expression, or
 // the expression yielded nil).
 type plan struct {
-	title, body, status, visibility *string
-	labels                          map[string]string
-	tags, mentions                  []string
-	due, start, end                 *time.Time
-	allDay, triaged                 *bool
-	place                           *items.Place
+	title, body, kind, status, visibility *string
+	labels                                map[string]string
+	tags, mentions                        []string
+	due, start, end                       *time.Time
+	allDay, triaged                       *bool
+	place                                 *items.Place
 }
 
 // FieldOutcome is one field's computed value, or its error.
@@ -166,7 +166,7 @@ func (p *plan) set(name string, v any) (any, error) {
 		return nil, nil
 	}
 	switch name {
-	case "title", "body", "status", "visibility":
+	case "title", "body", "kind", "status", "visibility":
 		s, ok := scalarText(v)
 		if !ok {
 			return nil, fmt.Errorf("must be text, not %s", typeName(v))
@@ -176,6 +176,8 @@ func (p *plan) set(name string, v any) (any, error) {
 			p.title = &s
 		case "body":
 			p.body = &s
+		case "kind":
+			p.kind = &s
 		case "status":
 			p.status = &s
 		case "visibility":
@@ -271,7 +273,7 @@ func deref[T any](p *T) T {
 
 // createInput builds the new item. meta is the provenance object.
 func (p *plan) createInput(meta map[string]any) items.CreateItemInput {
-	return items.CreateItemInput{Title: deref(p.title), BodyMD: deref(p.body), Status: deref(p.status), Labels: p.labels, Tags: p.tags,
+	return items.CreateItemInput{Title: deref(p.title), BodyMD: deref(p.body), Kind: deref(p.kind), Status: deref(p.status), Labels: p.labels, Tags: p.tags,
 		Mentions: p.mentions, DueAt: p.due, StartAt: p.start, EndAt: p.end, AllDay: deref(p.allDay), Place: p.place, SourceMeta: meta,
 		Visibility: deref(p.visibility)}
 }
@@ -280,7 +282,7 @@ func (p *plan) createInput(meta map[string]any) items.CreateItemInput {
 // mentions are added, every other field present replaces the old value.
 // Re-applying the same patch leaves the item as it was.
 func (p *plan) patch(curMentions []string) items.PatchItemInput {
-	in := items.PatchItemInput{Title: p.title, BodyMD: p.body, Status: p.status, SetLabels: p.labels, AddTags: p.tags, AllDay: p.allDay,
+	in := items.PatchItemInput{Title: p.title, BodyMD: p.body, Kind: p.kind, Status: p.status, SetLabels: p.labels, AddTags: p.tags, AllDay: p.allDay,
 		Visibility: p.visibility, Triaged: p.triaged}
 	if p.mentions != nil {
 		all := slices.Clone(curMentions)

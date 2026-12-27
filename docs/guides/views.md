@@ -9,9 +9,14 @@ The built-in views and your own views use the same engine. Shapes and rules are 
 | View | Shows | Shortcut |
 |---|---|---|
 | Inbox | Untriaged items that are not done or archived. Everything an assistant, a Pulse rule or Telegram creates lands here. | `g` `i` |
-| Today | Open items due or starting before tomorrow, overdue ones included. | `g` `t` |
+| Today | Open tasks due or starting before tomorrow, overdue ones included, and notes due or starting today. | `g` `t` |
 | Upcoming | Open items due or starting tomorrow or later, grouped by due date. | `g` `u` |
-| Anytime | Triaged open items with no due or start date. | `g` `a` |
+| Anytime | Triaged open tasks with no due or start date. | `g` `a` |
+
+An item is a task or a note. A note is something to keep, such as a link or a reference, and is never done. Notes
+show in the Inbox until reviewed, in Today only on their own date, in Upcoming when dated later, in search and in
+your own views; add `kind == "task"` to a view's filter to leave them out. Notes can be created through the API, MCP
+and Pulse rules; the web app does not yet create them or mark them apart from tasks.
 
 Built-in views cannot be deleted. Their layout, grouping, sort, visible fields and options are **per user**: when you
 switch Today to a board, nobody else's Today changes. Their name, icon, description, filter and position are shared
