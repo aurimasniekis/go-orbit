@@ -33,7 +33,7 @@ generated from Conventional Commits by the release workflow.
 
 - Two database migrations (item kind and repeat) apply when `orbit serve` starts, or with `orbit migrate`. By default
   Orbit first writes a copy of the database (`<database.path>.pre-<version>.bak`); an older version cannot open the
-  upgraded database. See [the upgrade guide](docs/guides/upgrade.md).
+  upgraded database. See the upgrade guide (`docs/guides/upgrade.md`).
 - New optional setting `repeat.all_day_late` (`next` by default).
 - If you edited the built-in Today or Anytime filter, see "Items are tasks or notes" above.
 
