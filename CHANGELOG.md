@@ -6,6 +6,8 @@ generated from Conventional Commits by the release workflow.
 
 ## Unreleased
 
+## 0.5.0 - 2026-12-28
+
 ### Features
 
 - Items can repeat (`repeat`): every few days, weeks, months or years on a fixed schedule, or counted from when they were
@@ -15,8 +17,8 @@ generated from Conventional Commits by the release workflow.
   `repeat.all_day_late` sets whether an all-day item finished late on a day of its pattern
   is next due after today (`next`, the default) or today (`today`).
 - In the web app: a **Repeat** setting in the item panel, `every …` phrases in the composer (with `after done`), a
-  repeat icon in the lists, **Skip this time** and **Stop repeating**, and Undo after finishing. Ticking one offline
-  shows the next item once it syncs.
+  repeat icon in the lists, **Skip this time** and **Stop repeating**, and Undo after finishing. In the composer,
+  `until` with a day sets the last date. Ticking one offline shows the next item once it syncs.
 - Items are tasks or notes (`kind`). A note is something to keep that is never done: it is `open` or `archived`, is
   not in Anytime or on the app badge, shows in Today only on its own date, and its notifications have no Done action.
   `kind` works in the API, capture, MCP, filters and Pulse rules. Existing items are tasks.
@@ -27,9 +29,18 @@ generated from Conventional Commits by the release workflow.
   Anytime, add `&& kind == "task"`. If you edited Today, wrap your date condition as
   `((kind == "task" && (…your condition…)) || (kind == "note" && ((due_at >= today() && due_at < today() + days(1)) || (start_at >= today() && start_at < today() + days(1)))))`.
 
+### Upgrade notes
+
+- Two database migrations (item kind and repeat) apply when `orbit serve` starts, or with `orbit migrate`. By default
+  Orbit first writes a copy of the database (`<database.path>.pre-<version>.bak`); an older version cannot open the
+  upgraded database. See [the upgrade guide](docs/guides/upgrade.md).
+- New optional setting `repeat.all_day_late` (`next` by default).
+- If you edited the built-in Today or Anytime filter, see "Items are tasks or notes" above.
+
 ### Fixes
 
-- Undoing a composer prefill also brings back the draft's Task/Note choice.
+- Toasts are shown above open sheets and dialogs, and using a toast's **Undo** no longer closes what is behind it.
+- In the item panel, a change that fails to save no longer takes with it what you typed while it was being sent.
 - In filters, `today() + days(n)` and `weeks(n)` (and `-`) now count calendar days, not periods of 24 hours. This
   affects every view that uses them, the built-in Today view included: on the days the clocks change, Today no longer
   misses items due in the last hour or shows items of the next day. `now() + days(n)` is unchanged.
