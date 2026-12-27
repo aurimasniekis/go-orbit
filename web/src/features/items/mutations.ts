@@ -55,6 +55,9 @@ function report(qc: QueryClient, id: string, e: unknown) {
   announce(plainError(e), 'error')
 }
 
+/** Through makes a change in the turn of an editor's save queue. */
+export type Through = (action: () => Promise<Item | undefined>) => Promise<unknown>
+
 export interface ItemActions {
   toggleDone: (item: Item) => Promise<void>
   complete: (item: Item) => Promise<void>
@@ -64,11 +67,11 @@ export interface ItemActions {
   update: (item: Item, patch: PatchItemInput) => Promise<void>
   /**
    * statusSaved says what a status change the item panel saved through its own
-   * queue did to a repeating item. `beforeUndo` sends what is still pending.
+   * queue did to a repeating item. Undo goes `through` that queue.
    */
-  statusSaved: (before: Item, res: Item, beforeUndo?: () => Promise<void>) => void
+  statusSaved: (before: Item, res: Item, through?: Through) => void
   /** skip moves a repeating item on without doing it, and offers Undo. */
-  skip: (item: Item) => Promise<void>
+  skip: (item: Item, through?: Through) => Promise<Item | undefined>
   /** stopRepeating clears the rule; the item stays. */
   stopRepeating: (item: Item) => Promise<void>
   /** remove moves the item to the trash and offers Undo (restore). */
@@ -125,6 +128,7 @@ export function createItemActions(qc: QueryClient, opts: { undoMs?: number } = {
       },
     )
     if (res) reopened(before, res)
+    return res
   }
 
   /** reopened tells when reopening ended the repeat, because the next one could not be taken back. */
@@ -135,7 +139,7 @@ export function createItemActions(qc: QueryClient, opts: { undoMs?: number } = {
   }
 
   /** finished tells that an item was done or skipped, what comes next for a repeating one, and offers Undo. */
-  function finished(what: 'Completed' | 'Skipped', before: Item, res: Item, beforeUndo?: () => Promise<void>) {
+  function finished(what: 'Completed' | 'Skipped', before: Item, res: Item, through?: Through) {
     const previous = before.status === 'done' || before.status === 'archived' ? 'open' : before.status
     let title: string = what
     let description = res.title
@@ -145,21 +149,21 @@ export function createItemActions(qc: QueryClient, opts: { undoMs?: number } = {
       else if (res.next_item_id && res.next_due_at) title = `${what} · next ${formatNext(res.next_due_at, res.all_day)}`
       else title = `${what} · that was the last one`
     }
-    toast(title, { description, action: undoStatus(res, previous, beforeUndo) })
+    toast(title, { description, action: undoStatus(res, previous, through) })
   }
 
-  function undoStatus(res: Item, previous: ItemStatus, beforeUndo?: () => Promise<void>) {
-    return { label: 'Undo', onClick: () => void (beforeUndo ? beforeUndo().then(() => reopen(res, previous)) : reopen(res, previous)) }
+  function undoStatus(res: Item, previous: ItemStatus, through?: Through) {
+    return { label: 'Undo', onClick: () => void (through ? through(() => reopen(res, previous)) : reopen(res, previous)) }
   }
 
   /** archived tells that archiving ended a series, and offers Undo. */
-  function archived(before: Item, res: Item, beforeUndo?: () => Promise<void>) {
-    toast('Archived · it will not repeat', { description: res.title, action: undoStatus(res, before.status, beforeUndo) })
+  function archived(before: Item, res: Item, through?: Through) {
+    toast('Archived · it will not repeat', { description: res.title, action: undoStatus(res, before.status, through) })
   }
 
-  function statusSaved(before: Item, res: Item, beforeUndo?: () => Promise<void>) {
-    if (isLiveRepeat(before) && res.status === 'done') finished('Completed', before, res, beforeUndo)
-    else if (isLiveRepeat(before) && res.status === 'archived') archived(before, res, beforeUndo)
+  function statusSaved(before: Item, res: Item, through?: Through) {
+    if (isLiveRepeat(before) && res.status === 'done') finished('Completed', before, res, through)
+    else if (isLiveRepeat(before) && res.status === 'archived') archived(before, res, through)
     else if (isFinished(before) && !isFinished(res)) reopened(before, res)
   }
 
@@ -178,7 +182,7 @@ export function createItemActions(qc: QueryClient, opts: { undoMs?: number } = {
     if (res) finished('Completed', before, res)
   }
 
-  async function skip(item: Item) {
+  async function skip(item: Item, through?: Through) {
     const before = latest(item)
     const res = await optimistic(
       item.id,
@@ -187,7 +191,8 @@ export function createItemActions(qc: QueryClient, opts: { undoMs?: number } = {
       // Skipping is not queued offline: say so instead of "could not be reached".
       (e) => (e instanceof ApiError && e.status === 0 ? 'Skipping needs a connection.' : undefined),
     )
-    if (res) finished('Skipped', before, res)
+    if (res) finished('Skipped', before, res, through)
+    return res
   }
 
   async function stopRepeating(item: Item) {
@@ -287,10 +292,10 @@ export function createItemActions(qc: QueryClient, opts: { undoMs?: number } = {
   return {
     toggleDone: (item) => {
       const cur = latest(item)
-      return cur.status === 'done' && !isNote(cur) ? reopen(item) : complete(item)
+      return cur.status === 'done' && !isNote(cur) ? reopen(item).then(() => {}) : complete(item)
     },
     complete,
-    reopen: (item, status) => reopen(item, status),
+    reopen: (item, status) => reopen(item, status).then(() => {}),
     triage,
     untriage,
     update,

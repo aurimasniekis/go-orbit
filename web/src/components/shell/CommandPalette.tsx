@@ -4,6 +4,7 @@ import { Dialog as D } from 'radix-ui'
 import { useNavigate } from '@tanstack/react-router'
 import { ArrowRight, CornerDownLeft, Search, Sparkles } from 'lucide-react'
 import { Kbd, KbdCombo } from '@/components/ui/kbd'
+import { keepOpenOnToast } from '@/components/ui/overlay-root'
 import { openComposer, withViewText } from '@/features/composer/composer-store'
 import { useQuickCapture } from '@/features/composer/useAfterCreate'
 import { useSignOut } from '@/features/auth/useSignOut'
@@ -97,6 +98,7 @@ export function CommandPalette() {
         <D.Content
           aria-describedby={undefined}
           onEscapeKeyDown={(e) => e.preventDefault()}
+          onInteractOutside={keepOpenOnToast}
           className={cn(
             'fixed z-[60] flex flex-col overflow-hidden outline-none',
             mobile
