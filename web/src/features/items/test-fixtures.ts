@@ -9,6 +9,7 @@ export function makeItem(over: Partial<Item> = {}): Item {
     owner_id: 'usr_1',
     title: 'Fix leaky kitchen faucet',
     body_md: '',
+    kind: 'task',
     status: 'open',
     labels: {},
     tags: [],

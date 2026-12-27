@@ -74,7 +74,7 @@ Notes:
 - Tapping it opens the item.
 - Where the system shows action buttons: **Done** completes the item and **Snooze 1h** snoozes the reminder. The
   action runs with your browser session.
-- The app icon badge shows the number of your open items due before tomorrow.
+- The app icon badge shows the number of your open tasks due before tomorrow (notes are not counted).
 
 Reminders can also go to Telegram, which has buttons everywhere ([telegram.md](telegram.md)).
 

@@ -121,6 +121,13 @@ attempts is marked failed and skipped).
     "id": {
       "type": "string"
     },
+    "kind": {
+      "enum": [
+        "task",
+        "note"
+      ],
+      "type": "string"
+    },
     "labels": {
       "additionalProperties": {
         "type": "string"
@@ -152,6 +159,7 @@ attempts is marked failed and skipped).
   "required": [
     "id",
     "title",
+    "kind",
     "status",
     "labels",
     "tags",
@@ -181,6 +189,13 @@ attempts is marked failed and skipped).
     "id": {
       "type": "string"
     },
+    "kind": {
+      "enum": [
+        "task",
+        "note"
+      ],
+      "type": "string"
+    },
     "labels": {
       "additionalProperties": {
         "type": "string"
@@ -212,6 +227,7 @@ attempts is marked failed and skipped).
   "required": [
     "id",
     "title",
+    "kind",
     "status",
     "labels",
     "tags",
@@ -241,6 +257,13 @@ attempts is marked failed and skipped).
     "id": {
       "type": "string"
     },
+    "kind": {
+      "enum": [
+        "task",
+        "note"
+      ],
+      "type": "string"
+    },
     "labels": {
       "additionalProperties": {
         "type": "string"
@@ -272,6 +295,7 @@ attempts is marked failed and skipped).
   "required": [
     "id",
     "title",
+    "kind",
     "status",
     "labels",
     "tags",
@@ -341,6 +365,13 @@ attempts is marked failed and skipped).
     "id": {
       "type": "string"
     },
+    "kind": {
+      "enum": [
+        "task",
+        "note"
+      ],
+      "type": "string"
+    },
     "labels": {
       "additionalProperties": {
         "type": "string"
@@ -372,6 +403,7 @@ attempts is marked failed and skipped).
   "required": [
     "id",
     "title",
+    "kind",
     "status",
     "labels",
     "tags",
@@ -401,6 +433,13 @@ attempts is marked failed and skipped).
     "id": {
       "type": "string"
     },
+    "kind": {
+      "enum": [
+        "task",
+        "note"
+      ],
+      "type": "string"
+    },
     "labels": {
       "additionalProperties": {
         "type": "string"
@@ -432,6 +471,7 @@ attempts is marked failed and skipped).
   "required": [
     "id",
     "title",
+    "kind",
     "status",
     "labels",
     "tags",
@@ -461,6 +501,13 @@ attempts is marked failed and skipped).
     "id": {
       "type": "string"
     },
+    "kind": {
+      "enum": [
+        "task",
+        "note"
+      ],
+      "type": "string"
+    },
     "labels": {
       "additionalProperties": {
         "type": "string"
@@ -492,6 +539,7 @@ attempts is marked failed and skipped).
   "required": [
     "id",
     "title",
+    "kind",
     "status",
     "labels",
     "tags",

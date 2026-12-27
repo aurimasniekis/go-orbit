@@ -226,6 +226,9 @@ URLs stay in the text. The grammar is in [composer.md](composer.md#tokens) and
 { "body": { "text": "Fix leaky faucet #plumbing urgency=high @partner\nThe cold tap drips when fully closed." } }
 ```
 
+`capture`, `create_item` and `update_item` accept `kind`: `task` (default) or `note`, for something to keep rather
+than do. A note is never done: `complete_item` and `status: "done"` are refused, and `archived` puts it away.
+
 `capture` does not read dates from the text. To set a time, use `create_item` with `due_at`, `start_at` or `end_at`
 as RFC 3339 strings, or call `update_item` afterwards. `parse_text` shows how a text would be read without saving it.
 

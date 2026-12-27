@@ -335,7 +335,7 @@ var ActionTitles = map[string]string{
 // webPushActions are offered in browsers (most show at most two).
 var webPushActions = []string{domain.ActionDone, domain.ActionSnooze1h}
 
-// BadgeCount counts the open items due today or overdue that userID sees.
+// BadgeCount counts the open tasks due today or overdue that userID sees.
 func (s *Service) BadgeCount(ctx context.Context, userID string) (int, error) {
 	uctx := auth.WithPrincipal(ctx, &auth.Principal{Kind: auth.KindUser, UserID: userID})
 	vis, args := domain.VisibleItems(uctx, "i")
@@ -346,7 +346,7 @@ func (s *Service) BadgeCount(ctx context.Context, userID string) (int, error) {
 	l := s.Clock.Now().In(loc)
 	end := time.Date(l.Year(), l.Month(), l.Day()+1, 0, 0, 0, 0, loc)
 	var n int
-	err := s.DB.R.QueryRowContext(ctx, `SELECT count(*) FROM items i WHERE i.status IN ('open', 'in_progress') AND i.due_at IS NOT NULL AND i.due_at < ? AND `+vis,
+	err := s.DB.R.QueryRowContext(ctx, `SELECT count(*) FROM items i WHERE i.kind = 'task' AND i.status IN ('open', 'in_progress') AND i.due_at IS NOT NULL AND i.due_at < ? AND `+vis,
 		append([]any{domain.MS(end)}, args...)...).Scan(&n)
 	return n, err
 }

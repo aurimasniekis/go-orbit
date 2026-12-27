@@ -74,6 +74,7 @@ type Item struct {
 	OwnerID       string                   `json:"owner_id"`
 	Title         string                   `json:"title"`
 	BodyMD        string                   `json:"body_md"`
+	Kind          string                   `json:"kind" enum:"task,note" doc:"task, or note: something to keep that is never done."`
 	Status        string                   `json:"status" enum:"open,in_progress,done,archived"`
 	Labels        map[string]string        `json:"labels"`
 	Tags          []string                 `json:"tags"`
@@ -106,6 +107,7 @@ type Item struct {
 type CreateItemInput struct {
 	Title         string                    `json:"title" minLength:"1" maxLength:"500" doc:"One line."`
 	BodyMD        string                    `json:"body_md,omitempty" maxLength:"100000" doc:"Markdown notes."`
+	Kind          string                    `json:"kind,omitempty" enum:"task,note," doc:"task (default), or note: something to keep that is never done, such as a link or a reference."`
 	Status        string                    `json:"status,omitempty" enum:"open,in_progress,done,archived," doc:"Defaults to open."`
 	Labels        map[string]string         `json:"labels,omitempty" doc:"key -> value. Keys: lowercase letters, digits and _, starting with a letter (max 32). Values up to 200 characters. New keys are created automatically."`
 	Tags          []string                  `json:"tags,omitempty" maxItems:"50" doc:"Tags without #: lowercase letters, digits, _ and -."`
@@ -158,7 +160,8 @@ type Idempotency struct {
 type PatchItemInput struct {
 	Title       *string                   `json:"title,omitempty" minLength:"1" maxLength:"500"`
 	BodyMD      *string                   `json:"body_md,omitempty" maxLength:"100000"`
-	Status      *string                   `json:"status,omitempty" enum:"open,in_progress,done,archived" doc:"done sets completed_at; leaving done clears it."`
+	Kind        *string                   `json:"kind,omitempty" enum:"task,note" doc:"Turns a task into a note or back. A task that is in_progress or done becomes an open note."`
+	Status      *string                   `json:"status,omitempty" enum:"open,in_progress,done,archived" doc:"done sets completed_at; leaving done clears it. A note is only open or archived."`
 	Labels      map[string]string         `json:"labels,omitempty" doc:"Replaces every label ({} removes all)."`
 	SetLabels   map[string]string         `json:"set_labels,omitempty" doc:"Adds or changes these labels, keeping the others."`
 	UnsetLabels []string                  `json:"unset_labels,omitempty" maxItems:"50" doc:"Removes these label keys."`
@@ -183,6 +186,7 @@ type PatchItemInput struct {
 type ItemEvent struct {
 	ID     string            `json:"id"`
 	Title  string            `json:"title"`
+	Kind   string            `json:"kind" enum:"task,note"`
 	Status string            `json:"status" enum:"open,in_progress,done,archived"`
 	Labels map[string]string `json:"labels"`
 	Tags   []string          `json:"tags"`

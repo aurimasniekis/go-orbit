@@ -412,6 +412,13 @@ components:
             type: string
           maxItems: 20
           type: array
+        kind:
+          description: "task (default), or note: something to keep that is never done, such as a link or a reference."
+          enum:
+            - task
+            - note
+            - ""
+          type: string
         text:
           description: "First line is the title, the rest is Markdown notes. key=value, #tag and @mention tokens become labels, tags and mentions and are removed from the title."
           maxLength: 20000
@@ -587,6 +594,13 @@ components:
           type: string
         end_at:
           format: date-time
+          type: string
+        kind:
+          description: "task (default), or note: something to keep that is never done, such as a link or a reference."
+          enum:
+            - task
+            - note
+            - ""
           type: string
         labels:
           additionalProperties:
@@ -1415,6 +1429,12 @@ components:
             - "null"
         id:
           type: string
+        kind:
+          description: "task, or note: something to keep that is never done."
+          enum:
+            - task
+            - note
+          type: string
         labels:
           additionalProperties:
             type: string
@@ -1528,6 +1548,7 @@ components:
         - owner_id
         - title
         - body_md
+        - kind
         - status
         - labels
         - tags
@@ -1586,6 +1607,11 @@ components:
             - "null"
         id:
           description: The updated item (update_item).
+          type: string
+        kind:
+          enum:
+            - task
+            - note
           type: string
         labels:
           additionalProperties:
@@ -1647,6 +1673,7 @@ components:
       required:
         - title
         - body_md
+        - kind
         - status
         - labels
         - tags
@@ -2730,6 +2757,12 @@ components:
           type:
             - string
             - "null"
+        kind:
+          description: Turns a task into a note or back. A task that is in_progress or done becomes an open note.
+          enum:
+            - task
+            - note
+          type: string
         labels:
           additionalProperties:
             type: string
@@ -2794,7 +2827,7 @@ components:
             - string
             - "null"
         status:
-          description: done sets completed_at; leaving done clears it.
+          description: done sets completed_at; leaving done clears it. A note is only open or archived.
           enum:
             - open
             - in_progress
@@ -3604,7 +3637,7 @@ components:
         fields:
           additionalProperties:
             type: string
-          description: "Item field -> expression: title, body, status, labels (map), tags (list), mentions (list), due_at, start_at, end_at (time, RFC 3339 or unix), all_day, place (text or {name, address, lat, lng}), visibility, triaged."
+          description: "Item field -> expression: title, body, kind (task or note), status, labels (map), tags (list), mentions (list), due_at, start_at, end_at (time, RFC 3339 or unix), all_day, place (text or {name, address, lat, lng}), visibility, triaged."
           type: object
         name:
           maxLength: 100
@@ -5364,7 +5397,7 @@ paths:
       x-permission: items.write
   /filters/validate:
     post:
-      description: "Reports whether a filter is valid and, if not, what is wrong and where. Nothing is saved. Filter expression (expr-lang syntax translated to SQL). Fields: title, body, status (open|in_progress|done|archived), source (user|mcp|pulse|telegram|api), visibility (private|household), owner, created_at, updated_at, due_at, start_at, end_at, completed_at, triaged_at, labels.<key>, tags and mentions (use \"x\" in tags), has_attachments, has_place, has_reminders, all_day. Operators: == != < <= > >= && || ! in, not in, contains, startsWith, endsWith, nil. Functions: now(), today(), me(), minutes(n), hours(n), days(n), weeks(n); dates compare with RFC 3339 or YYYY-MM-DD strings. Example: status != \"done\" && labels.project == \"home\" && due_at < today() + days(7)."
+      description: "Reports whether a filter is valid and, if not, what is wrong and where. Nothing is saved. Filter expression (expr-lang syntax translated to SQL). Fields: title, body, kind (task|note), status (open|in_progress|done|archived), source (user|mcp|pulse|telegram|api), visibility (private|household), owner, created_at, updated_at, due_at, start_at, end_at, completed_at, triaged_at, labels.<key>, tags and mentions (use \"x\" in tags), has_attachments, has_place, has_reminders, all_day. Operators: == != < <= > >= && || ! in, not in, contains, startsWith, endsWith, nil. Functions: now(), today(), me(), minutes(n), hours(n), days(n), weeks(n); dates compare with RFC 3339 or YYYY-MM-DD strings. Example: status != \"done\" && labels.project == \"home\" && due_at < today() + days(7)."
       operationId: validate-filter
       requestBody:
         content:
@@ -5416,7 +5449,7 @@ paths:
       x-permission: settings.read
   /items:
     get:
-      description: "Searches the items you can see (yours and household items). Combine filter, q (full-text), view (or folder: every view in a view folder) and near; results are paged with cursor/next_cursor. Use view=inbox for untriaged items, view=today for what is due or overdue. Filter expression (expr-lang syntax translated to SQL). Fields: title, body, status (open|in_progress|done|archived), source (user|mcp|pulse|telegram|api), visibility (private|household), owner, created_at, updated_at, due_at, start_at, end_at, completed_at, triaged_at, labels.<key>, tags and mentions (use \"x\" in tags), has_attachments, has_place, has_reminders, all_day. Operators: == != < <= > >= && || ! in, not in, contains, startsWith, endsWith, nil. Functions: now(), today(), me(), minutes(n), hours(n), days(n), weeks(n); dates compare with RFC 3339 or YYYY-MM-DD strings. Example: status != \"done\" && labels.project == \"home\" && due_at < today() + days(7)."
+      description: "Searches the items you can see (yours and household items). Combine filter, q (full-text), view (or folder: every view in a view folder) and near; results are paged with cursor/next_cursor. Use view=inbox for untriaged items, view=today for what is due or overdue. Filter expression (expr-lang syntax translated to SQL). Fields: title, body, kind (task|note), status (open|in_progress|done|archived), source (user|mcp|pulse|telegram|api), visibility (private|household), owner, created_at, updated_at, due_at, start_at, end_at, completed_at, triaged_at, labels.<key>, tags and mentions (use \"x\" in tags), has_attachments, has_place, has_reminders, all_day. Operators: == != < <= > >= && || ! in, not in, contains, startsWith, endsWith, nil. Functions: now(), today(), me(), minutes(n), hours(n), days(n), weeks(n); dates compare with RFC 3339 or YYYY-MM-DD strings. Example: status != \"done\" && labels.project == \"home\" && due_at < today() + days(7)."
       operationId: list-items
       parameters:
         - description: Opaque cursor from a previous page's next_cursor.

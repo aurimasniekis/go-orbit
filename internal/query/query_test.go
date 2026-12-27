@@ -26,6 +26,46 @@ var (
 
 func ms(t time.Time) int64 { return t.UnixMilli() }
 
+// today() ± days(n) and weeks(n) step by local calendar days, so they land on
+// midnight across a clock change; now() and other durations are elapsed time.
+func TestCalendarDays(t *testing.T) {
+	at := func(m time.Month, d, h int) time.Time { return time.Date(2027, m, d, h, 0, 0, 0, vilnius) }
+	for _, tc := range []struct {
+		name string
+		now  time.Time
+		expr string
+		want time.Time
+	}{
+		{"25 hour day", at(10, 31, 12), "today() + days(1)", at(11, 1, 0)},
+		{"25 hour day, week", at(10, 31, 12), "today() + weeks(1)", at(11, 7, 0)},
+		{"back over 25 hours", at(11, 1, 12), "today() - days(1)", at(10, 31, 0)},
+		{"23 hour day", at(3, 28, 12), "today() + days(1)", at(3, 29, 0)},
+		{"23 hour day, week", at(3, 28, 12), "today() + weeks(1)", at(4, 4, 0)},
+		{"back over 23 hours", at(3, 29, 12), "today() - days(1)", at(3, 28, 0)},
+		{"ordinary day", at(12, 8, 12), "today() + days(1)", at(12, 9, 0)},
+		{"duration first", at(10, 31, 12), "days(1) + today()", at(11, 1, 0)},
+		{"summed durations", at(10, 31, 12), "today() + (days(2) - days(1))", at(11, 1, 0)},
+		{"negative days", at(11, 1, 12), "today() + days(-1)", at(10, 31, 0)},
+		{"negated days", at(11, 1, 12), "today() + -days(1)", at(10, 31, 0)},
+		{"there and back", at(10, 31, 12), "today() + days(1) - days(1)", at(10, 31, 0)},
+		{"hours after days", at(10, 31, 12), "today() + days(1) + hours(2)", at(11, 1, 2)},
+		{"hours before days", at(10, 31, 12), "today() + hours(2) + days(1)", at(11, 1, 2)},
+		{"hours are elapsed", at(10, 31, 12), "today() + hours(24)", at(10, 31, 23)},
+		{"half a day is 12 hours", at(10, 30, 12), "today() + days(1.5)", at(10, 31, 0).Add(12 * time.Hour)},
+		{"now is elapsed", at(10, 31, 0), "now() + days(1)", at(10, 31, 23)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, err := query.Compile("created_at < "+tc.expr, query.Env{Now: tc.now, Loc: vilnius})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(w.Args) != 1 || w.Args[0] != ms(tc.want) {
+				t.Fatalf("%s = %v, want %d (%s)", tc.expr, w.Args, ms(tc.want), tc.want)
+			}
+		})
+	}
+}
+
 func TestCompileSQL(t *testing.T) {
 	for _, tc := range []struct {
 		name, expr, sql string

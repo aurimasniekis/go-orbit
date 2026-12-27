@@ -10,6 +10,7 @@ Updates need `If-Match: "r<revision>"` (or `*`). The quotes are optional: `r3` a
 {
   "id": "itm_01…", "owner_id": "usr_01…",
   "title": "Fix leaky kitchen faucet", "body_md": "…markdown…",
+  "kind": "task",                         // task | note (see "Tasks and notes")
   "status": "open",                       // open | in_progress | done | archived
   "labels": { "project": "home", "urgency": "high" },
   "tags": ["plumbing"], "mentions": ["partner", "home-bot"],
@@ -30,6 +31,13 @@ Updates need `If-Match: "r<revision>"` (or `*`). The quotes are optional: `r3` a
 }
 ```
 
+- **Tasks and notes.** `kind` is `task` (default) or `note`, something to keep that is never done. A note's
+  `status` is `open` or `archived`: `done` and `in_progress` are 422 on every write path (create, update, complete,
+  notification actions, Pulse rules). Setting `kind: "note"` without a `status` on an `in_progress` or `done` item
+  makes it `open` and clears `completed_at`; turning a note back into a task keeps its status. Items that existed
+  before kinds are tasks. Dates, reminders and calendar events work for both; reminder and mention notifications
+  for a note have no Done action (a mention of a note offers Snooze 1h to the item's owner only), and notes are not
+  counted on the app badge.
 - Label keys match `[a-z][a-z0-9_]{0,31}`; values are strings up to 200 chars. Tags match `[a-z0-9][a-z0-9_-]{0,47}`
   (stored lower-case, without `#`). Mentions are person handles without `@`.
 - `source` is set by the server from the caller (browser session → `user`, API token over MCP → `mcp`, other
@@ -57,7 +65,7 @@ Updates need `If-Match: "r<revision>"` (or `*`). The quotes are optional: `r3` a
 |---|---|---|
 | list-items | `GET /items` | `filter` (expression), `q` (full-text, every word must match as a prefix; accents ignored), `view` (id or slug: applies its filter, and its sort unless `sort` is given), `folder` (a view folder id, not with `view`: items matching any of the caller's views in that folder or below, each once; see View folders), `near` (`lat,lng,radius_m`, radius 1–100000, wrapping at ±180° longitude; sorts nearest first unless `sort` is given), `sort` (`field:asc|desc`, field = created_at, updated_at, due_at, start_at, title, sort_key, `labels.<key>` (enum keys by value order, numbers numerically), `distance` with `near`, or `relevance` with `q`), `cursor`, `limit`. With `q` and no `sort`, results are ranked by `relevance:desc` (SQLite FTS5 bm25; a title match weighs 10× a notes match; ties by id), also over a view's own sort and the `near` distance default. `relevance` without `q` is 422. A filter that does not compile is 422 `invalid_filter` with `details.position`; a cursor from another sort order is 422 (relevance cursors are stable while the matching items do not change). |
 | create-item | `POST /items` | body: any writable Item field, plus `attachment_ids` (the caller's own unlinked uploads). Optional `Idempotency-Key` header (see below). 201, or 200 on a replay. |
-| capture-item | `POST /items/capture` | `{ "text": "…", "attachment_ids": [] }` — first line is the title; `key=value`, `#tag`, `@mention` tokens are extracted and removed from the title (grammar: `parse.md`). 422 when nothing but tokens is left for the title. Optional `Idempotency-Key` header. 201, or 200 on a replay. |
+| capture-item | `POST /items/capture` | `{ "text": "…", "attachment_ids": [], "kind": "task" }` — first line is the title; `key=value`, `#tag`, `@mention` tokens are extracted and removed from the title (grammar: `parse.md`). 422 when nothing but tokens is left for the title. Optional `Idempotency-Key` header. 201, or 200 on a replay. |
 | parse-text | `POST /items/parse` | `{ "text" }` → `{ title, body_md, labels, tags, mentions, urls, tokens: [{kind, start, end, text, key, value}] }`, no write; offsets in UTF-16 code units |
 | get-item | `GET /items/{id}` | |
 | update-item | `PATCH /items/{id}` | partial: only present fields change; `labels`, `tags`, `mentions` replace the whole set; `set_labels` / `unset_labels`, `add_tags` / `remove_tags` change parts; `null` clears `due_at`, `start_at`, `end_at`, `place`; `triaged: true/false` moves the item out of / back into the Inbox. If-Match required. |
@@ -227,9 +235,9 @@ change, 422), `delete-label-key` (does not remove the label from items), `list-l
 ```
 
 Seeded system views (cannot be deleted, 409; their slug and `system` flag never change, every other field can):
-`inbox` (`triaged_at == nil && status != "done" && status != "archived"`), `today` (not done/archived and due or
-starting before tomorrow), `upcoming` (not done/archived and due or starting tomorrow or later, grouped by `due`),
-`anytime` (triaged, no due or start date, not done/archived). On a system view, `layout`, `group_by`, `sort`,
+`inbox` (`triaged_at == nil && status != "done" && status != "archived"`), `today` (not done/archived, and a task due
+or starting before tomorrow or a note due or starting today), `upcoming` (not done/archived and due or starting
+tomorrow or later, grouped by `due`), `anytime` (triaged tasks with no due or start date, not done/archived). On a system view, `layout`, `group_by`, `sort`,
 `visible_fields` and `options` are per user: update-view saves them for the caller only (`personalized: true`), while
 `name`, `icon`, `description`, `filter` and `position` change for everyone. A system view's revision (and ETag)
 includes the caller's preference revision, so either kind of change makes an old ETag stale.
@@ -320,14 +328,15 @@ folder shared with the caller, which keep the owner's order).
 expr-lang syntax (parsed with the expr-lang parser, compiled to parameterised SQL; never evaluated). Supported:
 `==`, `!=`, `<`, `<=`, `>`, `>=`, `&&` / `and`, `||` / `or`, `!` / `not`, parentheses, `in` / `not in` with a list
 literal, `contains`, `startsWith`, `endsWith` (case-insensitive for all of Unicode: `title contains "ąžuolas"`
-matches "Ąžuolas"), `nil`. Identifiers: `title`, `body`, `status`,
-`source`, `visibility`, `owner`, `created_at`, `updated_at`, `due_at`, `start_at`, `end_at`, `completed_at`,
+matches "Ąžuolas"), `nil`. Identifiers: `title`, `body`, `kind`
+(`task` or `note`), `status`, `source`, `visibility`, `owner`, `created_at`, `updated_at`, `due_at`, `start_at`, `end_at`, `completed_at`,
 `triaged_at`, `labels.<key>` (string, or number when compared with a number), `tags` and `mentions` (use
 `"x" in tags`), `has_attachments`, `has_place`, `has_reminders`, `all_day`.
 Functions: `now()`, `today()` (start of today in the configured timezone), `me()` (the caller's user id, for
 `owner == me()`), `minutes(n)`, `hours(n)`, `days(n)`, `weeks(n)`; times compare with `+` / `-` durations, e.g.
-`due_at < today() + days(7)`, or with RFC 3339 / `YYYY-MM-DD` string literals. A comparison with a missing value
-is false, `!=` included (`due_at < now()` skips items without a due date; `labels.x != "a"` matches only items
+`due_at < today() + days(7)`. Added to or taken from `today()`, `days(n)` and `weeks(n)` step by calendar days in the
+configured timezone (a day with a clock change is 23 or 25 hours); elsewhere a day is 24 hours. Times also compare with RFC 3339 /
+`YYYY-MM-DD` string literals. A comparison with a missing value is false, `!=` included (`due_at < now()` skips items without a due date; `labels.x != "a"` matches only items
 that have `labels.x`, set to something else; `due_at != "2026-12-08"` only items with another due date). Negate
 an equality for the complement: `!(labels.x == "a")` also matches items without `labels.x`. Anything else is rejected with a message and a position in UTF-16 code units.
 <!-- #endregion filter-language -->

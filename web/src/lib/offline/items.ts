@@ -84,6 +84,7 @@ export function pendingItem(req: Pick<QueuedRequest, 'body' | 'key'>, createdAt:
     owner_id: ownerId,
     title: b.title ?? '',
     body_md: b.body_md ?? '',
+    kind: b.kind || 'task',
     status: b.status ?? 'open',
     labels: b.labels ?? {},
     tags: b.tags ?? [],

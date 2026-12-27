@@ -165,7 +165,7 @@ func (s *Service) envelope(ctx context.Context, q store.Execer, now time.Time, p
 func sampleItem(ctx context.Context, now time.Time, handle string) *items.Item {
 	due := now.Add(24 * time.Hour).Truncate(time.Hour)
 	return &items.Item{ID: ids.NewAt(ids.Item, now), OwnerID: auth.FromContext(ctx).UserID, Title: "Sample: water the plants",
-		BodyMD: "A sample item sent by Orbit to test this webhook.", Status: "open", Labels: map[string]string{"room": "kitchen"},
+		BodyMD: "A sample item sent by Orbit to test this webhook.", Kind: "task", Status: "open", Labels: map[string]string{"room": "kitchen"},
 		Tags: []string{"sample"}, Mentions: []string{handle}, DueAt: &due, Source: "user", SourceMeta: map[string]any{}, Visibility: "private",
 		CreatedAt: now, UpdatedAt: now, Revision: 1}
 }
@@ -294,8 +294,17 @@ func (s *Service) mentionHuman(ctx context.Context, tx *sql.Tx, now time.Time, s
 	} else if a.Kind == string(auth.KindSystem) {
 		who = "Orbit"
 	}
+	actions := []string{domain.ActionDone}
+	if item.Kind == "note" {
+		// A note cannot be done. Snooze adds a reminder that goes to the item's
+		// owner, so only the owner is offered it.
+		actions = []string{}
+		if t.UserID == sv.OwnerID {
+			actions = []string{domain.ActionSnooze1h}
+		}
+	}
 	return s.Notifier.Notify(ctx, tx, t.UserID, domain.Notification{Kind: "mention", Title: who + " mentioned you", Body: item.Title,
-		ItemID: sv.ItemID, Actions: []string{domain.ActionDone},
+		ItemID: sv.ItemID, Actions: actions,
 		DedupeKey: "mention:" + sv.ItemID + ":" + t.ID + ":" + strconv.FormatInt(now.UnixMilli(), 10)})
 }
 

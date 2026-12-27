@@ -165,6 +165,8 @@ is also readable here. The full index is [docs/README.md](docs/README.md).
 - Natural-language dates are read in the browser composer only. API, MCP, Telegram and Pulse callers send
   structured times.
 - No recurring items and no sub-items (use Markdown task lists in the notes).
+- Notes (items that are never done) exist in the API, MCP, capture and Pulse rules only. The web app cannot create
+  them yet and draws them like tasks; ticking one is refused.
 - OAuth for MCP apps (ChatGPT) is tested with a fake OAuth client only; a connection from ChatGPT itself has not been
   verified yet. The Terraform provider does not manage OAuth clients.
 - Folders: dragging a view or folder into another folder is not supported (use Move to…). A folder shared with you
