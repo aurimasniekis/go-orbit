@@ -30,6 +30,8 @@ export async function listTasks(filter: string, signal?: AbortSignal): Promise<I
 export interface Converted {
   changed: number
   failed: { title: string; reason: string }[]
+  /** Items that changed meanwhile and no longer match, so they were not touched. */
+  skipped?: number
   /** Set when it stopped early: items not changed yet, and how many of them wait in the offline queue. */
   stopped?: { left: number; queued: number }
 }
@@ -57,6 +59,7 @@ export async function turnIntoNotes(items: readonly Item[], filter: string): Pro
       const outcome = await toNote(item, filter)
       if (outcome === 'queued') return { ...out, stopped: { left: items.length - i, queued: 1 } }
       if (outcome === 'changed') out.changed++
+      if (outcome === 'skipped') out.skipped = (out.skipped ?? 0) + 1
     } catch (e) {
       if (e instanceof ApiError && e.status === 0) return { ...out, stopped: { left: items.length - i, queued: 0 } }
       out.failed.push({ title: item.title || 'Untitled', reason: errorMessage(e) })
@@ -71,10 +74,11 @@ export const countItems = (n: number) => `${n} ${n === 1 ? 'item' : 'items'}`
 export function convertSummary(r: Converted): string {
   let out = `Turned ${countItems(r.changed)} into ${r.changed === 1 ? 'a note' : 'notes'}.`
   if (r.failed.length) out += ` Could not change ${r.failed.map((f) => `“${f.title}” (${f.reason})`).join(', ')}.`
+  if (r.skipped) out += ` ${r.skipped} no longer matched and ${r.skipped === 1 ? 'was' : 'were'} left alone.`
   if (r.stopped) {
     const { left, queued } = r.stopped
     out += ` Stopped because a change could not be sent: ${countItems(left)} ${left === 1 ? 'is' : 'are'} left.`
-    if (queued) out += ` ${queued} of them is waiting to sync.`
+    if (queued) out += left === 1 ? ' It is waiting to sync.' : ` ${queued} of them is waiting to sync.`
   }
   return out
 }

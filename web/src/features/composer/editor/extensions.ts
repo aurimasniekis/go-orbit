@@ -1,6 +1,6 @@
 import { acceptCompletion, autocompletion, closeCompletion, moveCompletionSelection, selectedCompletion, startCompletion } from '@codemirror/autocomplete'
 import type { Completion, CompletionContext, CompletionResult, CompletionSource } from '@codemirror/autocomplete'
-import { defaultKeymap, history, historyKeymap } from '@codemirror/commands'
+import { defaultKeymap, history, historyKeymap, invertedEffects } from '@codemirror/commands'
 import { markdown, markdownLanguage } from '@codemirror/lang-markdown'
 import { HighlightStyle, syntaxHighlighting, syntaxTree } from '@codemirror/language'
 import { EditorState, Facet, Prec, RangeSetBuilder, StateEffect, StateField, type Extension } from '@codemirror/state'
@@ -31,6 +31,19 @@ export const composerContext = Facet.define<ComposerContext, ComposerContext>({ 
 
 /** Dispatch to recompute marks when context changes (label keys loaded, a date dismissed). */
 export const refreshMarks = StateEffect.define<null>()
+
+/** The Task/Note choice of the draft: what the user picked and what the view showed. */
+export interface KindChoice {
+  kind?: 'task' | 'note'
+  viewKind?: 'task' | 'note'
+}
+
+/** An edit that also changes the Task/Note choice (a prefill); undo and redo carry the choice with the text. */
+export const kindChoice = StateEffect.define<{ from: KindChoice; to: KindChoice }>()
+
+const kindHistory = invertedEffects.of((tr) =>
+  tr.effects.flatMap((e) => (e.is(kindChoice) ? [kindChoice.of({ from: e.value.to, to: e.value.from })] : [])),
+)
 
 const titleLine = Decoration.line({ class: 'cm-title-line' })
 
@@ -304,6 +317,7 @@ function tooltipSpace(view: EditorView) {
 export function composerExtensions(o: ComposerExtensionsOptions): Extension[] {
   return [
     composerContext.of(o.context),
+    kindHistory,
     Prec.highest(
       keymap.of([
         // ⌘↵ and Ctrl+↵ on every platform, so it works whatever the keyboard reports.

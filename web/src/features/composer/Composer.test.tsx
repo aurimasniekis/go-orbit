@@ -97,6 +97,25 @@ describe('Composer', () => {
     closeComposer()
   })
 
+  it('undoing a prefill brings back the draft’s Task/Note choice too', async () => {
+    act(() => {
+      setDraftText('Old draft')
+      setDraftKind('note')
+    })
+    openComposer({ text: 'Call the plumber' })
+    await renderComposer()
+    await vi.waitFor(() => expect(draftStore.state.text).toBe('Call the plumber'))
+    expect(screen.getByRole('radio', { name: 'Task' })).toBeChecked()
+    document.querySelector<HTMLElement>('.cm-content')!.focus()
+    await userEvent.keyboard('{Control>}z{/Control}')
+    expect(draftStore.state.text).toBe('Old draft')
+    expect(screen.getByRole('radio', { name: 'Note' })).toBeChecked()
+    await userEvent.keyboard('{Control>}y{/Control}')
+    expect(draftStore.state.text).toBe('Call the plumber')
+    expect(screen.getByRole('radio', { name: 'Task' })).toBeChecked()
+    closeComposer()
+  })
+
   it('starts on the view’s kind and text, and remembers the switch with the draft', async () => {
     const restore = setViewDefaults({ kind: 'note', text: '#links' })
     openComposer()

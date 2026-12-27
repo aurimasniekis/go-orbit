@@ -129,6 +129,11 @@ export function holdViewKind(shown: NonNullable<Draft['kind']>) {
   if (viewKind !== s.viewKind) draftStore.setState((x) => ({ ...x, viewKind }))
 }
 
+/** setKindChoice puts back the Task/Note choice an undone or redone prefill goes with. */
+export function setKindChoice(c: Pick<ComposerDraft, 'kind' | 'viewKind'>) {
+  draftStore.setState((s) => ({ ...s, kind: c.kind, viewKind: c.viewKind }))
+}
+
 /** followViewKind forgets the draft's kind (a prefill replaced what it was chosen for). */
 export function followViewKind() {
   draftStore.setState((s) => ({ ...s, kind: undefined, viewKind: undefined }))

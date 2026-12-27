@@ -15,6 +15,7 @@ import { takePrefill, useComposer, type ComposerIntent } from './composer-store'
 import { analyse } from './create'
 import type { DatePhrase } from './dates'
 import { ComposerEditor } from './editor/ComposerEditor'
+import { kindChoice, type KindChoice } from './editor/extensions'
 import { addFiles, dismissDate, draftStore, followViewKind, holdViewKind, MAX_ATTACHMENTS, pruneStaleUploads, setDateRole, setDraftKind, setDraftText, startDraft, useDraft } from './state'
 import { useLinkPreview } from './link-preview'
 import { TokenChips } from './TokenChips'
@@ -73,19 +74,24 @@ export default function Composer({ mobile, intent, onPopupCloser }: ComposerProp
   // A prefill (the palette's "Capture: …") replaces the text as an edit, so
   // ⌘Z brings back the draft it replaced. Without one, an untouched draft
   // starts with the view's text.
-  const replaceText = React.useCallback((t: string) => {
+  const replaceText = React.useCallback((t: string, before?: KindChoice) => {
     const v = view.current
     if (!v || t === v.state.doc.toString()) return
-    v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: t }, selection: { anchor: t.length } })
+    v.dispatch({
+      changes: { from: 0, to: v.state.doc.length, insert: t },
+      selection: { anchor: t.length },
+      effects: before ? kindChoice.of({ from: before, to: {} }) : undefined,
+    })
   }, [])
   React.useEffect(() => {
     if (!view.current) return
     const prefill = takePrefill()
+    const { kind, viewKind } = draftStore.state
     // What replaces the draft follows this view, not an earlier draft's kind.
     if (prefill !== null) followViewKind()
     const start = startDraft(defaults.text)
     const t = prefill ?? start
-    if (t !== null) replaceText(t)
+    if (t !== null) replaceText(t, prefill !== null ? { kind, viewKind } : undefined)
   }, [seq, viewReady, defaults.text, replaceText])
 
   React.useEffect(() => holdViewKind(defaults.kind), [text, uploads.length, seq, defaults.kind])
