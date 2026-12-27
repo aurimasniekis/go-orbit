@@ -156,10 +156,15 @@ func (r Rule) Next(anchor Dates, cur Occurrence, done time.Time, loc *time.Locat
 		base = onDay(first, y, m, day)
 	default:
 		passed := done
-		if cur.AllDay && allDayToday {
-			// The last moment of yesterday, so that today's slot is still ahead.
+		if cur.AllDay {
+			// An all-day item has no time of day, so its slot is passed for the
+			// whole day: up to the last moment of today, or of yesterday with
+			// allDayToday, which leaves today's slot ahead.
 			y, m, d := done.In(loc).Date()
-			passed = clock.Date(y, m, d, 0, 0, 0, 0, loc).Add(-time.Nanosecond)
+			if allDayToday {
+				d--
+			}
+			passed = clock.Date(y, m, d+1, 0, 0, 0, 0, loc).Add(-time.Nanosecond)
 		}
 		after := cur.Slot
 		if passed.After(after) {

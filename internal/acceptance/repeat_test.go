@@ -183,15 +183,22 @@ func TestRepeatLate(t *testing.T) {
 		rule          map[string]any
 		moved, finish int
 		next, today   int
+		hour          int // the time of day of an all-day item's date; 0 is midnight
 	}{
-		{"all day weekday, on time", true, monday, 0, 0, 7, 7},
-		{"all day weekday, late", true, monday, 0, 7, 14, 7},
-		{"all day weekday, dated today", true, monday, 7, 7, 14, 14},
-		{"all day daily, on time", true, daily, 0, 0, 1, 1},
-		{"all day daily, late", true, daily, 0, 1, 2, 1},
-		{"all day daily, dated today", true, daily, 1, 1, 2, 2},
-		{"timed weekday, late", false, monday, 0, 7, 7, 7},
-		{"timed daily, late", false, daily, 0, 1, 1, 1},
+		{"all day weekday, on time", true, monday, 0, 0, 7, 7, 0},
+		{"all day weekday, late", true, monday, 0, 7, 14, 7, 0},
+		{"all day weekday, dated today", true, monday, 7, 7, 14, 14, 0},
+		{"all day daily, on time", true, daily, 0, 0, 1, 1, 0},
+		{"all day daily, late", true, daily, 0, 1, 2, 1, 0},
+		{"all day daily, dated today", true, daily, 1, 1, 2, 2, 0},
+		{"timed weekday, late", false, monday, 0, 7, 7, 7, 0},
+		{"timed daily, late", false, daily, 0, 1, 1, 1, 0},
+		// An all-day item can hold any time of day: at 18:00 it still counts as
+		// covered on the day it is finished, unless all_day_late is today.
+		{name: "all day 18:00 daily, on its own day", allDay: true, hour: 18, rule: daily, finish: 0, next: 1, today: 1},
+		{name: "all day 18:00 daily, late", allDay: true, hour: 18, rule: daily, finish: 1, next: 2, today: 1},
+		{name: "all day 18:00 weekday, on its own day", allDay: true, hour: 18, rule: monday, finish: 0, next: 7, today: 7},
+		{name: "all day 18:00 weekday, late", allDay: true, hour: 18, rule: monday, finish: 7, next: 14, today: 7},
 	}
 	for _, setting := range []string{"", "today"} { // "": the default, next
 		for _, action := range []string{"complete", "skip"} {
@@ -208,7 +215,7 @@ func TestRepeatLate(t *testing.T) {
 					// A Monday after the clock's now, at midnight or 10:00.
 					now := e.Clock.Now().UTC()
 					day := time.Date(now.Year(), now.Month(), now.Day()+14-(int(now.Weekday())+6)%7, 0, 0, 0, 0, time.UTC)
-					due := day
+					due := day.Add(time.Duration(tc.hour) * time.Hour)
 					if !tc.allDay {
 						due = day.Add(10 * time.Hour)
 					}
