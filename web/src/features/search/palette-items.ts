@@ -1,6 +1,7 @@
-import { Circle, CircleCheck } from 'lucide-react'
+import { Circle, CircleCheck, Link2, StickyNote } from 'lucide-react'
 import type { PaletteEntry } from '@/components/shell/palette'
 import { listItems } from '@/features/items/api'
+import { hasLink, isFinished, isNote } from '@/features/items/notes'
 
 /** The palette asks for items from this many characters on, and shows at most PALETTE_ITEMS. */
 export const PALETTE_MIN_CHARS = 2
@@ -22,7 +23,7 @@ export async function searchItemEntries(query: string, signal: AbortSignal): Pro
       id: `item.${item.id}`,
       group: 'Items',
       label: item.title || 'Untitled',
-      icon: item.status === 'done' || item.status === 'archived' ? CircleCheck : Circle,
+      icon: isNote(item) ? (hasLink(item) ? Link2 : StickyNote) : isFinished(item) ? CircleCheck : Circle,
       // The palette's own filter hides entries whose words are not in the label or keywords; the server already matched.
       keywords: [q],
       perform: (ctx) => ctx.navigate(`/search?${new URLSearchParams({ q, item: item.id }).toString()}`),

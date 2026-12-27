@@ -34,6 +34,7 @@ export interface BuildOptions {
   dismissedDates?: readonly string[]
   dateRoles?: Record<string, DateRole>
   attachmentIds?: string[]
+  kind?: 'task' | 'note'
 }
 
 /** buildCreateInput turns composer text into a create-item body, or explains why it cannot. */
@@ -42,6 +43,8 @@ export function buildCreateInput(text: string, o: BuildOptions): BuildResult {
   const p = a.parsed
   if (!p.title.trim()) return { ok: false, error: EMPTY_TITLE }
   const input: CreateItemInput = { title: p.title }
+  // task is the server's default.
+  if (o.kind === 'note') input.kind = o.kind
   if (p.body_md) input.body_md = p.body_md
   if (Object.keys(p.labels).length) input.labels = p.labels
   if (p.tags.length) input.tags = p.tags

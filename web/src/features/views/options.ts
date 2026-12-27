@@ -10,6 +10,7 @@ import type { View } from '@/lib/api/types'
  *   timeline: { date_field: "auto" | "start_at" | "due_at", color_by: "" | "status" | "labels.<key>" }
  *   aisle:    { group_key: string, qty_key: string }
  *   table:    { density: "comfortable" | "compact", sizing: { [column]: px }, order: [column] }
+ *   new_items: { kind: "task" | "note", text: string }   what the composer starts with in this view
  *   quick_filters: [{ kind: "label", key, value } | { kind: "tag", tag }]
  *   sort_more: ["field:dir", …]   tie-breakers after `sort` (the API sorts by one field)
  */
@@ -43,6 +44,12 @@ export interface TableOptions {
   order: string[]
 }
 
+export interface NewItemOptions {
+  kind: 'task' | 'note'
+  /** Composer starting text, e.g. "#links", so new items match the view's filter. */
+  text: string
+}
+
 export type QuickFilter = { kind: 'label'; key: string; value: string } | { kind: 'tag'; tag: string }
 
 export interface ViewOptions {
@@ -51,6 +58,7 @@ export interface ViewOptions {
   timeline: TimelineOptions
   aisle: AisleOptions
   table: TableOptions
+  new_items: NewItemOptions
   quick_filters: QuickFilter[]
   sort_more: string[]
 }
@@ -72,6 +80,7 @@ export function readOptions(raw: Raw | undefined | null, view?: Pick<View, 'grou
   const t = obj(o.timeline)
   const a = obj(o.aisle)
   const tb = obj(o.table)
+  const n = obj(o.new_items)
   const groupKey = view?.group_by?.startsWith('labels.') ? view.group_by.slice(7) : ''
   const sizing: Record<string, number> = {}
   for (const [k, v] of Object.entries(obj(tb.sizing))) if (typeof v === 'number' && v >= 40 && v <= 1200) sizing[k] = Math.round(v)
@@ -89,6 +98,7 @@ export function readOptions(raw: Raw | undefined | null, view?: Pick<View, 'grou
     timeline: { date_field: pick(t.date_field, ['auto', 'start_at', 'due_at'] as const, 'auto'), color_by: str(t.color_by) },
     aisle: { group_key: LABEL_KEY.test(str(a.group_key)) ? str(a.group_key) : groupKey || 'aisle', qty_key: LABEL_KEY.test(str(a.qty_key)) ? str(a.qty_key) : 'qty' },
     table: { density: pick(tb.density, ['comfortable', 'compact'] as const, 'comfortable'), sizing, order: strs(tb.order) },
+    new_items: { kind: pick(n.kind, ['task', 'note'] as const, 'task'), text: str(n.text).replace(/\s+/g, ' ').slice(0, 200) },
     quick_filters: quick,
     sort_more: strs(o.sort_more).filter((s) => /^[a-z_]+(\.[a-z][a-z0-9_]*)?:(asc|desc)$/.test(s)),
   }

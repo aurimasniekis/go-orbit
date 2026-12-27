@@ -19,24 +19,27 @@ import type { QueueEntry, QueuedRequest } from './queue'
 const open = (it: Item) => it.status !== 'done' && it.status !== 'archived'
 const ms = (v: string | null) => (v ? Date.parse(v) : NaN)
 
-function tomorrowStart(now: Date): number {
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).getTime()
+function dayStart(now: Date, add: number): number {
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate() + add).getTime()
 }
 
 /** matchesSmartView applies the seeded smart views' filters (migrations: create_views) to one item. */
 export function matchesSmartView(slug: string, it: Item, now: Date): boolean | undefined {
-  const t = tomorrowStart(now)
+  const t = dayStart(now, 1)
+  const today = dayStart(now, 0)
+  // A note is in Today on its own day only; a task stays until it is done.
+  const onDay = (v: number) => v < t && (it.kind !== 'note' || v >= today)
   const due = ms(it.due_at)
   const start = ms(it.start_at)
   switch (slug) {
     case 'inbox':
       return it.triaged_at === null && open(it)
     case 'today':
-      return open(it) && (due < t || start < t)
+      return open(it) && (onDay(due) || onDay(start))
     case 'upcoming':
       return open(it) && (due >= t || start >= t)
     case 'anytime':
-      return open(it) && !it.due_at && !it.start_at && it.triaged_at !== null
+      return open(it) && it.kind !== 'note' && !it.due_at && !it.start_at && it.triaged_at !== null
   }
   return undefined
 }
@@ -50,6 +53,7 @@ function condition(c: Condition, it: Item): boolean | undefined {
   const vs = values(c.value)
   const field = (): string | null | undefined => {
     if (c.field === 'status') return it.status
+    if (c.field === 'kind') return it.kind
     if (c.field.startsWith('labels.')) return it.labels[c.field.slice(7)]
     return undefined
   }
@@ -65,7 +69,7 @@ function condition(c: Condition, it: Item): boolean | undefined {
     if (c.op === 'not_set') return !it[c.field]
     return undefined
   }
-  if (c.field !== 'status' && !c.field.startsWith('labels.')) return undefined
+  if (c.field !== 'status' && c.field !== 'kind' && !c.field.startsWith('labels.')) return undefined
   const v = field()
   switch (c.op) {
     case 'is':

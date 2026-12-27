@@ -27,7 +27,8 @@ export function aisleModel(items: Item[], groupKey: string, labelKeys: Map<strin
   return {
     sections,
     done: { key: DONE_KEY, name: 'Done', tone: 'location', items: checked },
-    total: live.length,
+    // Notes are listed with the rest but are not things to check off.
+    total: live.filter((i) => i.kind !== 'note').length,
     checked: checked.length,
   }
 }

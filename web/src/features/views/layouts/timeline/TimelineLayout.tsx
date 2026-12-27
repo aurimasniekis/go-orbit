@@ -1,10 +1,12 @@
 import * as React from 'react'
 import { ChevronRight } from 'lucide-react'
 import { type ChipTone, toneDot, toneRing, toneBar } from '@/components/ui/chip'
+import { NoteMarker } from '@/features/items/components/ItemCheck'
 import { ItemChips } from '@/features/items/components/ItemChips'
 import { ItemMenu } from '@/features/items/components/ItemMenu'
 import { firstImage, Thumb } from '@/features/items/components/Thumb'
 import { labelValue, SOURCE_META, STATUS_META } from '@/features/items/labels'
+import { isFinished, isNote } from '@/features/items/notes'
 import { plainPreview } from '@/features/items/text'
 import type { Item, LabelKey } from '@/lib/api/types'
 import { cn } from '@/lib/utils'
@@ -133,7 +135,7 @@ function DayCount({ n }: { n: number }) {
 function Entry({ e, p, tone, past, undated }: { e: TimelineEntry; p: LayoutProps; tone: ChipTone; past?: boolean; undated?: boolean }) {
   const { item } = e
   const selected = item.id === p.selectedId
-  const done = item.status === 'done' || item.status === 'archived'
+  const done = isFinished(item)
 
   if (e.kind === 'middle' || e.kind === 'end') {
     return (
@@ -150,6 +152,7 @@ function Entry({ e, p, tone, past, undated }: { e: TimelineEntry; p: LayoutProps
           }}
           className={cn('flex h-8 min-w-0 items-center gap-2 rounded-md px-2.5 text-left text-[13px] transition-opacity hover:opacity-90 pointer-coarse:h-10', toneBar[tone])}
         >
+          {isNote(item) && <NoteMarker item={item} />}
           <span className="min-w-0 flex-1 truncate">
             {e.kind === 'end' ? 'Ends · ' : ''}
             {item.title}
@@ -169,7 +172,7 @@ function Entry({ e, p, tone, past, undated }: { e: TimelineEntry; p: LayoutProps
     <li className={cn('relative grid grid-cols-[56px_24px_1fr] items-start py-1.5 max-sm:grid-cols-[44px_24px_1fr]', undated && 'grid-cols-[0_24px_1fr] max-sm:grid-cols-[0_24px_1fr]')}>
       <span className={cn('pt-3 pr-2 text-right font-mono text-micro tabular', past ? 'text-muted' : 'text-secondary')}>{undated ? '' : e.time || 'All day'}</span>
       <span aria-hidden="true" className="flex justify-center pt-3.5">
-        <span className={cn('size-2.5 rounded-full ring-4', toneDot[tone], toneRing[tone], done && 'opacity-50')} />
+        {!isNote(item) && <span className={cn('size-2.5 rounded-full ring-4', toneDot[tone], toneRing[tone], done && 'opacity-50')} />}
       </span>
       {/* The card click mirrors the title link, which is the keyboard path. */}
       {/* eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions */}
@@ -184,6 +187,7 @@ function Entry({ e, p, tone, past, undated }: { e: TimelineEntry; p: LayoutProps
       >
         <div className="min-w-0 flex-1">
           <div className="flex items-start gap-2">
+            {isNote(item) && <NoteMarker item={item} />}
             <TitleLink item={item} onOpen={p.onOpen} onSelect={p.onSelect} className="min-w-0 flex-1 break-words" />
           </div>
           {preview && <p className="mt-0.5 line-clamp-1 text-[13px] leading-5 text-muted">{preview}</p>}

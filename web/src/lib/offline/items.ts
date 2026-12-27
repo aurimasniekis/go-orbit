@@ -19,6 +19,7 @@ const ITEM = /^\/items\/(itm_[0-9A-Za-z]{1,64})(?:\/(complete|reopen|triage|snoo
 const SIMPLE_FIELDS = new Set([
   'title',
   'body_md',
+  'kind',
   'status',
   'triaged',
   'due_at',

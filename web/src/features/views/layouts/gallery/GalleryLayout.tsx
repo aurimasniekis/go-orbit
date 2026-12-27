@@ -1,11 +1,13 @@
 import * as React from 'react'
 import { Download, FileText, Film, Images, Quote } from 'lucide-react'
+import { NoteMarker } from '@/features/items/components/ItemCheck'
 import { ItemChips } from '@/features/items/components/ItemChips'
 import { LinkPreview } from '@/features/items/components/LinkPreview'
 import { ItemMenu } from '@/features/items/components/ItemMenu'
 import { AudioPlayer } from '@/features/items/inspector/AudioPlayer'
 import { formatBytes, plainPreview } from '@/features/items/text'
 import { formatWhen } from '@/features/items/dates'
+import { isNote } from '@/features/items/notes'
 import type { Attachment, Item } from '@/lib/api/types'
 import { cn } from '@/lib/utils'
 import { GroupHeader, groupField } from '../list/GroupHeader'
@@ -117,6 +119,7 @@ function GalleryCard({ item, selected, p, colWidth, onImage, hideLabel }: { item
           <FilePill key={f.id} file={f} />
         ))}
         <div className="flex items-start gap-2">
+          {isNote(item) && <NoteMarker item={item} />}
           <TitleLink item={item} onOpen={p.onOpen} onSelect={p.onSelect} className={cn('line-clamp-2 min-w-0 flex-1 break-words', quote && 'text-[13px] text-secondary')} />
           <ItemMenu
             item={item}

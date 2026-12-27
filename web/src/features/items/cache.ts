@@ -29,6 +29,14 @@ export function applyPatch(item: Item, patch: PatchItemInput, now: Date = new Da
     next.status = patch.status
     next.completed_at = patch.status === 'done' ? iso : null
   }
+  if (patch.kind !== undefined) {
+    next.kind = patch.kind
+    // A task that is in progress or done becomes an open note.
+    if (patch.status === undefined && patch.kind === 'note' && (item.status === 'done' || item.status === 'in_progress')) {
+      next.status = 'open'
+      next.completed_at = null
+    }
+  }
   if (patch.triaged !== undefined) next.triaged_at = patch.triaged ? (item.triaged_at ?? iso) : null
 
   let labels = patch.labels !== undefined ? { ...patch.labels } : { ...item.labels }
@@ -48,6 +56,8 @@ export function applyPatch(item: Item, patch: PatchItemInput, now: Date = new Da
 /** mergePatches combines two pending changes into one request (the later wins per field). */
 export function mergePatches(a: PatchItemInput, b: PatchItemInput): PatchItemInput {
   const out: PatchItemInput = { ...a, ...b }
+  // A pending "done" or "in progress" does not survive turning into a note.
+  if (b.kind === 'note' && b.status === undefined && (a.status === 'done' || a.status === 'in_progress')) delete out.status
   if (a.set_labels || b.set_labels) {
     out.set_labels = { ...a.set_labels, ...b.set_labels }
     for (const k of b.unset_labels ?? []) delete out.set_labels[k]

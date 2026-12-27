@@ -63,7 +63,7 @@ export function groupItems(items: Item[], groupBy: string, labelKeys: Map<string
     return SOURCE_ORDER.filter((s) => m.has(s)).map((s) => ({ key: s, ...SOURCE_META[s], items: m.get(s)! }))
   }
   if (groupBy === 'due') {
-    const m = bucket(items, (it) => dueBucket(it.due_at ?? it.start_at, { now, allDay: it.all_day }))
+    const m = bucket(items, (it) => dueBucket(it.due_at ?? it.start_at, { now, allDay: it.all_day, note: it.kind === 'note' }))
     return DUE_ORDER.filter((b) => m.has(b)).map((b) => ({ key: b, ...DUE_META[b], items: m.get(b)! }))
   }
   if (groupBy.startsWith('labels.')) {

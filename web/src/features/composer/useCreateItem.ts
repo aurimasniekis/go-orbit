@@ -4,7 +4,7 @@ import { announce } from '@/lib/announce'
 import { errorMessage } from '@/lib/api/client'
 import { isQueued } from '@/lib/offline'
 import { createFromComposer } from './api'
-import { closeComposer, openComposer } from './composer-store'
+import { closeComposer, composerStore, openComposer } from './composer-store'
 import { buildCreateInput } from './create'
 import { isEmptyDraft } from './draft'
 import { draftStore, resetDraft, restoreDraft, toDraft } from './state'
@@ -32,14 +32,17 @@ export function useComposerSubmit() {
         if (s.uploads.some((u) => u.status === 'uploading')) return { ok: false, error: 'Wait for the uploads to finish.' }
         if (s.uploads.some((u) => u.status === 'error')) return { ok: false, error: 'Remove or retry the upload that failed first.' }
       }
+      const kind = s.kind ?? s.viewKind ?? composerStore.state.defaults.kind
       const built = buildCreateInput(s.text, {
+        kind,
         now: new Date(),
         dismissedDates: s.dismissedDates,
         dateRoles: s.dateRoles,
         attachmentIds: s.uploads.flatMap((u) => (u.remote ? [u.remote.id] : [])),
       })
       if (!built.ok) return built
-      const snapshot = toDraft(s)
+      // A refused draft comes back as what it was sent as, wherever it is reopened.
+      const snapshot = { ...toDraft(s), viewKind: kind }
       resetDraft()
       if (!keepOpen) closeComposer()
       void createFromComposer(built.input).then(

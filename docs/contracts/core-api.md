@@ -234,6 +234,9 @@ change, 422), `delete-label-key` (does not remove the label from items), `list-l
   "revision": 1, "created_at": "…", "updated_at": "…" }
 ```
 
+`options` is free-form; the server does not read it. The web app keeps what its composer starts with in a view in
+`options.new_items`: `{ "kind": "task" | "note", "text": "#links" }`.
+
 Seeded system views (cannot be deleted, 409; their slug and `system` flag never change, every other field can):
 `inbox` (`triaged_at == nil && status != "done" && status != "archived"`), `today` (not done/archived, and a task due
 or starting before tomorrow or a note due or starting today), `upcoming` (not done/archived and due or starting
