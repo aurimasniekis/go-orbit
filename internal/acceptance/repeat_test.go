@@ -127,7 +127,7 @@ func TestRepeatFinish(t *testing.T) {
 	if n := itemCount(t, e); n != 2 {
 		t.Fatalf("%d items after finishing twice", n)
 	}
-	if n := countRows(t, e, `SELECT count(*) FROM audit_log WHERE details LIKE '%"next_item_id":"' || ? || '"%'`, next.ID); n != 1 {
+	if n := countRows(t, e, `SELECT count(*) FROM audit_events WHERE details LIKE '%"next_item_id":"' || ? || '"%'`, next.ID); n != 1 {
 		t.Fatalf("%d audit rows name the next item", n)
 	}
 }
@@ -482,7 +482,7 @@ func TestRepeatReopen(t *testing.T) {
 			if back.Status != "open" || back.Repeat != nil || back.NextItemID == nil || *back.NextItemID != next.ID {
 				t.Fatalf("reopened %+v", back)
 			}
-			if n := countRows(t, e, `SELECT count(*) FROM audit_log WHERE action = 'item.reopen' AND target_id = ?
+			if n := countRows(t, e, `SELECT count(*) FROM audit_events WHERE action = 'item.reopen' AND target_id = ?
 				AND details LIKE '%"fields":["status","repeat"]%'`, it.ID); n != 1 {
 				t.Fatalf("%d audit rows say the rule went", n)
 			}
@@ -553,7 +553,7 @@ func TestRepeatReopen(t *testing.T) {
 		if got.PreviousItemID == nil || *got.PreviousItemID != it.ID || got.Revision != 2 {
 			t.Fatalf("linked %+v", got)
 		}
-		if n := countRows(t, e, `SELECT count(*) FROM audit_log WHERE action = 'item.update' AND target_id = ?`, third.ID); n != 1 {
+		if n := countRows(t, e, `SELECT count(*) FROM audit_events WHERE action = 'item.update' AND target_id = ?`, third.ID); n != 1 {
 			t.Fatalf("%d audit rows for the new link", n)
 		}
 		// The raised revision keeps the third one from being taken for the
@@ -897,7 +897,7 @@ func TestRepeatEventsAndFilter(t *testing.T) {
 	data := func(typ string) map[string]any {
 		t.Helper()
 		var payload string
-		if err := e.App.DB.R.QueryRow(`SELECT payload FROM event_outbox WHERE type = ? ORDER BY seq DESC LIMIT 1`, typ).Scan(&payload); err != nil {
+		if err := e.App.DB.R.QueryRow(`SELECT payload FROM event_outbox WHERE type = ? ORDER BY created_at DESC, rowid DESC LIMIT 1`, typ).Scan(&payload); err != nil {
 			t.Fatal(err)
 		}
 		var env struct{ Data map[string]any }

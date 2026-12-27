@@ -145,10 +145,16 @@ func TestUpgradeV040(t *testing.T) {
 				last_seen_at, absolute_expires, coalesce(ip, ''), coalesce(user_agent, ''), coalesce(revoked_at, 0)) FROM sessions ORDER BY id`)
 			tokens := list(t, raw, `SELECT concat_ws('|', id, token_hash, name, owner_id, prefix, last4, grants, root,
 				coalesce(expires_at, 0), created_at, coalesce(last_used_at, 0), coalesce(revoked_at, 0)) FROM api_tokens ORDER BY id`)
+			// Notes changed the filters of Today and Anytime;
+			// migrations/item_kind_test.go checks those two.
+			delete(cols, "views")
+			const views = `SELECT json_array(v.id, v.slug, v.name, v.filter, v.revision, v.updated_at) FROM views v
+				WHERE NOT (v.system = 1 AND v.slug IN ('today', 'anytime')) ORDER BY v.id`
+			viewsBefore := list(t, raw, views)
 			before, found := dump(t, raw, cols), search(t, raw, "tokyo")
 			history := list(t, raw, `SELECT version || ' ' || name || ' ' || applied_at FROM schema_migrations ORDER BY version`)
 			raw.Close()
-			if len(cols) < 34 || strings.Count(before["items"], "\n") != 66 || len(found) < 3 || len(history) != 29 {
+			if len(cols) < 33 || strings.Count(before["items"], "\n") != 66 || len(found) < 3 || len(history) != 29 {
 				t.Fatalf("fixture: %d tables, %d search results, %d migrations", len(cols), len(found), len(history))
 			}
 			rawExec(t, path, prepare...)
@@ -163,6 +169,9 @@ func TestUpgradeV040(t *testing.T) {
 						t.Errorf("table %s changed", table)
 					}
 				}
+			}
+			if after := list(t, db.R, views); len(after) == 0 || !slices.Equal(viewsBefore, after) {
+				t.Errorf("views: %v, was %v", after, viewsBefore)
 			}
 			moved := list(t, db.R, `SELECT concat_ws('|', id, lower(hex(digest)), name, owner_id, public_id, hint, json_extract(scope, '$.grants'),
 				json_extract(scope, '$.root'), expires_at, created_at, last_used_at, revoked_at) FROM auth_api_tokens ORDER BY id`)
