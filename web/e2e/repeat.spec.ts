@@ -28,6 +28,8 @@ async function openItem(a: Api, tag: string): Promise<Listed> {
 }
 
 const rows = (page: Page) => page.getByRole('region', { name: 'Items' }).locator('[data-item-id]')
+// A ticked row lingers a moment beside the next one, so wait on the ids of all rows.
+const ids = (page: Page) => rows(page).evaluateAll((els) => els.map((e) => e.getAttribute('data-item-id')))
 const undo = (page: Page, text: RegExp) => page.locator('[data-sonner-toast]').filter({ hasText: text }).first().getByRole('button', { name: 'Undo' })
 
 async function checkPage(page: Page) {
@@ -41,6 +43,7 @@ test.beforeEach(async ({ page }) => {
 })
 
 test('enter a repeating item in one line, finish it, get the next and undo', async ({ page }) => {
+  test.slow() // one series through the composer, the list, the menu and the panel
   const a = await api(page)
   const tag = await openView(page, a, 'resign')
   const title = `Re-sign Pulse Exporter #${tag} every 7 days after done`
@@ -69,9 +72,11 @@ test('enter a repeating item in one line, finish it, get the next and undo', asy
   }
   await expect(page.getByText(/Completed · next /)).toBeVisible()
   await expect(rows(page)).toHaveCount(1)
-  await expect.poll(() => rows(page).getAttribute('data-item-id')).not.toBe(first.id)
+  await expect.poll(() => ids(page)).not.toContain(first.id)
+  await expect(rows(page)).toHaveCount(1)
   await undo(page, /Completed · next /).click()
-  await expect.poll(() => rows(page).getAttribute('data-item-id')).toBe(first.id)
+  await expect.poll(() => ids(page)).toEqual([first.id])
+  await expect(rows(page).getByRole('checkbox', { name })).toHaveAttribute('aria-checked', 'false')
   await expect(rows(page)).toHaveCount(1)
   expect((await openItem(a, tag)).id).toBe(first.id)
 
@@ -79,9 +84,11 @@ test('enter a repeating item in one line, finish it, get the next and undo', asy
   await rows(page).getByRole('button', { name: /^More actions for/ }).click()
   await page.getByRole('menuitem', { name: 'Skip this time' }).click()
   await expect(page.getByText(/Skipped · next /)).toBeVisible()
-  await expect.poll(() => rows(page).getAttribute('data-item-id')).not.toBe(first.id)
+  await expect.poll(() => ids(page)).not.toContain(first.id)
+  await expect(rows(page)).toHaveCount(1)
   await undo(page, /Skipped · next /).click()
-  await expect.poll(() => rows(page).getAttribute('data-item-id')).toBe(first.id)
+  await expect.poll(() => ids(page)).toEqual([first.id])
+  await expect(rows(page).getByRole('checkbox', { name })).toHaveAttribute('aria-checked', 'false')
 
   // The panel: the setting, finish and Undo, then stop.
   await page.getByRole('link', { name }).click()
@@ -115,6 +122,6 @@ test('a completion made offline syncs and shows the next item', async ({ page, c
 
   await context.setOffline(false)
   await expect(page.getByText('Offline change synced.')).toBeVisible({ timeout: 15_000 })
-  await expect.poll(() => rows(page).getAttribute('data-item-id'), { timeout: 10_000 }).not.toBe(first.id)
+  await expect.poll(() => ids(page), { timeout: 10_000 }).not.toContain(first.id)
   await expect(rows(page)).toHaveCount(1)
 })
