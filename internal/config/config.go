@@ -42,6 +42,12 @@ type Config struct {
 	Calendar Calendar `yaml:"calendar"`
 	Links    Links    `yaml:"links"`
 	Trash    Trash    `yaml:"trash"`
+	Repeat   Repeat   `yaml:"repeat"`
+}
+
+// Repeat configures repeating items.
+type Repeat struct {
+	AllDayLate string `yaml:"all_day_late" desc:"What an all-day item on the schedule basis gets when it is finished late on a day of its pattern: next (today counts as covered; the next item is after today) or today (the next item is due today)."`
 }
 
 // Trash configures the trash deleted items land in.
@@ -256,6 +262,7 @@ func Defaults() Config {
 		Calendar: calendarDefaults(),
 		Links:    Links{Previews: true, PerMinute: 20},
 		Trash:    Trash{Retention: 30 * 24 * time.Hour},
+		Repeat:   Repeat{AllDayLate: "next"},
 	}
 }
 
@@ -370,6 +377,11 @@ func (c *Config) Validate() error {
 	if c.Trash.Retention < time.Hour {
 		add("trash.retention", "must be at least 1h")
 	}
+	switch c.Repeat.AllDayLate {
+	case "next", "today":
+	default:
+		add("repeat.all_day_late", "must be next or today (got %q)", c.Repeat.AllDayLate)
+	}
 	if w := c.Webhooks; w.PollInterval <= 0 || w.Retention <= 0 {
 		add("webhooks", "poll_interval and retention must be positive durations")
 	}
@@ -418,7 +430,7 @@ func (c *Config) validateServing() []string {
 }
 
 // uriPathProblem explains why a database.path with "?", "#" or "%" is refused.
-// Orbit 0.4 and older opened "file:"+path, which SQLite reads as a URI: the
+// Orbit 0.5 and older opened "file:"+path, which SQLite reads as a URI: the
 // name ends at the first "?" or "#" and %xx stands for a byte. Such a database
 // is therefore not in the file the path names, and opening that file would
 // silently start an empty one, so the message says where the data is.
@@ -441,9 +453,9 @@ func uriPathProblem(path string) string {
 	}
 	old = b.String()
 	if old == "" || strings.HasSuffix(old, "/") {
-		return msg // names no file, so 0.4 kept no database there
+		return msg // names no file, so 0.5 kept no database there
 	}
-	return msg + fmt.Sprintf(`: Orbit 0.4 and older read it as a URI and kept this database in %q. `+
+	return msg + fmt.Sprintf(`: Orbit 0.5 and older read it as a URI and kept this database in %q. `+
 		`With Orbit stopped, move that file (and its -wal and -shm files, if any) to a name without these characters, `+
 		`set database.path to it, and keep orbit.secret-key from %q, if there is one, beside it`, old, filepath.Dir(path))
 }

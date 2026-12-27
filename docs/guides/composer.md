@@ -74,9 +74,15 @@ as structured times.
 - Click the date chip to switch between due and start. Remove the chip to dismiss that phrase; the next phrase on
   the line, if any, takes over.
 
+## Repeating
+
+`every …` on the title line makes a task repeat: `every 7 days`, `every 2 weeks`, `every month`, `every mon`, and
+`after done` to count from the moment you finish, and `until` with a day to end it. It shows as a chip that you can change or remove. See
+[repeating.md](repeating.md).
+
 ## Chips and suggestions
 
-Below the editor, chips show what was understood: the date, label values by display name (`High`, not
+Below the editor, chips show what was understood: the date, the repeat rule, label values by display name (`High`, not
 `urgency=high`), people, tags and link hosts. Removing a chip removes its tokens from the text. The text stays the
 single source of truth.
 
@@ -92,6 +98,13 @@ While you type:
 Paste, drop or pick files. Each uploads at once with a progress bar: images show a thumbnail, audio a waveform and
 duration, other files a name and size. Up to 20 per item. Create waits for running uploads. On phones the attach and
 microphone buttons open the system pickers; there is no in-app voice recorder.
+
+## Task or note
+
+The **Task** / **Note** switch beside **Create** says what the item will be. A note is something to keep, such as a
+link, and has no checkmark. The switch starts on the open view's **New items here are** setting
+([views.md](views.md#notes)), and an empty composer starts with that view's starting text. A switch you change stays
+for the next item when you keep the composer open.
 
 ## Keyboard
 
@@ -109,13 +122,15 @@ microphone buttons open the system pickers; there is no in-app voice recorder.
 | `⌘` `Z` | Undo, including a prefill from the command palette. |
 
 In the command palette (`⌘` `K`), typing text offers **Capture: …**. `Enter` opens the composer with the text;
-`⌘` `Enter` creates the item straight away.
+`⌘` `Enter` creates the item straight away. Both put the open view's starting text first.
 
 All shortcuts: [`reference/keyboard-shortcuts.md`](../reference/keyboard-shortcuts.md).
 
 ## Draft and offline
 
-- The draft (text, dismissed date phrases, finished uploads) is kept in the browser across closing and reloading.
+- The draft (text, dismissed date and repeat phrases, finished uploads and Task or Note) is kept in the browser across closing and
+  reloading. Once you have written something it stays a task or a note as shown, also when you reopen it in another
+  view. Text that replaces the draft, such as from a view's **+ Add** or **Capture: …**, follows the open view again.
 - Without a connection, creating an item saves it to the offline queue and shows it in the list as waiting. It is
   created when the connection returns, without its attachments. See [pwa-ios.md](pwa-ios.md#offline).
 

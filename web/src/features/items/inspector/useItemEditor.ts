@@ -5,9 +5,10 @@ import { ApiError, errorMessage } from '@/lib/api/client'
 import { qk } from '@/lib/api/queries'
 import type { Item, PatchItemInput } from '@/lib/api/types'
 import { getItem, updateItem } from '../api'
-import { createSaveQueue, type SaveState } from '../autosave'
+import { createSaveQueue, type SavedListener, type SaveState } from '../autosave'
 import { applyPatch, patchItemInCaches, storeServerItem } from '../cache'
 import { invalidateAfterWrite } from '../mutations'
+import { plainError } from '../repeat'
 import { useItem } from '../queries'
 
 export interface ItemEditor {
@@ -20,8 +21,10 @@ export interface ItemEditor {
   save: SaveState
   conflict: boolean
   /** edit applies a change at once (every cache) and autosaves it; typed text is debounced. */
-  edit: (patch: PatchItemInput, opts?: { immediate?: boolean }) => void
+  edit: (patch: PatchItemInput, opts?: { immediate?: boolean; onSaved?: SavedListener }) => void
   flush: () => Promise<void>
+  /** run makes a change outside the save queue in its turn (Undo, Skip). */
+  run: (action: () => Promise<Item | undefined>) => Promise<void>
   /** Conflict: drop my edits and load the server's version. */
   reload: () => Promise<void>
   /** Conflict: send my edits over the server's version. */
@@ -73,7 +76,7 @@ export function useItemEditor(id: string): ItemEditor {
             qc.setQueryData(qk.item(id), good)
           }
           if (e instanceof ApiError && e.status === 404) void qc.invalidateQueries({ queryKey: qk.item(id) })
-          announce(`Not saved: ${errorMessage(e)}`, 'error')
+          announce(`Not saved: ${plainError(e)}`, 'error')
         },
       }),
     [id, qc],
@@ -99,7 +102,7 @@ export function useItemEditor(id: string): ItemEditor {
   }, [queue])
 
   const edit = React.useCallback(
-    (patch: PatchItemInput, opts?: { immediate?: boolean }) => {
+    (patch: PatchItemInput, opts?: { immediate?: boolean; onSaved?: SavedListener }) => {
       patchItemInCaches(qc, id, (it) => applyPatch(it, patch))
       queue.queue(patch, opts)
       rerender()
@@ -140,6 +143,7 @@ export function useItemEditor(id: string): ItemEditor {
     conflict,
     edit,
     flush: queue.flush,
+    run: queue.run,
     reload,
     overwrite,
     dirty: () => queue.unsaved() !== null,

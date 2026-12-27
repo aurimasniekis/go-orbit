@@ -5,16 +5,18 @@ import type { EditorView } from '@codemirror/view'
 import { Camera, Code, Image, Mic, Paperclip } from 'lucide-react'
 import { Button, IconButton } from '@/components/ui/button'
 import { KbdCombo } from '@/components/ui/kbd'
+import { Segmented } from '@/components/ui/segmented'
 import { announce } from '@/lib/announce'
 import { cn } from '@/lib/utils'
 import { fetchMentions, fetchTags, labelKeysQuery } from './api'
 import { AttachmentStrip } from './AttachmentStrip'
 import { applyChanges, removalChanges, tokenChips, type TokenChip } from './chips'
 import { takePrefill, useComposer, type ComposerIntent } from './composer-store'
-import { analyse } from './create'
+import { analyse, repeatPlan } from './create'
 import type { DatePhrase } from './dates'
 import { ComposerEditor } from './editor/ComposerEditor'
-import { addFiles, dismissDate, draftStore, MAX_ATTACHMENTS, pruneStaleUploads, setDateRole, setDraftText, useDraft } from './state'
+import { kindChoice, type KindChoice } from './editor/extensions'
+import { addFiles, dismissDate, draftStore, followViewKind, holdViewKind, MAX_ATTACHMENTS, pruneStaleUploads, setDateRole, setDraftKind, setDraftText, setRepeatBasis, startDraft, useDraft } from './state'
 import { useLinkPreview } from './link-preview'
 import { TokenChips } from './TokenChips'
 import { useComposerSubmit } from './useCreateItem'
@@ -27,6 +29,11 @@ export interface ComposerProps {
 }
 
 const HINT_ID = 'composer-hint'
+
+const KIND_OPTIONS: { value: 'task' | 'note'; label: string }[] = [
+  { value: 'task', label: 'Task' },
+  { value: 'note', label: 'Note' },
+]
 
 /** useNow ticks every minute so "Today 14:00" stays right while the composer is open. */
 function useNow() {
@@ -59,17 +66,39 @@ export default function Composer({ mobile, intent, onPopupCloser }: ComposerProp
   const seq = useComposer((s) => s.seq)
   const submit = useComposerSubmit()
 
-  // A prefill (the palette's "Capture: …") replaces the text as an edit, so
-  // ⌘Z brings back the draft it replaced.
-  React.useEffect(() => {
-    const v = view.current
-    if (!v) return
-    const t = takePrefill()
-    if (t === null || t === v.state.doc.toString()) return
-    v.dispatch({ changes: { from: 0, to: v.state.doc.length, insert: t }, selection: { anchor: t.length } })
-  }, [seq, viewReady])
+  const defaults = useComposer((s) => s.defaults)
+  const chosenKind = useDraft((s) => s.kind)
+  const viewKind = useDraft((s) => s.viewKind)
+  const kind = chosenKind ?? viewKind ?? defaults.kind
 
-  const analysis = React.useMemo(() => analyse(text, now, dismissed), [text, now, dismissed])
+  // A prefill (the palette's "Capture: …") replaces the text as an edit, so
+  // ⌘Z brings back the draft it replaced. Without one, an untouched draft
+  // starts with the view's text.
+  const replaceText = React.useCallback((t: string, before?: KindChoice) => {
+    const v = view.current
+    if (!v || t === v.state.doc.toString()) return
+    v.dispatch({
+      changes: { from: 0, to: v.state.doc.length, insert: t },
+      selection: { anchor: t.length },
+      effects: before ? kindChoice.of({ from: before, to: {} }) : undefined,
+    })
+  }, [])
+  React.useEffect(() => {
+    if (!view.current) return
+    const prefill = takePrefill()
+    const { kind, viewKind } = draftStore.state
+    // What replaces the draft follows this view, not an earlier draft's kind.
+    if (prefill !== null) followViewKind()
+    const start = startDraft(defaults.text)
+    const t = prefill ?? start
+    if (t !== null) replaceText(t, prefill !== null ? { kind, viewKind } : undefined)
+  }, [seq, viewReady, defaults.text, replaceText])
+
+  React.useEffect(() => holdViewKind(defaults.kind), [text, uploads.length, seq, defaults.kind])
+
+  const repeatBases = useDraft((s) => s.repeatBases)
+  const analysis = React.useMemo(() => analyse(text, now, dismissed, kind !== 'note'), [text, now, dismissed, kind])
+  const repeat = repeatPlan(analysis, now, roles, repeatBases)
   const chips = React.useMemo(() => tokenChips(analysis.parsed.tokens), [analysis])
   const firstUrl = chips.find((c) => c.kind === 'url')?.value
   const preview = useLinkPreview(firstUrl)
@@ -91,9 +120,19 @@ export default function Composer({ mobile, intent, onPopupCloser }: ComposerProp
   }, [])
 
   const onSubmit = (keepOpen: boolean) => {
+    const chosen = draftStore.state.kind
     const r = submit(keepOpen)
     if (!r.ok) setError(r.error)
-    else if (keepOpen) view.current?.focus()
+    else if (keepOpen) {
+      // The next item starts like the first.
+      const start = startDraft(defaults.text)
+      if (start !== null) {
+        setDraftText(start)
+        replaceText(start)
+      }
+      if (chosen) setDraftKind(chosen)
+      view.current?.focus()
+    }
     return true
   }
 
@@ -116,7 +155,7 @@ export default function Composer({ mobile, intent, onPopupCloser }: ComposerProp
     v.focus()
   }
 
-  const marksVersion = `${keysAt}:${dismissed.join('\u0000')}`
+  const marksVersion = `${keysAt}:${kind}:${dismissed.join('\u0000')}`
 
   // Hidden pickers; the buttons below forward to them.
   const fileInput = React.useRef<HTMLInputElement>(null)
@@ -154,7 +193,12 @@ export default function Composer({ mobile, intent, onPopupCloser }: ComposerProp
     >
       <div className={cn('flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain', mobile ? 'px-4 pt-1 pb-3' : 'px-5 pt-1 pb-4')}>
         <ComposerEditor
-          context={{ labelKeys: () => labelKeys, dismissedDates: () => draftStore.state.dismissedDates, now: () => new Date() }}
+          context={{
+            labelKeys: () => labelKeys,
+            dismissedDates: () => draftStore.state.dismissedDates,
+            now: () => new Date(),
+            repeats: () => (draftStore.state.kind ?? draftStore.state.viewKind ?? defaults.kind) !== 'note',
+          }}
           completions={{ labelKeys: () => labelKeys, tags: fetchTags, mentions: fetchMentions }}
           onSubmit={onSubmit}
           onFiles={onFiles}
@@ -185,6 +229,9 @@ export default function Composer({ mobile, intent, onPopupCloser }: ComposerProp
           chips={chips}
           date={date}
           dateRole={dateRole}
+          repeat={analysis.repeat && repeat ? { phrase: analysis.repeat, plan: repeat } : undefined}
+          onDismissRepeat={(key) => dismissDate(key)}
+          onRepeatBasis={setRepeatBasis}
           now={now}
           labelKeys={labelKeys}
           onRemove={removeChip}
@@ -204,7 +251,7 @@ export default function Composer({ mobile, intent, onPopupCloser }: ComposerProp
         </p>
       )}
 
-      <div className={cn('flex shrink-0 items-center gap-1 border-t border-subtle', mobile ? 'px-3 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]' : 'px-4 py-3')}>
+      <div className={cn('flex shrink-0 flex-wrap items-center border-t border-subtle', mobile ? 'gap-0.5 px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]' : 'gap-1 px-4 py-3')}>
         {mobile ? (
           <>
             <IconButton label="Take a photo" icon={<Camera />} onClick={() => cameraInput.current?.click()} tooltip={false} />
@@ -223,10 +270,14 @@ export default function Composer({ mobile, intent, onPopupCloser }: ComposerProp
             </span>
           </>
         )}
-        <Button variant="primary" size={mobile ? 'lg' : 'md'} className="ml-auto" onClick={() => onSubmit(false)} aria-disabled={uploading || undefined}>
-          {uploading ? 'Uploading…' : 'Create'}
-          {!mobile && <KbdCombo combo="mod+enter" className="[&_kbd]:border-transparent [&_kbd]:bg-canvas/25 [&_kbd]:text-on-accent" />}
-        </Button>
+        {/* One group, so a narrow screen wraps it instead of overflowing. */}
+        <div className="ml-auto flex items-center gap-1">
+          <Segmented label="Kind" value={kind} onValueChange={setDraftKind} options={KIND_OPTIONS} className="pointer-coarse:[&_button]:h-11" />
+          <Button variant="primary" size={mobile ? 'lg' : 'md'} className={mobile ? 'px-3' : undefined} onClick={() => onSubmit(false)} aria-disabled={uploading || undefined}>
+            {uploading ? 'Uploading…' : 'Create'}
+            {!mobile && <KbdCombo combo="mod+enter" className="[&_kbd]:border-transparent [&_kbd]:bg-canvas/25 [&_kbd]:text-on-accent" />}
+          </Button>
+        </div>
       </div>
 
       <input ref={fileInput} type="file" multiple hidden onChange={pick} tabIndex={-1} aria-hidden="true" />

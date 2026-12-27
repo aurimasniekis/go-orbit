@@ -123,9 +123,9 @@ func (e *Error) extensions(requestID string) map[string]any {
 		out["request_id"] = requestID
 	}
 	if e.code == codeCSRF {
-		// Web bundles up to 0.4 replay their offline queue with this code read
+		// Web bundles up to 0.5 replay their offline queue with this code read
 		// from the old envelope: without it they drop the change instead of
-		// fetching a new token. Deprecated; remove once 0.4 is long gone.
+		// fetching a new token. Deprecated; remove once 0.5 is long gone.
 		out["error"] = LegacyError{Code: e.code, Message: e.message}
 	}
 	return out

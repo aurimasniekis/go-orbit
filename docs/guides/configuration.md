@@ -104,10 +104,10 @@ Logs go to standard error. Values that look like secrets are replaced by `[REDAC
 `database.path` is a plain file path. It must not contain `?`, `#` or `%`, or start with `:` or `file:`; `orbit config check`
 and every command that reads the configuration refuse such a path.
 
-Orbit 0.4 and older read the path as a SQLite URI: the name ended at the first `?` or `#`, and `%xx` stood for a byte. If
+Orbit 0.5 and older read the path as a SQLite URI: the name ended at the first `?` or `#`, and `%xx` stood for a byte. If
 your path has one of these characters, the data is therefore not in the file it names:
 
-| `database.path` | Where 0.4 and older kept the database |
+| `database.path` | Where 0.5 and older kept the database |
 |---|---|
 | `data/a#b.db` | `data/a` |
 | `data/a%20b.db` | `data/a b.db` |
@@ -255,6 +255,15 @@ See [Secrets](#secrets) above and [security.md](security.md#secrets-at-rest).
 | `trash.retention`<br>`ORBIT_TRASH_RETENTION` | `720h` | How long a deleted item stays in its owner's trash before it is deleted for good, with its attachments. At least 1h. |
 
 The purge runs hourly. Durations use Go syntax (`720h` is 30 days; `d` is not a unit).
+
+## `repeat`
+
+| Key and environment variable | Default | Meaning |
+|---|---|---|
+| `repeat.all_day_late`<br>`ORBIT_REPEAT_ALL_DAY_LATE` | `next` | What an all-day item on the `schedule` basis gets when it is finished late on a day of its pattern: `next` (today counts as covered; the next item is after today) or `today` (the next item is due today). |
+
+Finishing last Monday's weekly item this Monday gives next Monday with `next`, and this Monday with `today`. See
+[repeating items](../contracts/core-api.md#repeating-items).
 
 ## `push`
 

@@ -222,3 +222,7 @@ links:
 trash:
   # How long a deleted item stays in its owner's trash before it is deleted for good, with its attachments. At least 1h.
   retention: 720h
+
+repeat:
+  # What an all-day item on the schedule basis gets when it is finished late on a day of its pattern: next (today counts as covered; the next item is after today) or today (the next item is due today).
+  all_day_late: next

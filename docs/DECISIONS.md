@@ -197,6 +197,30 @@ per user; their filter is shared.
 changing everyone's view.
 **Rejected.** Hard-coded smart views in the UI.
 
+### An item is a task or a note
+**Decision.** `items.kind` is `task` or `note`. A note is never done or in progress; every write path refuses it in
+the item service. The built-in Today view shows a note on its own day only and Anytime leaves notes out; the
+migration changes each of those filters only while it is still the seeded text.
+**Why.** "No checkmark" describes the item, so it holds in every view, in search, in notifications and over MCP.
+**Rejected.** A view option that hides the checkmark (the item could still be completed everywhere else) and a
+reserved label (a typo would change behaviour).
+
+### Finishing a repeating item creates the next one
+**Decision.** A repeating item is an ordinary item with a rule (`repeat`). Finishing or skipping it creates the next
+item in the same transaction, linked by `repeat_prev_id`, which a unique index keeps to one next item. The pattern is
+counted from the item's dates when the rule was saved (`repeat_anchor`) and the slot it gave each item
+(`repeat_slot`), not from the current due date, though the current date is never given again. Whether an all-day item finished late also covers today's slot is the server setting `repeat.all_day_late`,
+`next` (covered) by default. Missed slots give one next item, on the next future slot. The next item's
+attachments are new rows that name the same stored files; the purge removes a file with its last row. Reopening deletes
+the next item only if nobody has touched it ([core-api.md](contracts/core-api.md#repeating-items)).
+**Why.** Each occurrence is a real item, with its own history, reminders, notes and calendar event, so lists, filters,
+views and assistants need nothing new. One transaction and one index mean that no path can lose or double an occurrence.
+An anchor avoids drift (31 January, 28 February, 31 March) and lets one occurrence be moved by hand. Sharing files
+costs no space for a file that is carried along for years.
+**Rejected.** Moving the date of one everlasting item, which loses the history; creating occurrences ahead of time or by
+a timer, which piles up what was missed; RRULE text, which allows far more than the UI can explain and cannot say
+"counted from when it was done"; copying the files.
+
 ### The Inbox is "not triaged yet"
 **Decision.** An item is in the Inbox while `triaged_at` is empty. Items from an assistant, Pulse, Telegram or the
 API start untriaged; items from the browser start triaged.
@@ -355,7 +379,7 @@ after it, while other tabs, upload links and calendar connections, which name th
 to a request that was sent with the old cookie can arrive after the new cookie: clearing it there would sign the user out.
 **Rejected.** go-x's default hasher, which refuses every existing cookie; replacing the session at every confirmation;
 clearing the cookie on refusal, which saves a lookup per request of a signed-out browser and has that race; accepting the
-CSRF tokens of 0.4 for a while, which needs a secret in a column that is not meant for one.
+CSRF tokens of 0.5 for a while, which needs a secret in a column that is not meant for one.
 
 ### API tokens are go-x auth/token
 **Decision.** Issue, check, list and revoke are go-x `auth/token` over `auth/sqlstore`; grants, root, the limit to the
@@ -408,7 +432,7 @@ widening what a calendar account can reach.
 `keyring`: one data key per purpose, stored in the database and wrapped by `secrets.key`. Secrets it only verifies
 are hashed. Operator secrets come from the environment or a file, never the YAML file or the command line. When no
 key is configured, one is generated beside the database. A start with another key than the stored secrets' is refused.
-On the upgrade from 0.4 and older, the database file is rewritten with `VACUUM`, which needs up to twice
+On the upgrade from 0.5 and older, the database file is rewritten with `VACUUM`, which needs up to twice
 its size in free disk space. A failed `VACUUM` is warned about and tried again at the next start; it does not stop the
 server.
 **Why.** A database copy alone does not reveal third-party credentials or authenticators, and a first start needs no
@@ -460,5 +484,5 @@ every client that reads the name; separate `icon_color`/`icon_rotate`/`icon_flip
 
 ## Parked
 
-Not decided against; left out of this version: sub-items, recurring items, S3-compatible attachment storage, a light
+Not decided against; left out of this version: sub-items, S3-compatible attachment storage, a light
 theme, HEIC and PDF thumbnails, two-way calendar sync, background geofencing through a native wrapper.

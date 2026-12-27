@@ -26,6 +26,55 @@ var (
 
 func ms(t time.Time) int64 { return t.UnixMilli() }
 
+// today() ± days(n) and weeks(n) step by local calendar days, so they land on
+// midnight across a clock change; now() and other durations are elapsed time.
+func TestCalendarDays(t *testing.T) {
+	at := func(m time.Month, d, h int) time.Time { return time.Date(2027, m, d, h, 0, 0, 0, vilnius) }
+	santiago, err := time.LoadLocation("America/Santiago")
+	if err != nil {
+		t.Fatal(err)
+	}
+	west := func(m time.Month, d, h int) time.Time { return time.Date(2027, m, d, h, 0, 0, 0, santiago) }
+	for _, tc := range []struct {
+		name string
+		now  time.Time
+		expr string
+		want time.Time
+	}{
+		{"25 hour day", at(10, 31, 12), "today() + days(1)", at(11, 1, 0)},
+		{"25 hour day, week", at(10, 31, 12), "today() + weeks(1)", at(11, 7, 0)},
+		{"back over 25 hours", at(11, 1, 12), "today() - days(1)", at(10, 31, 0)},
+		{"23 hour day", at(3, 28, 12), "today() + days(1)", at(3, 29, 0)},
+		{"23 hour day, week", at(3, 28, 12), "today() + weeks(1)", at(4, 4, 0)},
+		{"back over 23 hours", at(3, 29, 12), "today() - days(1)", at(3, 28, 0)},
+		{"ordinary day", at(12, 8, 12), "today() + days(1)", at(12, 9, 0)},
+		{"duration first", at(10, 31, 12), "days(1) + today()", at(11, 1, 0)},
+		{"summed durations", at(10, 31, 12), "today() + (days(2) - days(1))", at(11, 1, 0)},
+		{"negative days", at(11, 1, 12), "today() + days(-1)", at(10, 31, 0)},
+		{"negated days", at(11, 1, 12), "today() + -days(1)", at(10, 31, 0)},
+		{"there and back", at(10, 31, 12), "today() + days(1) - days(1)", at(10, 31, 0)},
+		{"hours after days", at(10, 31, 12), "today() + days(1) + hours(2)", at(11, 1, 2)},
+		{"hours before days", at(10, 31, 12), "today() + hours(2) + days(1)", at(11, 1, 2)},
+		{"hours are elapsed", at(10, 31, 12), "today() + hours(24)", at(10, 31, 23)},
+		{"half a day is 12 hours", at(10, 30, 12), "today() + days(1.5)", at(10, 31, 0).Add(12 * time.Hour)},
+		{"now is elapsed", at(10, 31, 0), "now() + days(1)", at(10, 31, 23)},
+		// On 2027-09-05 the clocks in Santiago go from 00:00 to 01:00.
+		{"no midnight tomorrow", west(9, 4, 12), "today() + days(1)", west(9, 5, 1)},
+		{"no midnight today", west(9, 5, 12), "today() + days(0)", west(9, 5, 1)},
+		{"the day after", west(9, 5, 12), "today() + days(1)", west(9, 6, 0)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w, err := query.Compile("created_at < "+tc.expr, query.Env{Now: tc.now, Loc: tc.now.Location()})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(w.Args) != 1 || w.Args[0] != ms(tc.want) {
+				t.Fatalf("%s = %v, want %d (%s)", tc.expr, w.Args, ms(tc.want), tc.want)
+			}
+		})
+	}
+}
+
 func TestCompileSQL(t *testing.T) {
 	for _, tc := range []struct {
 		name, expr, sql string
@@ -81,6 +130,7 @@ func TestCompileSQL(t *testing.T) {
 		{"bool compare", `has_place == false`, "(i.place IS NOT NULL) = (0)", nil},
 		{"has_reminders", `has_reminders`, "EXISTS (SELECT 1 FROM reminders r WHERE r.item_id = i.id)", nil},
 		{"all_day", `all_day`, "i.all_day = 1", nil},
+		{"repeats", `!repeats`, "NOT (i.repeat IS NOT NULL)", nil},
 		{"literal true", `true`, "1", nil},
 		{"owner me", `owner == me()`, "i.owner_id = ?", []any{"usr_a"}},
 		{"owner username", `owner != "partner"`, "NOT (i.owner_id IS (SELECT id FROM users WHERE username = ? COLLATE NOCASE))", []any{"partner"}},

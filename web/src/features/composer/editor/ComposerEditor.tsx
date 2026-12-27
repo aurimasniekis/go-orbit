@@ -2,8 +2,8 @@ import * as React from 'react'
 import { EditorSelection } from '@codemirror/state'
 import { EditorView } from '@codemirror/view'
 import { cn } from '@/lib/utils'
-import { draftStore, setDraftText } from '../state'
-import { composerExtensions, refreshMarks, type ComposerContext, type CompletionDeps } from './extensions'
+import { draftStore, setDraftText, setKindChoice } from '../state'
+import { composerExtensions, kindChoice, refreshMarks, type ComposerContext, type CompletionDeps } from './extensions'
 
 export interface ComposerEditorProps {
   context: ComposerContext
@@ -45,6 +45,7 @@ export function ComposerEditor({ context, completions, onSubmit, onFiles, marksV
             labelKeys: () => live.current.context.labelKeys(),
             dismissedDates: () => live.current.context.dismissedDates(),
             now: () => live.current.context.now(),
+            repeats: () => live.current.context.repeats?.() ?? true,
           },
           completions: {
             labelKeys: () => live.current.completions.labelKeys(),
@@ -57,6 +58,8 @@ export function ComposerEditor({ context, completions, onSubmit, onFiles, marksV
         }),
         EditorView.updateListener.of((u) => {
           if (u.docChanged) setDraftText(u.state.doc.toString())
+          // After the text: the store must not be seen with the old text, or it would be written back.
+          for (const tr of u.transactions) for (const e of tr.effects) if (e.is(kindChoice)) setKindChoice(e.value.to)
         }),
       ],
     })

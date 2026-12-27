@@ -29,6 +29,7 @@ func wireCore(a *App, s *Services) error {
 	d := s.Deps
 	s.Items = items.New(d)
 	s.Items.TrashRetention = a.Cfg.Trash.Retention
+	s.Items.AllDayLateToday = a.Cfg.Repeat.AllDayLate == "today"
 	s.Labels = labels.New(d)
 	s.Views = views.New(d)
 	s.Attachments = attachments.New(d, blob.Local{Dir: a.Cfg.Storage.Path}, a.Cfg.Storage.MaxUploadBytes, a.outbound.Attachments, a.Log)

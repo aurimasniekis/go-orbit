@@ -28,6 +28,8 @@ import (
 	"github.com/expr-lang/expr/ast"
 	"github.com/expr-lang/expr/file"
 	"github.com/expr-lang/expr/parser"
+
+	"github.com/aurimasniekis/go-orbit/internal/platform/clock"
 )
 
 // MaxLength bounds the length of a filter expression in bytes.
@@ -68,6 +70,7 @@ var LabelKeyRE = regexp.MustCompile(`^[a-z][a-z0-9_]{0,31}$`)
 
 // Enumerations checked when a filter compares them with a literal.
 var (
+	Kinds        = []string{"task", "note"}
 	Statuses     = []string{"open", "in_progress", "done", "archived"}
 	Sources      = []string{"user", "mcp", "pulse", "telegram", "api"}
 	Visibilities = []string{"private", "household"}
@@ -152,6 +155,14 @@ type val struct {
 	key string
 	// set describes tags or mentions for kSet.
 	setTable, setCol string
+	// days is the whole-day part of a duration built from days() and weeks();
+	// c includes it as 24 hours each.
+	days int
+	// today marks a constant time counted from today(): midnight today plus
+	// dayOff local calendar days plus msOff milliseconds.
+	today  bool
+	dayOff int
+	msOff  int64
 	// list holds list literal elements (string or float64).
 	list []any
 	node ast.Node
@@ -191,6 +202,7 @@ type column struct {
 var columns = map[string]column{
 	"title":        {sql: "i.title", k: kString},
 	"body":         {sql: "i.body_md", k: kString},
+	"kind":         {sql: "i.kind", k: kString, enum: Kinds},
 	"status":       {sql: "i.status", k: kString, enum: Statuses},
 	"source":       {sql: "i.source", k: kString, enum: Sources},
 	"visibility":   {sql: "i.visibility", k: kString, enum: Visibilities},
@@ -210,6 +222,7 @@ func boolFields() map[string]string {
 		"has_place":       "i.place IS NOT NULL",
 		"has_reminders":   HasRemindersSQL,
 		"all_day":         "i.all_day = 1",
+		"repeats":         "i.repeat IS NOT NULL",
 	}
 }
 
@@ -358,7 +371,7 @@ func (c *compiler) unary(x *ast.UnaryNode) (val, error) {
 			return v, nil
 		}
 		if v.isConst && v.k == kDuration {
-			v.c = -v.c.(int64)
+			v.c, v.days = -v.c.(int64), -v.days
 			return v, nil
 		}
 		return val{}, c.errf(x, "unary minus only applies to number literals and durations")
@@ -387,9 +400,7 @@ func (c *compiler) call(n ast.Node, name string, args []ast.Node) (val, error) {
 		if err := arity(0); err != nil {
 			return val{}, err
 		}
-		t := c.env.Now.In(c.env.Loc)
-		start := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, c.env.Loc)
-		return val{k: kTime, isConst: true, c: start.UnixMilli(), node: n}, nil
+		return val{k: kTime, isConst: true, today: true, c: c.dayStart(0), node: n}, nil
 	case "me":
 		if err := arity(0); err != nil {
 			return val{}, err
@@ -411,7 +422,15 @@ func (c *compiler) call(n ast.Node, name string, args []ast.Node) (val, error) {
 		if math.Abs(f) > 100000 {
 			return val{}, c.errf(args[0], "%s() is out of range", name)
 		}
-		return val{k: kDuration, isConst: true, c: int64(f * float64(unit/time.Millisecond)), node: n}, nil
+		d := val{k: kDuration, isConst: true, c: int64(f * float64(unit/time.Millisecond)), node: n}
+		// A fraction of a day stays a fixed number of hours.
+		switch name {
+		case "days":
+			d.days = int(f)
+		case "weeks":
+			d.days = int(f * 7)
+		}
+		return d, nil
 	}
 	return val{}, c.errf(n, "unknown function %s(); use now(), today(), me(), minutes(n), hours(n), days(n) or weeks(n)", name)
 }
@@ -460,6 +479,14 @@ func concat(a ...[]any) []any {
 	return out
 }
 
+// dayStart is midnight, in the configured timezone, offset calendar days
+// from today, or the first instant of a day whose midnight a clock change
+// skips.
+func (c *compiler) dayStart(offset int) int64 {
+	t := c.env.Now.In(c.env.Loc)
+	return clock.Date(t.Year(), t.Month(), t.Day()+offset, 0, 0, 0, 0, c.env.Loc).UnixMilli()
+}
+
 // arith handles time and duration arithmetic.
 func (c *compiler) arith(x *ast.BinaryNode) (val, error) {
 	l, err := c.node(x.Left)
@@ -477,12 +504,21 @@ func (c *compiler) arith(x *ast.BinaryNode) (val, error) {
 	switch {
 	case l.k == kTime && r.k == kDuration && r.isConst:
 		d := sign * r.c.(int64)
+		if l.today {
+			// Whole days are calendar days, which a clock change makes 23
+			// or 25 hours long; the rest is elapsed time.
+			days := int(sign) * r.days
+			l.dayOff += days
+			l.msOff += d - int64(days)*int64(24*time.Hour/time.Millisecond)
+			l.c, l.node = c.dayStart(l.dayOff)+l.msOff, x
+			return l, nil
+		}
 		if l.isConst {
 			return val{k: kTime, isConst: true, c: l.c.(int64) + d, node: x}, nil
 		}
 		return val{k: kTime, sql: "(" + l.sql + " + ?)", args: concat(l.args, []any{d}), nullable: l.nullable, field: l.field, node: x}, nil
 	case l.k == kDuration && r.k == kDuration && l.isConst && r.isConst:
-		return val{k: kDuration, isConst: true, c: l.c.(int64) + sign*r.c.(int64), node: x}, nil
+		return val{k: kDuration, isConst: true, c: l.c.(int64) + sign*r.c.(int64), days: l.days + int(sign)*r.days, node: x}, nil
 	case l.k == kDuration && r.k == kTime && x.Operator == "+":
 		return c.arith(&ast.BinaryNode{Operator: "+", Left: x.Right, Right: x.Left})
 	}

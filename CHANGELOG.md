@@ -42,7 +42,7 @@ and changed client secrets back (see the upgrade guide). What changes:
 - Authorization codes (`orb_ac_`) and request ids (`orb_rq_`) have a prefix now, and are redacted from logs.
 
 **The first start converts the migrations table** and, by default, writes a `.pre-<version>.bak` copy first. Going back
-to 0.4 or older after that is not supported: restore a backup made before the upgrade
+to 0.5 or older after that is not supported: restore a backup made before the upgrade
 (see the upgrade guide).
 
 **The first start also seals stored secrets again**, after the backup copy, and seals authenticator (TOTP) secrets,
@@ -71,7 +71,7 @@ the new version works.
   `Error` and `ErrorInfo`.
 - **MCP tool errors** keep their shape, codes and messages, with two changes: field entries lost `location` (as above),
   and a rate-limited call has new wording and a `retry_after` member (seconds).
-- **`orbit mcp stdio` from 0.4.1 and older** loses the reason for every tool error against this server: update `orbit`
+- **`orbit mcp stdio` from 0.5.0 and older** loses the reason for every tool error against this server: update `orbit`
   on every machine that runs the bridge.
 - **Open web UI tabs** loaded before the upgrade show "Request failed (HTTP …)" instead of the reason until they are
   reloaded. Changes queued offline before the upgrade are sent as usual.
@@ -96,7 +96,7 @@ the new version works.
 
 - **Live updates** (`GET /api/v1/watch`) have a new format, asked for with `?live=1` or `?after=<seq>`: `type` instead of
   `kind`, `at` in Unix milliseconds, `scope`, and the events `position`, `gap` and `end`. Without these parameters the
-  stream keeps the 0.4 format, so tabs open during the upgrade go on updating; a later version removes that.
+  stream keeps the 0.5 format, so tabs open during the upgrade go on updating; a later version removes that.
 - An open live stream follows a changed role at once: a user who loses `automations.manage` is no longer told about
   webhook deliveries, and one who gains it is. Before, the role at the start of the stream counted.
 - The tables `event_outbox` and `changes` have new columns, which matters only if you read the database yourself. Waiting
@@ -146,7 +146,7 @@ the new version works.
   `192.88.99.0/24` are refused by default.
 - Applied migrations are recorded with a checksum; a migration file that changed after it was applied is refused at
   start. The old table is kept as `schema_migrations_v0`.
-- `database.path` may not contain `?`, `#` or `%`, or start with `:` or `file:`. Orbit 0.4 and older read the path as
+- `database.path` may not contain `?`, `#` or `%`, or start with `:` or `file:`. Orbit 0.5 and older read the path as
   a URI: they cut it at `?` or `#` and decoded `%xx`, so with `data/a#b.db` the data is in `data/a`, and with
   `data/a%20b.db` in `data/a b.db`. With Orbit stopped, move that file (and its `-wal` and `-shm` files) to a name
   without these characters before you start the new version.
@@ -206,10 +206,59 @@ the new version works.
   `migrate` refuses at once. Windows has no such check: stop the old server yourself.
 - `orbit admin` says that a file which is not an Orbit database is not one, instead of that it needs an upgrade, and
   names `orbit migrate` when it cannot read a database.
-- `orbit admin` no longer upgrades an existing database: with migrations pending, or secrets of 0.4 and older not yet
+- `orbit admin` no longer upgrades an existing database: with migrations pending, or secrets of 0.5 and older not yet
   sealed, it refuses and changes nothing, so a command from a newer version cannot break a server that still runs. It
   leaves re-sealing and the `VACUUM` to `serve` and `migrate`. Orbit 0.4.1 and older hold no database lock: stop them
   yourself before you run `serve` or `migrate`.
+- `orbit demo` checks, as `serve` does, whether another process has the database open before it upgrades the database,
+  and refuses to change a database that another process holds.
+- A database whose audit log tables are missing, although its migrations are recorded as applied, refuses to start and
+  says to restore a backup. It used to say to run `orbit migrate`, which cannot help.
+- A client that hangs up while its API token is checked no longer logs an error for the request.
+- An upload link whose credential cannot be checked answers 500 instead of 403 `upload_link_revoked` and is not used
+  up, so the same request can be repeated. Only a revoked token, grant or session gets the revoked code.
+- Orbit tokens whose public id ends in `ghp`, `gho`, `ghu`, `ghs` or `ghr` are redacted whole in logs and audit details,
+  not only in part.
+
+## 0.5.0 - 2026-12-28
+
+### Features
+
+- Items can repeat (`repeat`): every few days, weeks, months or years on a fixed schedule, or counted from when they were
+  finished. Finishing one, from anywhere, creates the next with the same details, offset reminders and files; the files
+  are shared, not copied. `skip-item` (MCP `skip_item`) moves on without doing it, and reopening takes the next one
+  back if nobody has changed it. It works in the API, MCP and Pulse rules, with a `repeats` filter field.
+  `repeat.all_day_late` sets whether an all-day item finished late on a day of its pattern
+  is next due after today (`next`, the default) or today (`today`).
+- In the web app: a **Repeat** setting in the item panel, `every …` phrases in the composer (with `after done`), a
+  repeat icon in the lists, **Skip this time** and **Stop repeating**, and Undo after finishing. In the composer,
+  `until` with a day sets the last date. Ticking one offline shows the next item once it syncs.
+- Items are tasks or notes (`kind`). A note is something to keep that is never done: it is `open` or `archived`, is
+  not in Anytime or on the app badge, shows in Today only on its own date, and its notifications have no Done action.
+  `kind` works in the API, capture, MCP, filters and Pulse rules. Existing items are tasks.
+- In the web app a note shows a link or note icon instead of the checkmark. Items convert both ways from the menu and
+  the item panel; the composer has a Task/Note switch; a view can make new items notes, with an optional starting
+  text, and turn the items already in it into notes. New "Notes & links" view template.
+- The built-in Today and Anytime filters are updated for notes only if nobody has edited them. If you edited
+  Anytime, add `&& kind == "task"`. If you edited Today, wrap your date condition as
+  `((kind == "task" && (…your condition…)) || (kind == "note" && ((due_at >= today() && due_at < today() + days(1)) || (start_at >= today() && start_at < today() + days(1)))))`.
+
+### Upgrade notes
+
+- Two database migrations (item kind and repeat) apply when `orbit serve` starts, or with `orbit migrate`. By default
+  Orbit first writes a copy of the database (`<database.path>.pre-<version>.bak`); an older version cannot open the
+  upgraded database. See the upgrade guide (`docs/guides/upgrade.md`).
+- New optional setting `repeat.all_day_late` (`next` by default).
+- If you edited the built-in Today or Anytime filter, see "Items are tasks or notes" above.
+
+### Fixes
+
+- Toasts are shown above open sheets and dialogs, and using a toast's **Undo** no longer closes what is behind it.
+- In the item panel, a change that fails to save no longer takes with it what you typed while it was being sent.
+- In filters, `today() + days(n)` and `weeks(n)` (and `-`) now count calendar days, not periods of 24 hours. This
+  affects every view that uses them, the built-in Today view included: on the days the clocks change, Today no longer
+  misses items due in the last hour or shows items of the next day. `now() + days(n)` is unchanged.
+  Where the clocks change at midnight, a day starts at its first instant (01:00), not at 23:00 the evening before.
 - A date-time whose UTC value is outside years 0000-9999 (for example `9999-12-31T23:59:59-10:00`) is refused with
   a validation error. It used to be saved, after which every response containing it failed. An item already stored
   this way can be read again (its time shows clamped to the nearest end of the range), edited and deleted. Any
@@ -234,15 +283,6 @@ the new version works.
   from the Trash missing from Anytime). Restored lists show at once and are fetched again.
 - Offline cache: a list whose refetch failed (the server cannot be reached) stays in the stored copy with its last
   loaded data, so it is still there after a reload.
-- `orbit demo` checks, as `serve` does, whether another process has the database open before it upgrades the database,
-  and refuses to change a database that another process holds.
-- A database whose audit log tables are missing, although its migrations are recorded as applied, refuses to start and
-  says to restore a backup. It used to say to run `orbit migrate`, which cannot help.
-- A client that hangs up while its API token is checked no longer logs an error for the request.
-- An upload link whose credential cannot be checked answers 500 instead of 403 `upload_link_revoked` and is not used
-  up, so the same request can be repeated. Only a revoked token, grant or session gets the revoked code.
-- Orbit tokens whose public id ends in `ghp`, `gho`, `ghu`, `ghs` or `ghr` are redacted whole in logs and audit details,
-  not only in part.
 
 ## 0.4.1 - 2026-12-20
 

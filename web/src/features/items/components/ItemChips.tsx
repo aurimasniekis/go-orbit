@@ -1,16 +1,30 @@
 import type { ReactNode } from 'react'
-import { Bell, CalendarClock, CloudUpload, Link2, Paperclip, Sparkles } from 'lucide-react'
+import { Bell, CalendarClock, CloudUpload, Link2, Paperclip, Repeat, Sparkles } from 'lucide-react'
 import { Chip } from '@/components/ui/chip'
 import { Tooltip } from '@/components/ui/tooltip'
 import type { Item, LabelKey } from '@/lib/api/types'
 import { isPendingItem } from '@/lib/offline/items'
 import { cn } from '@/lib/utils'
 import { formatFull, formatRelative, formatWhen, isOverdue } from '../dates'
+import { canBeOverdue, isFinished } from '../notes'
+import { describeRule } from '../repeat'
 import { keyName, labelValue, SOURCE_META } from '../labels'
 import { linkHost, linkSite, linkTitle, safeHref } from '../links'
 import { placeLabel } from '../places'
 import { PlaceChip } from './PlaceChip'
 import { formatReminderWhen, nextReminder } from '../reminders'
+
+/** RepeatMarker is the small icon of a repeating item; the rule is its text for screen readers and on hover. */
+export function RepeatMarker({ item, className }: { item: Pick<Item, 'repeat'>; className?: string }) {
+  if (!item.repeat) return null
+  const text = `Repeats ${describeRule(item.repeat)}`
+  return (
+    <span title={text} data-repeat-marker="" className={cn('inline-flex h-5 shrink-0 items-center text-muted', className)}>
+      <Repeat className="size-3.5" strokeWidth={1.75} aria-hidden="true" />
+      <span className="sr-only">{text}</span>
+    </span>
+  )
+}
 
 export interface ItemChipsProps {
   item: Item
@@ -50,8 +64,7 @@ export interface ItemChipsProps {
  * the source chip. Board, table and gallery layouts reuse it.
  */
 export function ItemChips({ item, labelKeys, labels = true, tags = true, source = true, files = true, hideLabel, due = 'always', place = true, placeLink = true, reminders = true, links = false, lead, now = new Date(), className }: ItemChipsProps) {
-  const done = item.status === 'done' || item.status === 'archived'
-  const overdue = !done && isOverdue(item.due_at, { now, allDay: item.all_day })
+  const overdue = canBeOverdue(item) && isOverdue(item.due_at, { now, allDay: item.all_day })
   const labelEntries = Object.entries(item.labels)
     .filter(([k]) => k !== hideLabel && (labels === true || labels.has(k)))
     .sort(([a], [b]) => (labelKeys.get(a)?.position ?? 1e9) - (labelKeys.get(b)?.position ?? 1e9) || a.localeCompare(b))
@@ -78,6 +91,8 @@ export function ItemChips({ item, labelKeys, labels = true, tags = true, source 
         </Chip>
       </Tooltip>
     ),
+    // A finished item keeps its rule, but only the live one of the series repeats.
+    !isFinished(item) && item.repeat && <RepeatMarker key="repeat" item={item} />,
     next && (
       <Tooltip key="reminder" content={`Reminder · ${formatFull(next.at)} · ${formatRelative(next.at, now)}`}>
         <Chip tone="time" icon={Bell}>

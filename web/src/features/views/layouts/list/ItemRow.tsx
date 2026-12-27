@@ -1,12 +1,13 @@
 import * as React from 'react'
-import { AlarmClock, Check, Ellipsis } from 'lucide-react'
-import { StatusToggle } from '@/components/ui/status-toggle'
+import { AlarmClock, Check, Ellipsis, StickyNote } from 'lucide-react'
 import { Tooltip } from '@/components/ui/tooltip'
+import { ItemCheck } from '@/features/items/components/ItemCheck'
 import { ItemChips } from '@/features/items/components/ItemChips'
 import { ItemMenu, ItemReminderDialog } from '@/features/items/components/ItemMenu'
 import { firstImage, Thumb } from '@/features/items/components/Thumb'
 import { formatAge, formatFull, formatRange, formatRelative, formatWhen, isOverdue } from '@/features/items/dates'
 import type { ItemActions } from '@/features/items/mutations'
+import { canBeOverdue, isFinished, isNote } from '@/features/items/notes'
 import { plainPreview } from '@/features/items/text'
 import { Highlighted } from '@/features/search/Highlighted'
 import { snippet } from '@/features/search/highlight'
@@ -52,13 +53,12 @@ export function rowTime(item: Item, now: Date): { kind: 'start' | 'due' | 'age';
     }
   }
   if (item.due_at) {
-    const done = item.status === 'done' || item.status === 'archived'
     return {
       kind: 'due',
       text: formatWhen(item.due_at, { now, allDay: item.all_day }),
       title: `Due ${formatFull(item.due_at, { allDay: item.all_day })} · ${formatRelative(item.due_at, now)}`,
       iso: item.due_at,
-      overdue: !done && isOverdue(item.due_at, { now, allDay: item.all_day }),
+      overdue: canBeOverdue(item) && isOverdue(item.due_at, { now, allDay: item.all_day }),
     }
   }
   return { kind: 'age', text: formatAge(item.created_at, now), title: `Captured ${formatFull(item.created_at)} · ${formatRelative(item.created_at, now)}`, iso: item.created_at, overdue: false }
@@ -87,7 +87,7 @@ function RowTime({ time }: { time: ReturnType<typeof rowTime> }) {
  * On phones it swipes: right completes, left reveals Snooze and More.
  */
 export const ItemRow = React.memo(function ItemRow({ item, selected, labelKeys, fields, groupBy, actions, onOpen, onSelect, onToggleDone, mobile, now, highlight, rowId, trailing }: ItemRowProps) {
-  const done = item.status === 'done' || item.status === 'archived'
+  const done = isFinished(item)
   const preview = highlight ? snippet(plainPreview(item.body_md, 1200), highlight) : plainPreview(item.body_md)
   const thumb = fields.attachments ? firstImage(item) : undefined
   const time = rowTime(item, now)
@@ -115,7 +115,12 @@ export const ItemRow = React.memo(function ItemRow({ item, selected, labelKeys, 
       {/* Swipe backdrops (phones). */}
       {mobile && swipe.offset > 0 && (
         <div aria-hidden="true" className="absolute inset-0 flex items-center rounded-lg bg-accent-soft pl-5 text-accent-fg">
-          <Check className="size-5 transition-transform" strokeWidth={2} style={{ transform: `scale(${0.6 + progress * 0.4})`, opacity: 0.4 + progress * 0.6 }} />
+          {/* A note cannot be completed; the swipe only says so. */}
+          {React.createElement(isNote(item) ? StickyNote : Check, {
+            className: 'size-5 transition-transform',
+            strokeWidth: 2,
+            style: { transform: `scale(${0.6 + progress * 0.4})`, opacity: 0.4 + progress * 0.6 },
+          })}
         </div>
       )}
       {mobile && (swipe.offset < 0 || swipe.open) && (
@@ -150,9 +155,8 @@ export const ItemRow = React.memo(function ItemRow({ item, selected, labelKeys, 
           'pointer-coarse:min-h-14 pointer-coarse:py-3',
         )}
       >
-        <StatusToggle
-          status={item.status === 'archived' ? 'done' : item.status}
-          label={item.title}
+        <ItemCheck
+          item={item}
           onToggle={() => onToggleDone(item)}
           disabled={pending}
           className="mt-0.5"

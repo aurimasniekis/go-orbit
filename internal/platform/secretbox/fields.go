@@ -7,7 +7,7 @@ type Field struct {
 	Table, IDColumn, Column string
 
 	purpose keyring.Purpose
-	// legacyAAD is what Orbit 0.4 and older bound a row's value to; nil for
+	// legacyAAD is what Orbit 0.5 and older bound a row's value to; nil for
 	// a column that held plain values.
 	legacyAAD func(id string) string
 }

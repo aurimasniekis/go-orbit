@@ -141,6 +141,7 @@ var leakWrites = map[string]struct {
 	"update-item":                {http.MethodPatch, "/items/{item}", map[string]any{"title": "x"}},
 	"complete-item":              {http.MethodPost, "/items/{item}/complete", nil},
 	"reopen-item":                {http.MethodPost, "/items/{item}/reopen", nil},
+	"skip-item":                  {http.MethodPost, "/items/{item}/skip", nil},
 	"triage-item":                {http.MethodPost, "/items/{item}/triage", nil},
 	"delete-item":                {http.MethodDelete, "/items/{item}", nil},
 	"snooze-item":                {http.MethodPost, "/items/{item}/snooze", map[string]any{"until": "2026-11-16T09:00:00Z"}},

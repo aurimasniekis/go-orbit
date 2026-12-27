@@ -690,7 +690,8 @@ func (s *Service) callback(ctx context.Context, q *CallbackQuery) error {
 		s.answer(ctx, q.ID, actionProblem(err))
 		var nf domain.NotFoundError
 		var cf domain.ConflictError
-		if !errors.As(err, &nf) && !errors.As(err, &cf) {
+		var ve domain.ValidationError
+		if !errors.As(err, &nf) && !errors.As(err, &cf) && !errors.As(err, &ve) {
 			s.o.Log.WarnContext(ctx, "telegram.action_failed", "notification_id", nid, "err", err)
 		}
 		return nil
@@ -716,7 +717,11 @@ func (s *Service) callback(ctx context.Context, q *CallbackQuery) error {
 func actionProblem(err error) string {
 	var nf domain.NotFoundError
 	var cf domain.ConflictError
+	var ve domain.ValidationError
 	switch {
+	case errors.As(err, &ve):
+		// Done on a task that was turned into a note after the message was sent.
+		return clipRunes(ve.Error(), 190)
 	case errors.As(err, &nf) && nf.Kind == "notification":
 		return "This button is no longer valid."
 	case errors.As(err, &nf):

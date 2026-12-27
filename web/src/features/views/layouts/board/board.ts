@@ -1,5 +1,6 @@
 import { groupItems, NONE_KEY, type ItemGroup } from '@/features/views/grouping'
 import { keyName, labelValue, STATUS_META } from '@/features/items/labels'
+import { isNote } from '@/features/items/notes'
 import type { Item, ItemStatus, LabelKey, PatchItemInput } from '@/lib/api/types'
 import type { BoardOptions } from '../../options'
 import { evenKeys, increasing, keyBetween } from './fractional'
@@ -85,6 +86,11 @@ export function canDrag(groupBy: string, opts: Pick<BoardOptions, 'source'>): bo
   return columnTarget(opts.source === 'tags' ? TAG_NONE : '', groupBy, opts) !== null
 }
 
+/** canEnter: a note cannot go to the columns that mean progress or done. */
+export function canEnter(item: Pick<Item, 'kind'>, to: ColumnTarget | null): boolean {
+  return !(isNote(item) && to?.kind === 'status' && (to.status === 'done' || to.status === 'in_progress'))
+}
+
 /** targetPatch is the change that puts an item into a column. */
 export function targetPatch(item: Item, from: ColumnTarget | null, to: ColumnTarget): PatchItemInput {
   switch (to.kind) {
@@ -130,6 +136,7 @@ export interface MoveInput {
 export function planMove(m: MoveInput): MovePlan[] {
   const sameColumn = m.fromKey === m.toKey
   const to = columnTarget(m.toKey, m.groupBy, m.opts)
+  if (!sameColumn && !canEnter(m.item, to)) return []
   const patch: PatchItemInput = !sameColumn && to ? targetPatch(m.item, columnTarget(m.fromKey, m.groupBy, m.opts), to) : {}
   const plans: MovePlan[] = []
   if (m.manual) {

@@ -8,10 +8,11 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/feedback'
 import { Segmented } from '@/components/ui/segmented'
 import { PageContainer, PageHeader } from '@/components/shell/PageHeader'
-import { openComposer } from '@/features/composer/composer-store'
+import { openComposer, setViewDefaults } from '@/features/composer/composer-store'
 import { useInspectorParam } from '@/features/items/inspector-route'
 import { ItemInspector, useInspectorMode } from '@/features/items/inspector/Inspector'
 import { usePendingDeletes, useItemActions } from '@/features/items/mutations'
+import { isNote } from '@/features/items/notes'
 import { flattenPages, itemListQuery, useLabelKeys } from '@/features/items/queries'
 import type { ListParams } from '@/features/items/api'
 import { viewsQuery } from '@/lib/api/queries'
@@ -202,9 +203,15 @@ function ViewBody({ slug, view: savedView, viewParam }: { slug: string; view: Vi
     if (inspector.itemId) setSelectedId(inspector.itemId)
   }, [inspector.itemId])
 
+  // The composer starts on what this view makes: a task or a note.
+  const newKind = options.new_items.kind
+  const newText = options.new_items.text
+  React.useEffect(() => setViewDefaults({ kind: newKind, text: newText }), [newKind, newText])
+
   const onToggleDone = React.useCallback(
     (item: Item) => {
-      if (item.status !== 'done') linger.hold(item, Math.max(0, serverItems.findIndex((i) => i.id === item.id)))
+      // A note is not completed (toggleDone says so), so nothing lingers as done.
+      if (item.status !== 'done' && !isNote(item)) linger.hold(item, Math.max(0, serverItems.findIndex((i) => i.id === item.id)))
       void actions.toggleDone(item)
     },
     [actions, serverItems, linger],

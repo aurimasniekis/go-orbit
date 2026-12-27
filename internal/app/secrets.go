@@ -51,7 +51,7 @@ func (a *App) secretKey(inUse bool) ([]byte, error) {
 }
 
 // openSecrets loads the keyring that seals secrets stored in the database,
-// and seals again what Orbit 0.4 and older stored.
+// and seals again what Orbit 0.5 and older stored.
 //
 // That happens once, after a backup, in one transaction; the database file is
 // then rewritten (vacuumIfDue). A start that is interrupted anywhere leaves the
@@ -122,7 +122,7 @@ func (a *App) openSecrets(ctx context.Context, noUpgrade bool) (*secretbox.Box, 
 	return box, nil
 }
 
-// reseal replaces every value from Orbit 0.4 and older with one sealed by
+// reseal replaces every value from Orbit 0.5 and older with one sealed by
 // box. A value the key cannot open stays as it is: it was unreadable before.
 func (a *App) reseal(ctx context.Context, legacy *secretbox.Legacy, box *secretbox.Box) error {
 	// Overwrite the old values in the file: some were not sealed at all.
@@ -180,7 +180,7 @@ func (a *App) reseal(ctx context.Context, legacy *secretbox.Legacy, box *secretb
 
 // vacuumIfDue rewrites the database file once after the upgrade: the keyring
 // migration marks it due when there are users, and so does a re-seal. Text
-// that 0.4 and older deleted or replaced, authenticator secrets among it, is
+// that 0.5 and older deleted or replaced, authenticator secrets among it, is
 // still in the file's free space, where only a VACUUM removes it. A failure does not stop
 // the start: the VACUUM stays due, and the next start tries again.
 func (a *App) vacuumIfDue(ctx context.Context) error {

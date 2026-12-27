@@ -74,7 +74,7 @@ Notes:
 - Tapping it opens the item.
 - Where the system shows action buttons: **Done** completes the item and **Snooze 1h** snoozes the reminder. The
   action runs with your browser session.
-- The app icon badge shows the number of your open items due before tomorrow.
+- The app icon badge shows the number of your open tasks due before tomorrow (notes are not counted).
 
 Reminders can also go to Telegram, which has buttons everywhere ([telegram.md](telegram.md)).
 
@@ -89,7 +89,7 @@ Reminders can also go to Telegram, which has buttons everywhere ([telegram.md](t
   - creating an item in the composer;
   - completing, reopening and triaging an item;
   - snoozing;
-  - simple edits: title, notes, status, labels, tags, dates, place, visibility, order.
+  - simple edits: title, notes, task or note, status, labels, tags, dates, place, visibility, order.
 
 A counter with **Retry now** shows how many changes are waiting.
 

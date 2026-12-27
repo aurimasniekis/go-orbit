@@ -1,6 +1,8 @@
 import * as React from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import {
+  Archive,
+  ArchiveRestore,
   CalendarClock,
   CalendarDays,
   CalendarRange,
@@ -13,7 +15,12 @@ import {
   Link2,
   ListChecks,
   MapPin,
+  RepeatOff,
   SearchX,
+  Shapes,
+  SkipForward,
+  SquareCheck,
+  StickyNote,
   Sun,
   Trash2,
   TriangleExclamationPoint,
@@ -25,6 +32,7 @@ import { Button, IconButton } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { EmptyState, ErrorState, Skeleton } from '@/components/ui/feedback'
 import { Select, SelectContent, SelectItem, SelectTrigger } from '@/components/ui/select'
+import { Segmented } from '@/components/ui/segmented'
 import { StatusToggle } from '@/components/ui/status-toggle'
 import { Switch } from '@/components/ui/switch'
 import { announce } from '@/lib/announce'
@@ -33,11 +41,14 @@ import { cn } from '@/lib/utils'
 import { trashTiming } from '@/features/trash/timing'
 import { removeItemFromLists } from '../cache'
 import { ItemChips } from '../components/ItemChips'
+import { NoteMarker } from '../components/ItemCheck'
 import { itemLink } from '../components/ItemMenu'
 import { firstImage, Thumb } from '../components/Thumb'
 import { useItemActions } from '../mutations'
+import { isNote } from '../notes'
+import { isLiveRepeat, NOTE_NO_REPEAT } from '../repeat'
 import { useLabelKeys } from '../queries'
-import { STATUS_META, STATUS_ORDER } from '../labels'
+import { NOTE_STATUS_ORDER, STATUS_META, STATUS_ORDER } from '../labels'
 import { AttachmentsSection, useAttachmentUploader } from './AttachmentsSection'
 import { BodyEditor } from './BodyEditor'
 import { DateField } from './fields/DateField'
@@ -48,6 +59,7 @@ import { TagsField } from './fields/TagsField'
 import { CalendarSection } from './CalendarSection'
 import { LinksSection } from './LinksSection'
 import { RemindersSection } from './RemindersSection'
+import { RepeatRow } from './RepeatRow'
 import { DetailRow, Section } from './Section'
 import { SourceSection } from './SourceSection'
 import type { ItemEditor } from './useItemEditor'
@@ -111,6 +123,27 @@ function Header({ editor, onClose, variant }: { editor: ItemEditor; onClose: () 
               </DropdownMenuItem>
               {!item.trashed_at && (
                 <>
+                  {isLiveRepeat(item) && (
+                    <>
+                      <DropdownMenuItem onSelect={() => void editor.run(() => actions.skip(item, editor.run))}>
+                        <SkipForward strokeWidth={1.75} /> Skip this time
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onSelect={() => editor.edit({ repeat: null }, { immediate: true, onSaved: () => announce('Stopped repeating', 'success') })}>
+                        <RepeatOff strokeWidth={1.75} /> Stop repeating
+                      </DropdownMenuItem>
+                    </>
+                  )}
+                  {/* A repeating item cannot become a note; the Kind row says why. */}
+                  {!isLiveRepeat(item) && (
+                    <DropdownMenuItem onSelect={() => editor.edit({ kind: isNote(item) ? 'task' : 'note' }, { immediate: true })}>
+                      {isNote(item) ? <SquareCheck strokeWidth={1.75} /> : <StickyNote strokeWidth={1.75} />} {isNote(item) ? 'Turn into task' : 'Turn into note'}
+                    </DropdownMenuItem>
+                  )}
+                  {isNote(item) && (
+                    <DropdownMenuItem onSelect={() => editor.edit({ status: item.status === 'archived' ? 'open' : 'archived' }, { immediate: true })}>
+                      {item.status === 'archived' ? <ArchiveRestore strokeWidth={1.75} /> : <Archive strokeWidth={1.75} />} {item.status === 'archived' ? 'Unarchive' : 'Archive'}
+                    </DropdownMenuItem>
+                  )}
                   <DropdownMenuSeparator />
                   <DropdownMenuItem
                     destructive
@@ -183,6 +216,24 @@ function Body({ item, editor }: { item: Item; editor: ItemEditor }) {
   const [now] = React.useState(() => new Date())
   const [dragging, setDragging] = React.useState(false)
   const edit = editor.edit
+  const actions = useItemActions()
+  // Status goes through the save queue like every other edit, so a second tap or typing during the request is no conflict.
+  // For a repeating item the actions then say what comes next and offer Undo.
+  const setStatus = (status: ItemStatus) => {
+    edit(
+      { status },
+      {
+        immediate: true,
+        onSaved: item.repeat
+          ? (res, later) => {
+              // Another change of status is waiting: only the last one is worth a message.
+              if (later?.status === undefined && res.status === status) actions.statusSaved(item, res, editor.run)
+            }
+          : undefined,
+      },
+    )
+  }
+  const stopRepeating = () => edit({ repeat: null }, { immediate: true, onSaved: () => announce('Stopped repeating', 'success') })
 
   return (
     // Drop files anywhere on the inspector, or paste an image.
@@ -242,12 +293,16 @@ function Body({ item, editor }: { item: Item; editor: ItemEditor }) {
       )}
 
       <div className="flex items-start gap-3 px-5 pt-4 pb-2">
-        <StatusToggle
-          status={item.status === 'archived' ? 'done' : item.status}
-          label={item.status === 'done' ? `Reopen ${item.title}` : `Complete ${item.title}`}
-          onToggle={(next) => edit({ status: next }, { immediate: true })}
-          className="mt-1"
-        />
+        {isNote(item) ? (
+          <NoteMarker item={item} className="mt-1" />
+        ) : (
+          <StatusToggle
+            status={item.status === 'archived' ? 'done' : item.status}
+            label={item.status === 'done' ? `Reopen ${item.title}` : `Complete ${item.title}`}
+            onToggle={(next) => setStatus(next)}
+            className="mt-1"
+          />
+        )}
         <TitleEditor value={item.title} onChange={(title) => edit({ title })} onCommit={() => void editor.flush()} />
         {cover && (
           <button
@@ -267,13 +322,33 @@ function Body({ item, editor }: { item: Item; editor: ItemEditor }) {
 
       <Section icon={ListChecks} title="Details">
         <div className="flex flex-col">
+          <DetailRow icon={Shapes} label="Kind">
+            <Segmented
+              label="Kind"
+              value={item.kind}
+              onValueChange={(kind) => {
+                if (kind === 'note' && isLiveRepeat(item)) announce(NOTE_NO_REPEAT, 'info')
+                else edit({ kind }, { immediate: true })
+              }}
+              options={KIND_OPTIONS}
+              className="ml-2 pointer-coarse:[&_button]:h-11"
+            />
+          </DetailRow>
+          {isLiveRepeat(item) && (
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-1 py-1 pl-7">
+              <p className="min-w-0 flex-1 basis-40 text-meta text-muted">A repeating item cannot become a note.</p>
+              <Button size="sm" variant="ghost" className="pointer-coarse:h-11" onClick={stopRepeating}>
+                <RepeatOff aria-hidden="true" strokeWidth={1.75} /> Stop repeating
+              </Button>
+            </div>
+          )}
           <DetailRow icon={CircleDot} label="Status" htmlFor="insp-status">
-            <Select value={item.status} onValueChange={(v) => edit({ status: v as ItemStatus }, { immediate: true })}>
+            <Select value={item.status} onValueChange={(v) => setStatus(v as ItemStatus)}>
               <SelectTrigger id="insp-status" className="h-8 w-auto border-transparent bg-transparent px-2 text-[13px] hover:bg-canvas">
                 {STATUS_META[item.status].name}
               </SelectTrigger>
               <SelectContent className="min-w-40">
-                {STATUS_ORDER.map((s) => (
+                {(isNote(item) ? NOTE_STATUS_ORDER : STATUS_ORDER).map((s) => (
                   <SelectItem key={s} value={s}>
                     {STATUS_META[s].name}
                   </SelectItem>
@@ -282,8 +357,9 @@ function Body({ item, editor }: { item: Item; editor: ItemEditor }) {
             </Select>
           </DetailRow>
           <DetailRow icon={CalendarClock} label="Due">
-            <DateField label="Due" value={item.due_at} allDay={item.all_day} now={now} warnPast={item.status !== 'done'} onChange={(due_at) => edit({ due_at }, { immediate: true })} />
+            <DateField label="Due" value={item.due_at} allDay={item.all_day} now={now} warnPast={item.status !== 'done' && !isNote(item)} onChange={(due_at) => edit({ due_at }, { immediate: true })} />
           </DetailRow>
+          <RepeatRow item={item} onChange={(repeat) => edit({ repeat }, { immediate: true })} now={now} />
           <DetailRow icon={CalendarDays} label="Starts">
             <DateField label="Start" value={item.start_at} allDay={item.all_day} now={now} onChange={(start_at) => edit({ start_at }, { immediate: true })} />
           </DetailRow>
@@ -343,6 +419,11 @@ function Body({ item, editor }: { item: Item; editor: ItemEditor }) {
     </div>
   )
 }
+
+const KIND_OPTIONS: { value: Item['kind']; label: string }[] = [
+  { value: 'task', label: 'Task' },
+  { value: 'note', label: 'Note' },
+]
 
 /** TrashedBanner: the item is in the trash; Restore puts it back as it was. */
 function TrashedBanner({ item, now }: { item: Item; now: Date }) {

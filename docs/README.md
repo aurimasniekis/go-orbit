@@ -27,6 +27,7 @@ Using Orbit:
 | [filters.md](guides/filters.md) | The filter language: fields, operators, functions, the `!=` rule, examples. |
 | [views.md](guides/views.md) | Built-in and custom views, the seven layouts, label keys as custom fields, templates, quick filters. |
 | [reminders.md](guides/reminders.md) | Adding reminders, snoozing, the web push, Telegram and Pulse channels, delivery and retries. |
+| [repeating.md](guides/repeating.md) | Repeating items: the composer phrases, the Repeat setting, skip, stop, undo, files and offline. |
 | [pwa-ios.md](guides/pwa-ios.md) | Adding Orbit to an iPhone's Home Screen, enabling push, offline behaviour and its limits. |
 
 Integrations:

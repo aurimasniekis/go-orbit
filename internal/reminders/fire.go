@@ -17,6 +17,8 @@ const fireBatch = 100
 type due struct {
 	row
 	it ItemTimes
+	// note is set for a note, which cannot be marked done.
+	note bool
 }
 
 // FireDue fires every reminder whose time has passed and returns how many
@@ -65,7 +67,7 @@ func (s *Service) fireBatch(ctx context.Context) (int, error) {
 }
 
 func dueRows(ctx context.Context, tx *store.Tx, now int64) ([]due, error) {
-	rows, err := tx.QueryContext(ctx, `SELECT `+cols+`, i.owner_id, i.title, i.visibility, i.all_day, i.due_at, i.start_at
+	rows, err := tx.QueryContext(ctx, `SELECT `+cols+`, i.owner_id, i.title, i.visibility, i.all_day, i.due_at, i.start_at, i.kind = 'note'
 		FROM reminders r JOIN items i ON i.id = r.item_id
 		WHERE r.next_fire_at IS NOT NULL AND r.next_fire_at <= ? AND i.trashed_at IS NULL ORDER BY r.next_fire_at, r.id LIMIT ?`, now, fireBatch)
 	if err != nil {
@@ -76,7 +78,7 @@ func dueRows(ctx context.Context, tx *store.Tx, now int64) ([]due, error) {
 	for rows.Next() {
 		var d due
 		var dueAt, startAt sql.NullInt64
-		extra := []any{&d.it.OwnerID, &d.it.Title, &d.it.Visibility, &d.it.AllDay, &dueAt, &startAt}
+		extra := []any{&d.it.OwnerID, &d.it.Title, &d.it.Visibility, &d.it.AllDay, &dueAt, &startAt, &d.note}
 		r, err := scanRow(scannerWith{rows, extra})
 		if err != nil {
 			return nil, err
@@ -108,8 +110,12 @@ func (s *Service) fanOut(ctx context.Context, tx *store.Tx, now time.Time, d due
 		}
 	}
 	if len(notify) > 0 && s.Notifier != nil {
+		actions := []string{domain.ActionDone, domain.ActionSnooze1h, domain.ActionTomorrow}
+		if d.note {
+			actions = actions[1:]
+		}
 		m := domain.Notification{Kind: "reminder", Title: d.it.Title, Body: s.describe(d.it), ItemID: d.it.ID, ReminderID: d.ID,
-			Actions:   []string{domain.ActionDone, domain.ActionSnooze1h, domain.ActionTomorrow},
+			Actions:   actions,
 			DedupeKey: "reminder:" + d.ID + ":" + at.Format("20060102T150405.000"), Channels: notify}
 		if err := s.Notifier.Notify(ctx, tx, d.it.OwnerID, m); err != nil {
 			return err

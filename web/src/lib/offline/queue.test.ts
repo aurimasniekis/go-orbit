@@ -287,3 +287,10 @@ describe('changeHolds', () => {
     expect(changeHolds({ kind: 'triage' }, { triaged_at: null })).toBe(false)
   })
 })
+
+describe('changeHolds and kind', () => {
+  it('recognises a conversion the server already has', () => {
+    expect(changeHolds({ kind: 'update', body: { kind: 'note' } }, { kind: 'note' })).toBe(true)
+    expect(changeHolds({ kind: 'update', body: { kind: 'note' } }, { kind: 'task' })).toBe(false)
+  })
+})

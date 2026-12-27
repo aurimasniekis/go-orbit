@@ -200,5 +200,5 @@ on first start and keeps it in `orbit.secret-key` next to the database, with mod
 database: Orbit does not start without it once secrets are stored. See
 [a lost secrets key](security.md#a-lost-secrets-key).
 
-A secret that the key could not read already before an upgrade from 0.4 or older stays unreadable, and deliveries fail
+A secret that the key could not read already before an upgrade from 0.5 or older stays unreadable, and deliveries fail
 with "the persona's secrets could not be read". Rotate that persona's secret and set its `headers` again.

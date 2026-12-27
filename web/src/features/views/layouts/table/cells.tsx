@@ -8,8 +8,9 @@ import { PlaceChip } from '@/features/items/components/PlaceChip'
 import { placeLabel } from '@/features/items/places'
 import { firstImage, Thumb } from '@/features/items/components/Thumb'
 import { formatFull, formatRelative, formatWhen, isOverdue } from '@/features/items/dates'
-import { colorTone, keyName, labelValue, SOURCE_META, STATUS_META, STATUS_ORDER } from '@/features/items/labels'
+import { colorTone, keyName, labelValue, SOURCE_META, NOTE_STATUS_ORDER, STATUS_META, STATUS_ORDER } from '@/features/items/labels'
 import type { ItemActions } from '@/features/items/mutations'
+import { canBeOverdue, isNote } from '@/features/items/notes'
 import { announce } from '@/lib/announce'
 import type { Item, ItemStatus, LabelKey } from '@/lib/api/types'
 import { cn } from '@/lib/utils'
@@ -97,8 +98,7 @@ function TitleCell({ ctx }: { ctx: CellContext }) {
 
 function DateCell({ value, ctx, due }: { value: string | null; ctx: CellContext; due?: boolean }) {
   if (!value) return <Empty />
-  const done = ctx.item.status === 'done' || ctx.item.status === 'archived'
-  const overdue = due && !done && isOverdue(value, { now: ctx.now, allDay: ctx.item.all_day })
+  const overdue = due && canBeOverdue(ctx.item) && isOverdue(value, { now: ctx.now, allDay: ctx.item.all_day })
   return (
     <Tooltip content={`${formatFull(value, { allDay: ctx.item.all_day })} · ${formatRelative(value, ctx.now)}`}>
       <time dateTime={value} className={cn('inline-flex items-center gap-1.5 font-mono text-micro whitespace-nowrap tabular', overdue ? 'text-urgent-fg' : 'text-secondary')}>
@@ -126,7 +126,7 @@ function StatusCell({ ctx }: { ctx: CellContext }) {
         <ChevronDown className="size-3.5 shrink-0 text-faint" strokeWidth={1.75} aria-hidden="true" />
       </S.Trigger>
       <SelectContent>
-        {STATUS_ORDER.map((s) => (
+        {(isNote(item) ? NOTE_STATUS_ORDER : STATUS_ORDER).map((s) => (
           <SelectItem key={s} value={s}>
             {STATUS_META[s].name}
           </SelectItem>

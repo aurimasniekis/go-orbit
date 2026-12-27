@@ -16,13 +16,13 @@ import (
 
 const (
 	migrationsTable = sqlmigrate.DefaultTable
-	// legacyTable is where the migrations table of Orbit 0.4 and older
+	// legacyTable is where the migrations table of Orbit 0.5 and older
 	// (version, name, applied_at) is kept once sqlmigrate has taken over.
 	legacyTable = "schema_migrations_v0"
 )
 
 // migrate applies the pending migrations of fsys, adopting the migrations
-// table of Orbit 0.4 and older first. It refuses, before it changes
+// table of Orbit 0.5 and older first. It refuses, before it changes
 // anything, a database with newer, unknown or out-of-order migrations.
 func (db *DB) migrate(ctx context.Context, fsys fs.FS, backup bool, log *slog.Logger) error {
 	name := filepath.Base(db.Path())
@@ -231,7 +231,7 @@ func tableExists(ctx context.Context, q Execer, name string) (bool, error) {
 	return n > 0, err
 }
 
-// isLegacy reports whether the migrations table has the format of Orbit 0.4
+// isLegacy reports whether the migrations table has the format of Orbit 0.5
 // and older, which records no checksum.
 func isLegacy(ctx context.Context, q Execer) (bool, error) {
 	var cols, sums int

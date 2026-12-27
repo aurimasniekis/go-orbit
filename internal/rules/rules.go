@@ -52,8 +52,8 @@ const (
 )
 
 // FieldNames are the item fields a rule may set.
-var FieldNames = []string{"title", "body", "status", "labels", "tags", "mentions", "due_at", "start_at", "end_at", "all_day", "place",
-	"visibility", "triaged"}
+var FieldNames = []string{"title", "body", "kind", "status", "labels", "tags", "mentions", "due_at", "start_at", "end_at", "all_day", "place",
+	"repeat", "visibility", "triaged"}
 
 // Events.
 var (
@@ -93,7 +93,7 @@ type RuleInput struct {
 	Target      *Target `json:"target,omitempty" doc:"Required for update_item."`
 	// FallbackCreate creates the item when an update_item rule finds no target.
 	FallbackCreate bool              `json:"fallback_create,omitempty" doc:"update_item: create the item (needs a title field) when no target is found."`
-	Fields         map[string]string `json:"fields" doc:"Item field -> expression: title, body, status, labels (map), tags (list), mentions (list), due_at, start_at, end_at (time, RFC 3339 or unix), all_day, place (text or {name, address, lat, lng}), visibility, triaged."`
+	Fields         map[string]string `json:"fields" doc:"Item field -> expression: title, body, kind (task or note), status, labels (map), tags (list), mentions (list), due_at, start_at, end_at (time, RFC 3339 or unix), all_day, place (text or {name, address, lat, lng}), repeat ({every, unit, basis, weekdays, until}), visibility, triaged."`
 }
 
 // Rule is a stored rule.

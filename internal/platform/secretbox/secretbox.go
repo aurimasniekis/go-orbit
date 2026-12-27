@@ -9,7 +9,7 @@
 // is bound to its column and row (Field), so it does not open anywhere else.
 // A sealed value is text: "k1." and the base64url of the keyring's bytes.
 //
-// Orbit 0.4 and older sealed directly with the server key, in another format,
+// Orbit 0.5 and older sealed directly with the server key, in another format,
 // and stored authenticator secrets unsealed. Legacy opens those values for
 // the start-up step that seals them again.
 package secretbox

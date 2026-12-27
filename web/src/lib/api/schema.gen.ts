@@ -468,7 +468,7 @@ export interface paths {
         put?: never;
         /**
          * Check a filter expression
-         * @description Reports whether a filter is valid and, if not, what is wrong and where. Nothing is saved. Filter expression (expr-lang syntax translated to SQL). Fields: title, body, status (open|in_progress|done|archived), source (user|mcp|pulse|telegram|api), visibility (private|household), owner, created_at, updated_at, due_at, start_at, end_at, completed_at, triaged_at, labels.<key>, tags and mentions (use "x" in tags), has_attachments, has_place, has_reminders, all_day. Operators: == != < <= > >= && || ! in, not in, contains, startsWith, endsWith, nil. Functions: now(), today(), me(), minutes(n), hours(n), days(n), weeks(n); dates compare with RFC 3339 or YYYY-MM-DD strings. Example: status != "done" && labels.project == "home" && due_at < today() + days(7).
+         * @description Reports whether a filter is valid and, if not, what is wrong and where. Nothing is saved. Filter expression (expr-lang syntax translated to SQL). Fields: title, body, kind (task|note), status (open|in_progress|done|archived), source (user|mcp|pulse|telegram|api), visibility (private|household), owner, created_at, updated_at, due_at, start_at, end_at, completed_at, triaged_at, labels.<key>, tags and mentions (use "x" in tags), has_attachments, has_place, has_reminders, all_day, repeats. Operators: == != < <= > >= && || ! in, not in, contains, startsWith, endsWith, nil. Functions: now(), today(), me(), minutes(n), hours(n), days(n), weeks(n); dates compare with RFC 3339 or YYYY-MM-DD strings. Example: status != "done" && labels.project == "home" && due_at < today() + days(7).
          */
         post: operations["validate-filter"];
         delete?: never;
@@ -506,13 +506,13 @@ export interface paths {
         };
         /**
          * Find items
-         * @description Searches the items you can see (yours and household items). Combine filter, q (full-text), view (or folder: every view in a view folder) and near; results are paged with cursor/next_cursor. Use view=inbox for untriaged items, view=today for what is due or overdue. Filter expression (expr-lang syntax translated to SQL). Fields: title, body, status (open|in_progress|done|archived), source (user|mcp|pulse|telegram|api), visibility (private|household), owner, created_at, updated_at, due_at, start_at, end_at, completed_at, triaged_at, labels.<key>, tags and mentions (use "x" in tags), has_attachments, has_place, has_reminders, all_day. Operators: == != < <= > >= && || ! in, not in, contains, startsWith, endsWith, nil. Functions: now(), today(), me(), minutes(n), hours(n), days(n), weeks(n); dates compare with RFC 3339 or YYYY-MM-DD strings. Example: status != "done" && labels.project == "home" && due_at < today() + days(7).
+         * @description Searches the items you can see (yours and household items). Combine filter, q (full-text), view (or folder: every view in a view folder) and near; results are paged with cursor/next_cursor. Use view=inbox for untriaged items, view=today for what is due or overdue. Filter expression (expr-lang syntax translated to SQL). Fields: title, body, kind (task|note), status (open|in_progress|done|archived), source (user|mcp|pulse|telegram|api), visibility (private|household), owner, created_at, updated_at, due_at, start_at, end_at, completed_at, triaged_at, labels.<key>, tags and mentions (use "x" in tags), has_attachments, has_place, has_reminders, all_day, repeats. Operators: == != < <= > >= && || ! in, not in, contains, startsWith, endsWith, nil. Functions: now(), today(), me(), minutes(n), hours(n), days(n), weeks(n); dates compare with RFC 3339 or YYYY-MM-DD strings. Example: status != "done" && labels.project == "home" && due_at < today() + days(7).
          */
         get: operations["list-items"];
         put?: never;
         /**
          * Create an item
-         * @description Creates a task, note, reminder, idea or link with structured fields. Prefer capture for free text. Items created through MCP or the API land in the Inbox (untriaged); browser-created items are triaged. Labels are key=value custom fields (new keys are created automatically; read orbit://label-keys for existing keys and values). attachment_ids links files uploaded earlier with attach. Send an Idempotency-Key header (MCP: idempotency_key) to make retries safe: the same key from the same user or token within 24 hours returns the item it created (200 with Idempotent-Replayed: true) instead of a new one (201); the same key with a different request is 409 idempotency_key_reused.
+         * @description Creates a task, note, reminder, idea or link with structured fields. For something that comes back, set repeat once instead of creating it again each time. Prefer capture for free text. Items created through MCP or the API land in the Inbox (untriaged); browser-created items are triaged. Labels are key=value custom fields (new keys are created automatically; read orbit://label-keys for existing keys and values). attachment_ids links files uploaded earlier with attach. Send an Idempotency-Key header (MCP: idempotency_key) to make retries safe: the same key from the same user or token within 24 hours returns the item it created (200 with Idempotent-Replayed: true) instead of a new one (201); the same key with a different request is 409 idempotency_key_reused.
          */
         post: operations["create-item"];
         delete?: never;
@@ -584,7 +584,7 @@ export interface paths {
         head?: never;
         /**
          * Change an item
-         * @description Changes only the fields you send. labels/tags/mentions replace the whole set; set_labels/unset_labels and add_tags/remove_tags change parts. Send null for due_at, start_at, end_at or place to clear it. status done completes the item. Send the revision as If-Match, quoted or not (r3 or "r3"), or * to overwrite.
+         * @description Changes only the fields you send. labels/tags/mentions replace the whole set; set_labels/unset_labels and add_tags/remove_tags change parts. Send null for due_at, start_at, end_at, place or repeat to clear it. status done completes the item (and creates the next one of a repeating item). Send the revision as If-Match, quoted or not (r3 or "r3"), or * to overwrite.
          */
         patch: operations["update-item"];
         trace?: never;
@@ -624,7 +624,7 @@ export interface paths {
         put?: never;
         /**
          * Mark an item done
-         * @description Sets status to done and records completed_at. Same as update-item with status done.
+         * @description Sets status to done and records completed_at. Same as update-item with status done. A repeating item stays in the history as done and the next one is created: next_item_id and next_due_at name it. To move on without doing it, use skip-item.
          */
         post: operations["complete-item"];
         delete?: never;
@@ -668,7 +668,7 @@ export interface paths {
         put?: never;
         /**
          * Reopen a done or archived item
-         * @description Sets status back to open and clears completed_at; reminders that have not fired are re-armed (same as update-item with status open). An open or in-progress item is returned unchanged.
+         * @description Sets status back to open and clears completed_at; reminders that have not fired are re-armed (same as update-item with status open). An open or in-progress item is returned unchanged. For a repeating item this undoes finishing or skipping: the next item is deleted if nobody has changed it; otherwise it stays and the reopened item no longer repeats.
          */
         post: operations["reopen-item"];
         delete?: never;
@@ -691,6 +691,26 @@ export interface paths {
          * @description Puts a trashed item back exactly as it was. Its owner and whoever deleted it can restore it. Reminders whose time passed while it was in the trash are marked fired without a notification. An item that is not in the trash is 409 item_not_trashed.
          */
         post: operations["restore-item"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/items/{id}/skip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Skip this time of a repeating item
+         * @description Moves a repeating item on without doing it: the item is archived, not done, and the next one is created (next_item_id, next_due_at). reopen-item undoes it. An item that does not repeat, or is already done or archived, is 409.
+         */
+        post: operations["skip-item"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2111,6 +2131,11 @@ export interface components {
         CaptureItemInput: {
             /** @description Your unlinked uploads to attach. */
             attachment_ids?: string[];
+            /**
+             * @description task (default), or note: something to keep that is never done, such as a link or a reference.
+             * @enum {string}
+             */
+            kind?: "task" | "note" | "";
             /** @description First line is the title, the rest is Markdown notes. key=value, #tag and @mention tokens become labels, tags and mentions and are removed from the title. */
             text: string;
         };
@@ -2191,6 +2216,11 @@ export interface components {
             due_at?: string;
             /** Format: date-time */
             end_at?: string;
+            /**
+             * @description task (default), or note: something to keep that is never done, such as a link or a reference.
+             * @enum {string}
+             */
+            kind?: "task" | "note" | "";
             /** @description key -> value. Keys: lowercase letters, digits and _, starting with a letter (max 32). Values up to 200 characters. New keys are created automatically. */
             labels?: {
                 [key: string]: string;
@@ -2208,6 +2238,31 @@ export interface components {
             };
             /** @description Reminders: each an absolute at, or an offset (e.g. -15m) from due_at or start_at. */
             reminders?: components["schemas"]["ReminderInput"][];
+            /** @description Repeats the item: finishing it creates the next one, with the same reminders and files. Needs a due or start date and kind task. Use this instead of creating the same item again. */
+            repeat?: {
+                /**
+                 * @description What the next date counts from. schedule (default): the fixed pattern, however late the item is finished. completion_date: the day it is finished, at the item's usual time. completion_time: the exact moment it is finished.
+                 * @enum {string}
+                 */
+                basis?: "schedule" | "completion_date" | "completion_time";
+                /**
+                 * Format: int64
+                 * @description Interval, in units.
+                 */
+                every: number;
+                /**
+                 * @description hour works with basis completion_time only.
+                 * @enum {string}
+                 */
+                unit: "hour" | "day" | "week" | "month" | "year";
+                /**
+                 * Format: date
+                 * @description Last date the item may repeat on, inclusive (YYYY-MM-DD); null for no end.
+                 */
+                until?: string | null;
+                /** @description Days of the week, for unit week with basis schedule only. Empty: the weekday of the item's date. */
+                weekdays?: ("mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun")[];
+            };
             sort_key?: string;
             /** @description Free-form provenance, e.g. {"agent": "claude"}. */
             source_meta?: {
@@ -2592,12 +2647,24 @@ export interface components {
             /** Format: date-time */
             end_at: string | null;
             id: string;
+            /**
+             * @description task, or note: something to keep that is never done.
+             * @enum {string}
+             */
+            kind: "task" | "note";
             labels: {
                 [key: string]: string;
             };
             /** @description URLs in the title and notes (up to 10) with their cached previews; reading an item never fetches. POST /links/preview fills the cache. */
             links: components["schemas"]["ItemLink"][];
             mentions: string[];
+            /**
+             * Format: date-time
+             * @description The next item's due date (or start). While this item is open: the date the next one gets if it is finished now, for basis schedule only; null when it is the last one.
+             */
+            next_due_at: string | null;
+            /** @description The item created when this one was finished or skipped, when you can see it and it is not in the trash. */
+            next_item_id: string | null;
             owner_id: string;
             /** @description Name, address and coordinates; null when the item has no place. */
             place: {
@@ -2608,6 +2675,8 @@ export interface components {
                 lng?: number;
                 name?: string;
             } | null;
+            /** @description The item before this one in its repeating series, when you can see it and it is not in the trash. */
+            previous_item_id: string | null;
             /**
              * Format: date-time
              * @description When a trashed item is deleted for good (trash.retention after trashed_at).
@@ -2615,6 +2684,31 @@ export interface components {
             purge_at?: string;
             /** @description The item's reminders, oldest first. */
             reminders: components["schemas"]["Reminder"][];
+            /** @description How the item repeats; null when it does not. Finishing the item creates the next one. */
+            repeat: {
+                /**
+                 * @description What the next date counts from. schedule (default): the fixed pattern, however late the item is finished. completion_date: the day it is finished, at the item's usual time. completion_time: the exact moment it is finished.
+                 * @enum {string}
+                 */
+                basis?: "schedule" | "completion_date" | "completion_time";
+                /**
+                 * Format: int64
+                 * @description Interval, in units.
+                 */
+                every: number;
+                /**
+                 * @description hour works with basis completion_time only.
+                 * @enum {string}
+                 */
+                unit: "hour" | "day" | "week" | "month" | "year";
+                /**
+                 * Format: date
+                 * @description Last date the item may repeat on, inclusive (YYYY-MM-DD); null for no end.
+                 */
+                until?: string | null;
+                /** @description Days of the week, for unit week with basis schedule only. Empty: the weekday of the item's date. */
+                weekdays?: ("mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun")[];
+            } | null;
             /** Format: int64 */
             revision: number;
             /** @description Manual order key (lexicographic) for drag and drop. */
@@ -2665,6 +2759,8 @@ export interface components {
             end_at: string | null;
             /** @description The updated item (update_item). */
             id?: string;
+            /** @enum {string} */
+            kind: "task" | "note";
             labels: {
                 [key: string]: string;
             };
@@ -2677,6 +2773,31 @@ export interface components {
                 /** Format: double */
                 lng?: number;
                 name?: string;
+            } | null;
+            /** @description How the item repeats; null when it does not. Finishing the item creates the next one. */
+            repeat: {
+                /**
+                 * @description What the next date counts from. schedule (default): the fixed pattern, however late the item is finished. completion_date: the day it is finished, at the item's usual time. completion_time: the exact moment it is finished.
+                 * @enum {string}
+                 */
+                basis?: "schedule" | "completion_date" | "completion_time";
+                /**
+                 * Format: int64
+                 * @description Interval, in units.
+                 */
+                every: number;
+                /**
+                 * @description hour works with basis completion_time only.
+                 * @enum {string}
+                 */
+                unit: "hour" | "day" | "week" | "month" | "year";
+                /**
+                 * Format: date
+                 * @description Last date the item may repeat on, inclusive (YYYY-MM-DD); null for no end.
+                 */
+                until?: string | null;
+                /** @description Days of the week, for unit week with basis schedule only. Empty: the weekday of the item's date. */
+                weekdays?: ("mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun")[];
             } | null;
             /** Format: int64 */
             revision?: number;
@@ -3151,6 +3272,11 @@ export interface components {
              * @description null clears it.
              */
             end_at?: string | null;
+            /**
+             * @description Turns a task into a note or back. A task that is in_progress or done becomes an open note.
+             * @enum {string}
+             */
+            kind?: "task" | "note";
             /** @description Replaces every label ({} removes all). */
             labels?: {
                 [key: string]: string;
@@ -3169,6 +3295,31 @@ export interface components {
             /** @description Replaces the reminders: entries with id keep (and change) that reminder, entries without id are added, unlisted ones are deleted ([] removes all). */
             reminders?: components["schemas"]["ReminderInput"][];
             remove_tags?: string[];
+            /** @description Sets how the item repeats, counted from its current date; null stops it. */
+            repeat?: {
+                /**
+                 * @description What the next date counts from. schedule (default): the fixed pattern, however late the item is finished. completion_date: the day it is finished, at the item's usual time. completion_time: the exact moment it is finished.
+                 * @enum {string}
+                 */
+                basis?: "schedule" | "completion_date" | "completion_time";
+                /**
+                 * Format: int64
+                 * @description Interval, in units.
+                 */
+                every: number;
+                /**
+                 * @description hour works with basis completion_time only.
+                 * @enum {string}
+                 */
+                unit: "hour" | "day" | "week" | "month" | "year";
+                /**
+                 * Format: date
+                 * @description Last date the item may repeat on, inclusive (YYYY-MM-DD); null for no end.
+                 */
+                until?: string | null;
+                /** @description Days of the week, for unit week with basis schedule only. Empty: the weekday of the item's date. */
+                weekdays?: ("mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun")[];
+            } | null;
             /** @description Adds or changes these labels, keeping the others. */
             set_labels?: {
                 [key: string]: string;
@@ -3184,7 +3335,7 @@ export interface components {
              */
             start_at?: string | null;
             /**
-             * @description done sets completed_at; leaving done clears it.
+             * @description done sets completed_at; leaving done clears it. A note is only open or archived.
              * @enum {string}
              */
             status?: "open" | "in_progress" | "done" | "archived";
@@ -3607,7 +3758,7 @@ export interface components {
             enabled?: boolean;
             /** @description update_item: create the item (needs a title field) when no target is found. */
             fallback_create?: boolean;
-            /** @description Item field -> expression: title, body, status, labels (map), tags (list), mentions (list), due_at, start_at, end_at (time, RFC 3339 or unix), all_day, place (text or {name, address, lat, lng}), visibility, triaged. */
+            /** @description Item field -> expression: title, body, kind (task or note), status, labels (map), tags (list), mentions (list), due_at, start_at, end_at (time, RFC 3339 or unix), all_day, place (text or {name, address, lat, lng}), repeat ({every, unit, basis, weekdays, until}), visibility, triaged. */
             fields: {
                 [key: string]: string;
             };
@@ -5493,6 +5644,42 @@ export interface operations {
         };
     };
     "restore-item": {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Revision being changed, with or without quotes (r3 or "r3"; weak W/ tags are accepted). Required for updates; * skips the check. */
+                "If-Match"?: string;
+            };
+            path: {
+                /** @description Item id (itm_…). */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    ETag?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Item"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemError"];
+                };
+            };
+        };
+    };
+    "skip-item": {
         parameters: {
             query?: never;
             header?: {

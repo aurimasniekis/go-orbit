@@ -7,7 +7,7 @@ import { errorMessage } from '@/lib/api/client'
 import { qk } from '@/lib/api/queries'
 import { isQueued } from '@/lib/offline/items'
 import { createFromComposer, type Item } from './api'
-import { openItem } from './composer-store'
+import { currentViewDefaults, openItem, withViewText } from './composer-store'
 
 export type SubmitOutcome = { ok: true } | { ok: false; error: string }
 
@@ -21,7 +21,7 @@ export function useAfterCreate() {
     (item: Item) => {
       for (const key of AFFECTED) void qc.invalidateQueries({ queryKey: key })
       toast.success(`Created “${item.title}”`, {
-        action: { label: 'Open', onClick: () => openItem(item, (to, search) => void navigate({ to, search })) },
+        action: { label: 'Open', onClick: () => openItem(item, (to, search, keep) => void navigate({ to, search: keep ? (prev: object) => ({ ...prev, ...search }) : search } as never)) },
       })
     },
     [qc, navigate],
@@ -39,7 +39,8 @@ export function useQuickCapture() {
   return React.useCallback(
     async (text: string): Promise<SubmitOutcome> => {
       const { buildCreateInput } = await import('./create')
-      const built = buildCreateInput(text, { now: new Date() })
+      const d = currentViewDefaults()
+      const built = buildCreateInput(withViewText(text), { now: new Date(), kind: d.kind, repeats: false })
       if (!built.ok) return built
       try {
         const item = await createFromComposer(built.input)

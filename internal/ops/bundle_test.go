@@ -242,3 +242,51 @@ func TestBackupWithExternalKey(t *testing.T) {
 		t.Fatalf("restore without the listed key: %v", err)
 	}
 }
+
+// TestBackupSharedFile: two attachments that share one stored file (the
+// finished and the next item of a repeating one) back it up once, and both
+// have it after a restore.
+func TestBackupSharedFile(t *testing.T) {
+	ctx := context.Background()
+	_, dbPath, blobs, key := dataDir(t)
+	db, err := store.Open(ctx, store.Options{Path: dbPath, Migrations: migrations.Main()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.W.ExecContext(ctx, `INSERT INTO attachments(id, uploader_id, kind, filename, mime_type, size_bytes, sha256, storage_key, thumb_key,
+		created_at, updated_at) SELECT 'att_next', uploader_id, kind, filename, mime_type, size_bytes, sha256, storage_key, thumb_key, 1, 1
+		FROM attachments WHERE id = 'att_a'`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	bak := filepath.Join(t.TempDir(), "b.db")
+	m, err := BackupAll(ctx, dbPath, bak, BackupOptions{BlobDir: blobs, SecretKeyFile: key})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Blobs == nil || m.Blobs.Count != 3 { // att_a, its thumbnail and att_b, as without the second row
+		t.Fatalf("blobs %+v", m.Blobs)
+	}
+	if err := os.RemoveAll(blobs); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := RestoreAll(ctx, bak, dbPath, RestoreOptions{BlobDir: blobs, SecretKeyFile: key}); err != nil {
+		t.Fatal(err)
+	}
+	db, err = store.Open(ctx, store.Options{Path: dbPath, Migrations: migrations.Main()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var file, thumb string
+	if err := db.R.QueryRowContext(ctx, `SELECT storage_key, thumb_key FROM attachments WHERE id = 'att_next'`).Scan(&file, &thumb); err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{file, thumb} {
+		f, err := (blob.Local{Dir: blobs}).Open(ctx, k)
+		if err != nil {
+			t.Fatalf("%s after the restore: %v", k, err)
+		}
+		f.Close()
+	}
+}

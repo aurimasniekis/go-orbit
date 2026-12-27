@@ -10,6 +10,7 @@ import { tokenize } from './expr'
  */
 
 export const FIELDS: { name: string; detail: string }[] = [
+  { name: 'kind', detail: 'task, note' },
   { name: 'status', detail: 'open, in_progress, done, archived' },
   { name: 'title', detail: 'text' },
   { name: 'body', detail: 'notes text' },

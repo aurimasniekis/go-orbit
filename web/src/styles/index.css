@@ -214,6 +214,10 @@
   html[data-standalone] {
     min-height: min(100vh, calc(100dvh + env(safe-area-inset-top)));
   }
+  /* A modal sheet turns off pointer events outside itself; toasts stay usable. */
+  [data-sonner-toast] {
+    pointer-events: auto;
+  }
   #viewport-debug {
     position: fixed;
     left: 0.5rem;

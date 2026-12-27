@@ -4,7 +4,8 @@ import { Dialog as D } from 'radix-ui'
 import { useNavigate } from '@tanstack/react-router'
 import { ArrowRight, CornerDownLeft, Search, Sparkles } from 'lucide-react'
 import { Kbd, KbdCombo } from '@/components/ui/kbd'
-import { openComposer } from '@/features/composer/composer-store'
+import { keepOpenOnToast } from '@/components/ui/overlay-root'
+import { openComposer, withViewText } from '@/features/composer/composer-store'
 import { useQuickCapture } from '@/features/composer/useAfterCreate'
 import { useSignOut } from '@/features/auth/useSignOut'
 import { useViews } from '@/features/views/useViews'
@@ -71,7 +72,7 @@ export function CommandPalette() {
   const capture = () => {
     const text = query.trim()
     closePalette()
-    openComposer({ text })
+    openComposer({ text: withViewText(text) })
   }
   /** ⌘↵ / Ctrl+↵ on free text creates the item without opening the composer. */
   const captureNow = async () => {
@@ -80,7 +81,7 @@ export function CommandPalette() {
     const r = await quickCapture(text)
     if (!r.ok) {
       // Let the user fix it in the composer (e.g. a title made only of tokens).
-      openComposer({ text })
+      openComposer({ text: withViewText(text) })
       announce(r.error, 'error')
     }
   }
@@ -97,6 +98,7 @@ export function CommandPalette() {
         <D.Content
           aria-describedby={undefined}
           onEscapeKeyDown={(e) => e.preventDefault()}
+          onInteractOutside={keepOpenOnToast}
           className={cn(
             'fixed z-[60] flex flex-col overflow-hidden outline-none',
             mobile

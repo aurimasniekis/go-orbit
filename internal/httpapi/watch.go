@@ -42,7 +42,7 @@ func (h *Watch) MountBrowserRoutes(r chi.Router) { r.Get("/watch", h.ServeHTTP) 
 // ServeHTTP streams the change feed as go-x changefeed does
 // (docs/contracts/core-api.md "Live changes"): ?live=1 starts at the newest
 // change, ?after=N resumes after a sequence number. A request with neither
-// comes from a web UI of 0.4 or older and gets the events that one knows.
+// comes from a web UI of 0.5 or older and gets the events that one knows.
 func (h *Watch) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	p := auth.FromContext(r.Context())
 	if p.Kind != auth.KindUser {
@@ -119,7 +119,7 @@ func (h *Watch) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		changefeed.WithHeartbeat(heartbeat), changefeed.WithPollEvery(poll)).ServeHTTP(w, r)
 }
 
-// request04 translates the request of a 0.4 web UI: the position is in
+// request04 translates the request of a 0.5 web UI: the position is in
 // Last-Event-ID or ?last_event_id=, and without a usable one the stream starts
 // at the newest change.
 func request04(r *http.Request, newest int64) *http.Request {
@@ -136,12 +136,12 @@ func request04(r *http.Request, newest int64) *http.Request {
 	return r
 }
 
-// stream04 rewrites the stream for a web UI of 0.4 or older. Such a tab stays
+// stream04 rewrites the stream for a web UI of 0.5 or older. Such a tab stays
 // open across the upgrade and would ignore the new events, showing old data
 // without a sign of it. It gets ready first, reset instead of gap, and changes
 // with kind and a time as text. The change feed writes one frame at a time.
 //
-// Remove it, with request04, once tabs of 0.4 cannot be around any more.
+// Remove it, with request04, once tabs of 0.5 cannot be around any more.
 type stream04 struct {
 	http.ResponseWriter
 	newest int64

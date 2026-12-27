@@ -59,9 +59,13 @@ export interface FilterModel {
 
 export const DATE_FIELDS = ['due_at', 'start_at', 'end_at', 'created_at', 'updated_at', 'completed_at'] as const
 export const BOOL_FIELDS = ['has_attachments', 'has_place', 'has_reminders', 'all_day'] as const
-export const ENUM_FIELDS = ['status', 'source', 'visibility'] as const
+export const ENUM_FIELDS = ['kind', 'status', 'source', 'visibility'] as const
 
 export const ENUM_VALUES: Record<(typeof ENUM_FIELDS)[number], { value: string; name: string }[]> = {
+  kind: [
+    { value: 'task', name: 'Task' },
+    { value: 'note', name: 'Note' },
+  ],
   status: [
     { value: 'open', name: 'Open' },
     { value: 'in_progress', name: 'In progress' },
@@ -260,7 +264,7 @@ const str = (n: Node | undefined): string | undefined => (n?.t === 'str' ? n.v :
 function fieldOk(f: string | undefined): f is string {
   if (!f) return false
   if (f.startsWith('labels.')) return /^labels\.[a-z][a-z0-9_]{0,31}$/.test(f)
-  return ['status', 'source', 'visibility', 'title', 'body', 'owner', ...DATE_FIELDS].includes(f)
+  return ['kind', 'status', 'source', 'visibility', 'title', 'body', 'owner', ...DATE_FIELDS].includes(f)
 }
 
 /** One leaf (no and/or) → one row, or undefined. */

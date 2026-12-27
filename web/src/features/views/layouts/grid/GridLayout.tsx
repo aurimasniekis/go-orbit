@@ -2,7 +2,7 @@ import * as React from 'react'
 import { AudioLines, FileText, Globe, StickyNote } from 'lucide-react'
 import { ItemChips } from '@/features/items/components/ItemChips'
 import { ItemMenu } from '@/features/items/components/ItemMenu'
-import { StatusToggle } from '@/components/ui/status-toggle'
+import { ItemCheck } from '@/features/items/components/ItemCheck'
 import { LinkPreview } from '@/features/items/components/LinkPreview'
 import { firstImage } from '@/features/items/components/Thumb'
 import { plainPreview } from '@/features/items/text'
@@ -52,7 +52,8 @@ const GridCard = React.memo(function GridCard({ item, p, selected, hideLabel }: 
       <Tile item={item} />
       <div className="flex min-w-0 flex-1 flex-col gap-1.5 p-2.5 sm:p-3">
         <div className="flex items-start gap-1.5">
-          <StatusToggle status={item.status === 'archived' ? 'done' : item.status} onToggle={() => p.onToggleDone(item)} className="-mt-0.5 -ml-1 max-sm:hidden" label={item.title} />
+          {/* Phones drop a task's check for room; a note keeps its icon so it reads as one. */}
+          <ItemCheck item={item} onToggle={() => p.onToggleDone(item)} className={cn('-mt-0.5 -ml-1', item.kind !== 'note' && 'max-sm:hidden')} />
           <TitleLink item={item} onOpen={p.onOpen} onSelect={p.onSelect} className="line-clamp-2 min-w-0 flex-1 break-words" />
           <ItemMenu item={item} actions={p.actions} onOpen={() => p.onOpen(item.id)} triggerClassName="-mt-1 -mr-1.5 text-faint hover:text-primary data-[state=open]:text-primary group-hover/card:text-secondary" />
         </div>

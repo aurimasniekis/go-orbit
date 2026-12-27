@@ -19,7 +19,9 @@ import { CSS } from '@dnd-kit/utilities'
 import { ArrowDown, ArrowUp, ChevronRight, GripVertical, Save, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { toneDot } from '@/components/ui/chip'
-import { StatusToggle } from '@/components/ui/status-toggle'
+import { ItemCheck } from '@/features/items/components/ItemCheck'
+import { RepeatMarker } from '@/features/items/components/ItemChips'
+import { isFinished } from '@/features/items/notes'
 import { ItemMenu } from '@/features/items/components/ItemMenu'
 import type { Item } from '@/lib/api/types'
 import { useIsMobile } from '@/lib/platform'
@@ -273,8 +275,9 @@ function DesktopTable(p: LayoutProps & { columns: string[] }) {
                           'sticky left-0 z-[1] gap-2.5 border-r border-subtle bg-canvas pl-3 group-hover/row:bg-surface-hover group-data-[selected]/row:shadow-[inset_0_0_0_9999px_var(--accent-primary-bg)]',
                       )}
                     >
-                      {id === TITLE && <StatusToggle status={item.status === 'archived' ? 'done' : item.status} label={item.title} onToggle={() => p.onToggleDone(item)} />}
+                      {id === TITLE && <ItemCheck item={item} onToggle={() => p.onToggleDone(item)} />}
                       <CellContent id={id} ctx={ctx} />
+                      {id === TITLE && !isFinished(item) && <RepeatMarker item={item} />}
                     </div>
                   ))}
                   <div role="cell" style={{ width: sizeOf.get(ACTIONS) }} className="flex shrink-0 items-center justify-center">
@@ -400,8 +403,9 @@ function TableCards(p: LayoutProps & { columns: string[] }) {
               // eslint-disable-next-line jsx-a11y/click-events-have-key-events, jsx-a11y/no-static-element-interactions -- the title link is the keyboard path
               <div key={item.id} data-item-id={item.id} data-selected={item.id === p.selectedId || undefined} onClick={cardClick(item, p.onSelect, p.onOpen)} className={cn(cardClass, 'px-3 pt-2.5 pb-1')}>
                 <div className="flex items-start gap-3">
-                  <StatusToggle status={item.status === 'archived' ? 'done' : item.status} label={item.title} onToggle={() => p.onToggleDone(item)} className="mt-0.5" />
+                  <ItemCheck item={item} onToggle={() => p.onToggleDone(item)} className="mt-0.5" />
                   <TitleLink item={item} onOpen={p.onOpen} onSelect={p.onSelect} className="min-w-0 flex-1 py-0.5 text-[15px] leading-5" />
+                  {!isFinished(item) && <RepeatMarker item={item} className="mt-0.5" />}
                   <ItemMenu item={item} actions={p.actions} onOpen={() => p.onOpen(item.id)} triggerClassName="-mt-2 -mr-2 text-faint" />
                 </div>
                 <dl className="mt-1.5 grid grid-cols-[auto_1fr] items-center gap-x-4 border-t border-subtle py-1 pl-8">
