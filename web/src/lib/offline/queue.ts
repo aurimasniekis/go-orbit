@@ -16,6 +16,10 @@
  *  - 412 / other 4xx          dropped with a notice (412 after an ambiguous
  *                             attempt is checked first: it may have applied)
  *
+ * Later entries of the same item follow an applied one to the server's
+ * revision, unless the item also changed elsewhere; after a 412 they are
+ * refused too.
+ *
  * Creates carry their `key` as `Idempotency-Key`, so replaying one that already
  * reached the server answers 200 with the same item (core-api.md); a 409
  * `idempotency_key_reused` means its item was created and deleted since, and
@@ -302,7 +306,8 @@ export class OfflineQueue {
         return done('offline')
       }
       if (res.status >= 200 && res.status < 300) {
-        await this.applied(e, res.body)
+        // With If-Match the server has checked that the item had not changed elsewhere.
+        await this.applied(e, res.body, e.ifMatch !== undefined)
         applied++
         entries = await this.serial(() => this.readAll())
         continue
@@ -324,7 +329,7 @@ export class OfflineQueue {
         const cur = await this.request('GET', `/items/${encodeURIComponent(e.itemId)}`, undefined, session.csrf)
         if (cur.status === 0) return done('offline')
         if (cur.status === 200 && changeHolds(e, cur.body)) {
-          await this.applied(e, cur.body)
+          await this.applied(e, cur.body, false)
           applied++
           entries = await this.serial(() => this.readAll())
           continue
@@ -365,14 +370,17 @@ export class OfflineQueue {
     return { status: res.status, body: data }
   }
 
-  private async applied(e: QueueEntry, body: unknown) {
+  /** applied removes a sent entry; `checked` says the server compared its If-Match. */
+  private async applied(e: QueueEntry, body: unknown, checked: boolean) {
     const rev = (body as { revision?: unknown } | undefined)?.revision
     await this.serial(() =>
       tx(this.name, 'queue', 'readwrite', async (t) => {
         const s = t.objectStore('queue')
         s.delete(e.seq)
         // Later changes to the same item were based on the optimistic copy: point them at the server's revision.
-        if (e.itemId && e.localRevision !== undefined && typeof rev === 'number') {
+        // Without that check (a finish, an Undo) a revision beyond the optimistic one means the item also changed
+        // elsewhere: they keep their old If-Match and are refused.
+        if (e.itemId && e.localRevision !== undefined && typeof rev === 'number' && (checked || rev <= e.localRevision)) {
           const from = `"r${e.localRevision}"`
           const all = await req(s.getAll() as IDBRequest<QueueEntry[]>)
           for (const x of all) {
@@ -395,9 +403,20 @@ export class OfflineQueue {
       createdAt: this.now(),
     }
     await this.serial(() =>
-      tx(this.name, ['queue', 'notices'], 'readwrite', (t) => {
-        t.objectStore('queue').delete(e.seq)
+      tx(this.name, ['queue', 'notices'], 'readwrite', async (t) => {
+        const s = t.objectStore('queue')
+        s.delete(e.seq)
         t.objectStore('notices').add(notice)
+        if (!e.itemId || e.localRevision === undefined) return
+        // Later edits of the item were made on the copy with this change, whose revision the server may reach
+        // some other way. They go back to the revision this one was based on: all of them after a 412, so
+        // they are refused too, and otherwise those that directly follow it.
+        const before = e.ifMatch ?? `"r${e.localRevision - 1}"`
+        const all = await req(s.getAll() as IDBRequest<QueueEntry[]>)
+        for (const x of all) {
+          if (x.seq <= e.seq || x.itemId !== e.itemId || !x.ifMatch) continue
+          if (res.status === 412 || x.ifMatch === `"r${e.localRevision}"`) s.put({ ...x, ifMatch: before })
+        }
       }),
     )
   }

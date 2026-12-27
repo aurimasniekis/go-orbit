@@ -145,13 +145,14 @@ describe('OfflineQueue', () => {
   })
 
   it('points later writes at the revision the server assigned', async () => {
-    const srv = fakeServer((c) => ({ status: 200, body: item('itm_a', c.method === 'POST' ? 7 : 8) }))
+    // The item was already done: the finish changed nothing, so the server's revision did not move.
+    const srv = fakeServer((c) => ({ status: 200, body: item('itm_a', c.method === 'POST' ? 4 : 5) }))
     const q = queue(srv.fetch)
     // Optimistic copy claimed r5 after completing; the edit was based on it.
     await q.enqueue(complete('itm_a', { localRevision: 5 }))
     await q.enqueue(patch('itm_a', { title: 'Renamed' }, '"r5"', { localRevision: 6 }))
     await q.flush()
-    expect(srv.calls[1]!.headers['If-Match']).toBe('"r7"')
+    expect(srv.calls[1]!.headers['If-Match']).toBe('"r4"')
   })
 
   it('survives a reload: a new queue on the same database replays what was left', async () => {
@@ -268,5 +269,51 @@ describe('changeHolds and kind', () => {
   it('recognises a conversion the server already has', () => {
     expect(changeHolds({ kind: 'update', body: { kind: 'note' } }, { kind: 'note' })).toBe(true)
     expect(changeHolds({ kind: 'update', body: { kind: 'note' } }, { kind: 'task' })).toBe(false)
+  })
+})
+
+describe('OfflineQueue after a write that carries no If-Match', () => {
+  /** An item at revision 4 on a server that checks If-Match; `elsewhere` writes another device made meanwhile. */
+  function revisionServer(elsewhere: number) {
+    const state = { revision: 4 + elsewhere, sent: [] as string[] }
+    const srv = fakeServer((c) => {
+      const match = c.headers['If-Match']
+      if (match && match !== `"r${state.revision}"`) return { status: 412, body: { error: { code: 'revision_mismatch', message: 'changed' } } }
+      if (c.body) state.sent.push(Object.values(c.body as Record<string, string>).join())
+      return { status: 200, body: item('itm_a', ++state.revision) }
+    })
+    return { ...srv, state }
+  }
+  // As the panel queues them offline: a finish, then two pauses in typing, each edit on the copy before it.
+  async function fill(q: OfflineQueue) {
+    await q.enqueue(complete('itm_a', { localRevision: 5 }))
+    await q.enqueue(patch('itm_a', { title: 'Bins o' }, '"r5"', { localRevision: 6 }))
+    await q.enqueue(patch('itm_a', { title: 'Bins out' }, '"r6"', { localRevision: 7 }))
+  }
+
+  it('sends the later edits on its revision when nothing else changed', async () => {
+    const srv = revisionServer(0)
+    const q = queue(srv.fetch)
+    await fill(q)
+    expect(await q.flush()).toMatchObject({ applied: 3, dropped: 0 })
+    expect(srv.state.sent).toEqual(['Bins o', 'Bins out'])
+  })
+
+  it.each([1, 2])('refuses every later edit when the item changed elsewhere (%i writes)', async (elsewhere) => {
+    const srv = revisionServer(elsewhere)
+    const q = queue(srv.fetch)
+    await fill(q)
+    expect(await q.flush()).toMatchObject({ applied: 1, dropped: 2 })
+    expect(srv.state.sent).toEqual([])
+    expect((await q.takeNotices()).map((n) => n.reason)).toEqual(['conflict', 'conflict'])
+  })
+
+  it('sends the edits after one refused for another reason on the revision it had', async () => {
+    let n = 0
+    const srv = fakeServer((c) => (++n === 1 ? { status: 422, body: { error: { code: 'validation', message: 'no' } } } : c.headers['If-Match'] === '"r4"' ? { status: 200, body: item('itm_a', 5) } : { status: 412 }))
+    const q = queue(srv.fetch)
+    await q.enqueue(patch('itm_a', { title: '' }, '"r4"', { localRevision: 5 }))
+    await q.enqueue(patch('itm_a', { body_md: 'x' }, '"r5"', { localRevision: 6 }))
+    expect(await q.flush()).toMatchObject({ applied: 1, dropped: 1 })
   })
 })

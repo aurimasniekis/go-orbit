@@ -79,7 +79,9 @@ remove it from the other.
 ## Offline
 
 Ticking a repeating item without a connection is queued like any other change, and it is finished even if it was
-changed elsewhere meanwhile. The next item appears when it syncs. The
+changed elsewhere meanwhile. In the panel, a tick made while what you just typed is still unsaved goes with it as one
+edit, which is refused like any edit of an item changed elsewhere. Edits you make after ticking are refused then too.
+The next item appears when it syncs. The
 server counts the item as finished at that moment, so the next date of one that repeats from completion is counted from
 then.
 

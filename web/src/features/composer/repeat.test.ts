@@ -123,6 +123,14 @@ describe('buildCreateInput with "every"', () => {
     expect(build('Stretch every day until 31 dec 18:00').all_day).toBeUndefined()
   })
 
+  it('drops a time range after "until", spaces or not', () => {
+    for (const range of ['9:00-10:00', '9:00 - 10:00', '9:00 – 10:00', '9:00 to 10:00']) {
+      const out = build(`Stretch every day until friday ${range}`)
+      expect(out, range).toMatchObject({ repeat: { until: '2026-11-20' }, due_at: local(11, 15) })
+      expect(out.all_day, range).toBe(true)
+    }
+  })
+
   it('reads "until" over several spaces, and "after done" after it', () => {
     expect(build('Stretch every day until  friday')).toMatchObject({ repeat: { until: '2026-11-20' }, due_at: local(11, 15) })
     for (const text of ['Water every 7 days until 31 dec after done', 'Water every 7 days until friday after done']) {

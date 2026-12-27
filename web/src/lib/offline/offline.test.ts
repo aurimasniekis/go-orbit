@@ -96,12 +96,12 @@ describe('offline write queue (page)', () => {
     await actions.update(findCachedItem(qc, 'itm_a')!, { title: 'Buy oat milk' })
     expect(findCachedItem(qc, 'itm_a')).toMatchObject({ status: 'done', title: 'Buy oat milk', revision: 6 })
     online = true
-    respond = (c) => jsonResponse(200, makeItem({ id: 'itm_a', status: 'done', title: c.method === 'PATCH' ? 'Buy oat milk' : 'Buy milk', revision: c.method === 'PATCH' ? 11 : 10 }))
+    respond = (c) => jsonResponse(200, makeItem({ id: 'itm_a', status: 'done', title: c.method === 'PATCH' ? 'Buy oat milk' : 'Buy milk', revision: c.method === 'PATCH' ? 5 : 4 }))
     await flushNow()
     const writes = calls.filter((c) => c.method !== 'GET')
     expect(writes.map((c) => [c.method, c.path, c.ifMatch])).toEqual([
       ['POST', '/items/itm_a/complete', null],
-      ['PATCH', '/items/itm_a', '"r10"'],
+      ['PATCH', '/items/itm_a', '"r4"'],
     ])
   })
 

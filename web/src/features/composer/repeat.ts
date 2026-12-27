@@ -74,6 +74,9 @@ export interface UntilPhrase {
 /** A time of day at the end of an "until" phrase: "until friday at 9:00". */
 const TIME_TAIL = /\s+(?:(?:at|@)\s+\d{1,2}|(?:(?:at|@)\s+)?(?:\d{1,2}[:.]\d{2}(?:\s?[ap]m)?|\d{1,2}\s?[ap]m|noon|midnight))$/i
 
+/** What joins the two times of a range: "9:00 - 10:00", "9:00 to 10:00". */
+const RANGE_JOIN = /(?:[-–—]|\s(?:to|till|until))\s*$/i
+
 /**
  * findUntil reads the first "until" or "till" that a named day follows, on the
  * first line. With `leaveTime` a time after the day is not part of the phrase,
@@ -92,9 +95,9 @@ export function findUntil(text: string, ref: Date, exclude: Range[] = [], leaveT
     if (!found?.dayGiven || found.start > start + m[0].length) continue
     let { end } = found
     if (leaveTime) {
-      // Cut only when a day is left without the time.
+      // Cut only when a day is left without the time, and never the end of a range.
       const day = found.text.replace(TIME_TAIL, '')
-      if (findDatePhrases(day, ref)[0]?.dayGiven) end = found.start + day.length
+      if (!RANGE_JOIN.test(day) && findDatePhrases(day, ref)[0]?.dayGiven) end = found.start + day.length
     }
     return { start, end, at: found.at }
   }
