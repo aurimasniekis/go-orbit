@@ -468,7 +468,7 @@ changes to objects they can see, plus changes that made an object invisible to t
 a view unshared) so they can drop it. The change carries no content: refetch the object (or list) it names.
 A comment is sent every 25 s. The stream ends when the server shuts down; clients reconnect.
 
-A request with neither `live=1` nor `after` gets the stream of Orbit 0.4, for tabs that were open during the
+A request with neither `live=1` nor `after` gets the stream of Orbit 0.5, for tabs that were open during the
 upgrade: `ready` with `{"seq":123}` first, `change` with `kind` instead of `type` and `at` as RFC 3339 text,
 `reset` instead of `gap`, and no `end`. It resumes from `Last-Event-ID` or `?last_event_id=`. Do not build on it: a
 later version removes it.

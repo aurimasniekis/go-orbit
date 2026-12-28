@@ -300,7 +300,7 @@ func TestHumaRaisedErrors(t *testing.T) {
 	}
 }
 
-// Web bundles up to 0.4 read this code from the old envelope to refresh the
+// Web bundles up to 0.5 read this code from the old envelope to refresh the
 // token of a queued offline change instead of dropping it.
 func TestCSRFErrorHasTheOldEnvelopeToo(t *testing.T) {
 	rec := httptest.NewRecorder()

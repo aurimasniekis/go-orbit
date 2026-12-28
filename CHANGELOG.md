@@ -224,7 +224,8 @@ the new version works.
 - Offline queue: after a queued change is refused because the item changed elsewhere, later queued edits of that item
   are refused too, instead of one of them going through.
 - Offline queue: when the server saves a queued change but answers with an error, or the sync is cut off, the change is
-  no longer reported as a conflict, and edits typed after it are kept.
+  no longer reported as a conflict, and edits typed after it are kept. This also covers changes that 0.5.0 left in
+  the queue.
 - **Keep mine** needs one click when **Undo** was pressed while the conflict was showing.
 - In the composer, a time range written with spaces after `until` (`until friday 9:00 - 10:00`) is dropped like
   `9:00-10:00`, instead of setting its end time as the due time.

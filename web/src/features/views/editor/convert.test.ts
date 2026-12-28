@@ -26,8 +26,8 @@ describe('turn these items into notes', () => {
       calls.push(`${init.method ?? 'GET'} ${id} ${match ?? ''}`.trim())
       if (init.method === 'PATCH') {
         expect(JSON.parse(String(init.body))).toEqual({ kind: 'note' })
-        if (id === 'itm_stale' && match === '"r1"') return jsonResponse(412, { error: { code: 'precondition_failed', message: 'Changed.' } })
-        if (id === 'itm_no') return jsonResponse(403, { error: { code: 'forbidden', message: 'Not yours.' } })
+        if (id === 'itm_stale' && match === '"r1"') return jsonResponse(412, { code: 'precondition_failed', detail: 'Changed.' })
+        if (id === 'itm_no') return jsonResponse(403, { code: 'forbidden', detail: 'Not yours.' })
       }
       if (id === 'items') return jsonResponse(200, { items: [makeItem({ id: 'itm_stale', revision: 7 })] })
       return jsonResponse(200, makeItem({ id, revision: 7 }))
@@ -63,7 +63,7 @@ describe('turn these items into notes', () => {
     const methods: string[] = []
     vi.stubGlobal('fetch', vi.fn(async (_url: URL | string, init: RequestInit = {}) => {
       methods.push(init.method ?? 'GET')
-      if (init.method === 'PATCH') return jsonResponse(412, { error: { code: 'precondition_failed', message: 'Changed.' } })
+      if (init.method === 'PATCH') return jsonResponse(412, { code: 'precondition_failed', detail: 'Changed.' })
       return jsonResponse(200, { items: [] })
     }))
     const r = await turnIntoNotes([makeItem()], '"a" in tags')
