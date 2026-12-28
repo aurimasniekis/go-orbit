@@ -6,6 +6,18 @@ generated from Conventional Commits by the release workflow.
 
 ## Unreleased
 
+### Fixes
+
+- An edit typed right after finishing, **Undo** or **Skip this time** no longer replaces a change made to the same item
+  elsewhere: the panel shows the usual conflict, and a change queued offline is dropped with a notice.
+- Offline queue: after a queued change is refused because the item changed elsewhere, later queued edits of that item
+  are refused too, instead of one of them going through.
+- Offline queue: when the server saves a queued change but answers with an error, or the sync is cut off, the change is
+  no longer reported as a conflict, and edits typed after it are kept.
+- **Keep mine** needs one click when **Undo** was pressed while the conflict was showing.
+- In the composer, a time range written with spaces after `until` (`until friday 9:00 - 10:00`) is dropped like
+  `9:00-10:00`, instead of setting its end time as the due time.
+
 ## 0.5.0 - 2026-12-28
 
 ### Features
@@ -26,14 +38,14 @@ generated from Conventional Commits by the release workflow.
   the item panel; the composer has a Task/Note switch; a view can make new items notes, with an optional starting
   text, and turn the items already in it into notes. New "Notes & links" view template.
 - The built-in Today and Anytime filters are updated for notes only if nobody has edited them. If you edited
-  Anytime, add `&& kind == "task"`. If you edited Today, wrap your date condition as
+  Anytime, write it as `(…your filter…) && kind == "task"`. If you edited Today, wrap your date condition as
   `((kind == "task" && (…your condition…)) || (kind == "note" && ((due_at >= today() && due_at < today() + days(1)) || (start_at >= today() && start_at < today() + days(1)))))`.
 
 ### Upgrade notes
 
 - Two database migrations (item kind and repeat) apply when `orbit serve` starts, or with `orbit migrate`. By default
-  Orbit first writes a copy of the database (`<database.path>.pre-<version>.bak`); an older version cannot open the
-  upgraded database. See the upgrade guide (`docs/guides/upgrade.md`).
+  Orbit first writes a copy of the database (`<database.path>.pre-<migration>.bak`, named after the migration's number,
+  such as `orbit.db.pre-20261221010000000.bak`); an older version cannot open the upgraded database. See the upgrade guide (`docs/guides/upgrade.md`).
 - New optional setting `repeat.all_day_late` (`next` by default).
 - If you edited the built-in Today or Anytime filter, see "Items are tasks or notes" above.
 

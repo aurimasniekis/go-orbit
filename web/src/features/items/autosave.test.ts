@@ -217,4 +217,53 @@ describe('createSaveQueue', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(dropped).not.toHaveBeenCalled()
   })
+
+  it.each<[string, Partial<Item>]>([
+    ['a plain change', { revision: 4, status: 'open' }],
+    ['a reopen back to in progress, two writes', { revision: 5, status: 'in_progress' }],
+  ])('run moves later edits past %s of its own', async (_, result) => {
+    const { q, sent } = setup()
+    let finish: (i: Item) => void = () => {}
+    const done = q.run(() => new Promise<Item>((r) => (finish = r)))
+    await vi.advanceTimersByTimeAsync(0)
+    q.queue({ title: 'typed' })
+    finish(makeItem(result))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent[0]!.ifMatch).toBe(`"r${result.revision}"`)
+    sent[0]!.resolve(makeItem({ revision: result.revision! + 1 }))
+    await done
+  })
+
+  it.each<[string, Partial<Item>]>([
+    ['a plain change', { revision: 5, status: 'open' }],
+    ['a reopen back to in progress', { revision: 6, status: 'in_progress' }],
+  ])('run keeps the old base when something else changed before %s', async (_, result) => {
+    const { q, sent, onConflict } = setup()
+    let finish: (i: Item) => void = () => {}
+    const done = q.run(() => new Promise<Item>((r) => (finish = r)))
+    await vi.advanceTimersByTimeAsync(0)
+    q.queue({ title: 'typed' })
+    finish(makeItem(result))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent[0]!.ifMatch).toBe('"r3"')
+    sent[0]!.reject(conflict())
+    await done
+    expect(onConflict).toHaveBeenCalledOnce()
+    expect(q.unsaved()).toEqual({ title: 'typed' })
+  })
+
+  it.each([
+    ['moves', 8, '"r8"'],
+    ['leaves', 9, '"r7"'],
+  ])('a run during a conflict %s what "Keep mine" overwrites (revision %i)', async (_, revision, want) => {
+    const { q, sent } = setup()
+    q.queue({ title: 'mine' }, { immediate: true })
+    await vi.advanceTimersByTimeAsync(0)
+    sent[0]!.reject(conflict())
+    await vi.advanceTimersByTimeAsync(0)
+    await q.run(async () => makeItem({ revision, status: 'open' }))
+    void q.overwrite()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(sent[1]!.ifMatch).toBe(want)
+  })
 })
