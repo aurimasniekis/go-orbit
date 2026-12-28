@@ -499,7 +499,7 @@ describe('OfflineQueue when a change was saved but its answer was not', () => {
       await next.ready
       return next
     }
-    return { state, calls, q, reopenApp }
+    return { state, calls, q, reopenApp, db }
   }
   const finish = () => patch('itm_a', { status: 'done' }, '"r1"', { localRevision: 2 })
   const title = (rev: number) => patch('itm_a', { title: 'Bins out' }, `"r${rev}"`, { localRevision: rev + 1 })
@@ -553,6 +553,33 @@ describe('OfflineQueue when a change was saved but its answer was not', () => {
     srv.state.read = undefined
     expect(await srv.q.flush()).toMatchObject({ applied: 2, dropped: 0 })
     expect(srv.state.body_md).toBe('Green one')
+  })
+
+  // 0.5.0 stored nothing about an attempt it had started: after the app closed mid-request, its entries look unsent.
+  const tick = () => complete('itm_a', { localRevision: 2 })
+  it.each([
+    { name: 'finish then title', first: finish(), then: title(2), saved: { status: 'done' }, end: { status: 'done', title: 'Bins out' } },
+    { name: 'title then notes', first: title(1), then: notes(2), saved: { title: 'Bins out' }, end: { title: 'Bins out', body_md: 'Green one' } },
+    { name: 'list tick then title', first: tick(), then: title(2), saved: { status: 'done' }, end: { status: 'done', title: 'Bins out' } },
+  ])('keeps the later edit of a queue stored by 0.5.0 ($name)', async ({ first, then, saved, end }) => {
+    const srv = plainServer()
+    await tx(srv.db, 'queue', 'readwrite', async (t) => {
+      for (const e of [first, then]) await req(t.objectStore('queue').add({ ...e, createdAt: 1, attempts: 0 }))
+    })
+    // The server saved the first change before the app was closed.
+    Object.assign(srv.state, saved, { revision: 2 })
+    await srv.q.refresh()
+    expect(await srv.q.flush()).toMatchObject({ applied: 2, dropped: 0, remaining: 0 })
+    expect(srv.state).toMatchObject({ ...end, revision: 3 })
+    expect(await srv.q.takeNotices()).toEqual([])
+  })
+
+  it('does not read the item after a 412 for a new entry that was never sent', async () => {
+    const srv = plainServer()
+    await srv.q.enqueue(title(1))
+    Object.assign(srv.state, { title: 'Bins out', revision: 2 })
+    expect(await srv.q.flush()).toMatchObject({ applied: 0, dropped: 1 })
+    expect(srv.calls.map((c) => c.method)).toEqual(['PATCH'])
   })
 
   it('does not send a finish again while the read of the item is cut off', async () => {

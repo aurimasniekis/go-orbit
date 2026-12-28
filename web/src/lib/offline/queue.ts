@@ -25,7 +25,8 @@
  *
  * "May have applied": a lost answer, a 5xx or a replay cut short can all follow
  * a saved change, so every entry but a create counts its attempt before it is
- * sent. While the item cannot be read to find out, the entry waits.
+ * sent. While the item cannot be read to find out, the entry waits. Entries
+ * stored by 0.5.0 did not count, so each of them may have applied.
  *
  * Creates carry their `key` as `Idempotency-Key`, so replaying one that already
  * reached the server answers 200 with the same item (core-api.md); a 409
@@ -61,6 +62,8 @@ export interface QueueEntry extends QueuedRequest {
   seq: number
   createdAt: number
   attempts: number
+  /** Set by versions that count attempts before sending; without it `attempts: 0` does not mean never sent (0.5.0). */
+  counted?: boolean
 }
 
 export interface Notice {
@@ -200,7 +203,7 @@ export class OfflineQueue {
     this.set({})
     return this.serial(async () => {
       try {
-        const entry = { ...pending, createdAt: this.now(), attempts: 0 } as Omit<QueueEntry, 'seq'>
+        const entry = { ...pending, createdAt: this.now(), attempts: 0, counted: true } as Omit<QueueEntry, 'seq'>
         const seq = await tx(this.name, 'queue', 'readwrite', (t) => req(t.objectStore('queue').add(entry) as IDBRequest<IDBValidKey>))
         const saved: QueueEntry = { ...entry, seq: Number(seq) }
         this.writing = this.writing.filter((x) => x !== pending)
@@ -298,7 +301,7 @@ export class OfflineQueue {
         entries = await this.serial(() => this.readAll())
         continue
       }
-      if (e.kind === 'complete' && e.itemId && e.localRevision !== undefined && (e.ambiguous || e.attempts)) {
+      if (e.kind === 'complete' && e.itemId && e.localRevision !== undefined && mayHaveBeenSent(e)) {
         // The server counts every finish as a change, also of a done item, so one it already has must not go out
         // again: the later edits would look like they were made before a change from elsewhere.
         const cur = await this.readItem(e.itemId, session.csrf)
@@ -347,7 +350,7 @@ export class OfflineQueue {
         entries = await this.serial(() => this.readAll())
         continue
       }
-      if (res.status === 412 && (e.ambiguous || e.attempts) && e.itemId && e.kind !== 'create') {
+      if (res.status === 412 && mayHaveBeenSent(e) && e.itemId && e.kind !== 'create') {
         // An earlier attempt may have been applied although its answer was not a success.
         const cur = await this.readItem(e.itemId, session.csrf)
         if (cur.wait) return done(cur.wait)
@@ -487,6 +490,10 @@ export class OfflineQueue {
 /** Statuses that keep the entry for a later replay. */
 function isTemporary(status: number) {
   return status === 408 || status === 425 || status === 429 || status >= 500
+}
+
+function mayHaveBeenSent(e: QueueEntry) {
+  return e.ambiguous || e.attempts > 0 || !e.counted
 }
 
 function isCSRFError(body: unknown): boolean {
