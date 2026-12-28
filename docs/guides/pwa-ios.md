@@ -119,7 +119,8 @@ item.
   older than 7 days are dropped.
 - **Full-size attachments are not cached**, only thumbnails.
 - **A conflicting edit loses.** If the same item changed on the server while you were offline, your queued edit is
-  dropped with a notice rather than overwriting the newer version.
+  dropped with a notice rather than overwriting the newer version. Your later queued edits of that item are dropped
+  with it.
 - **Stored data is per user and per device.** Signing out, or another user signing in, clears it.
 - **Live updates stop.** The list refreshes when the connection returns.
 

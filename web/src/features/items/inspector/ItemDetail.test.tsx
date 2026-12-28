@@ -46,12 +46,12 @@ beforeEach(() => {
       if (method === 'GET') return Promise.resolve(jsonResponse(200, path === '/items/itm_a' ? stored : { items: [] }))
       calls.push(`${method} ${path} ${init.body ? String(init.body) : ''}`.trim())
       return new Promise<Response>((resolve) => {
-        fail = () => resolve(jsonResponse(500, { error: { code: 'internal', message: 'boom' } }))
+        fail = () => resolve(jsonResponse(500, { code: 'internal', detail: 'boom' }))
         held.push(() => {
           const match = (init.headers as Record<string, string>)['If-Match']
           if (match && match !== `"r${stored.revision}"`) {
             statuses.push(412)
-            resolve(jsonResponse(412, { error: { code: 'revision_mismatch', message: 'changed' } }))
+            resolve(jsonResponse(412, { code: 'revision_mismatch', detail: 'changed' }))
             return
           }
           const action = { complete: 'done', reopen: 'open', skip: 'archived' }[path.split('/')[3] ?? '']
@@ -153,6 +153,22 @@ describe('finishing a repeating item in the panel', () => {
     await waitFor(() => expect(statuses).toEqual([200, 200, 200]))
     expect(stored).toMatchObject({ status: 'open', title: 'Bins out' })
     expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('typing while Undo is answered raises the conflict when the item had changed elsewhere', async () => {
+    show()
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Complete Bins' }))
+    await answer()
+    await waitFor(() => expect(toastMock).toHaveBeenCalled())
+    stored = { ...stored, title: 'Theirs', revision: stored.revision + 1 }
+    act(() => (toastMock.mock.calls[0]![1] as { action: { onClick: () => void } }).action.onClick())
+    await waitFor(() => expect(held).toHaveLength(1))
+    await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), ' out{Enter}')
+    await answer()
+    await answer()
+    await waitFor(() => expect(statuses).toEqual([200, 200, 412]))
+    expect(stored.title).toBe('Theirs')
+    expect(await screen.findByRole('alert')).toBeTruthy()
   })
 
   it('typing while Skip is answered is no conflict', async () => {
