@@ -155,6 +155,22 @@ describe('finishing a repeating item in the panel', () => {
     expect(screen.queryByRole('alert')).toBeNull()
   })
 
+  it('typing while Undo is answered raises the conflict when the item had changed elsewhere', async () => {
+    show()
+    await userEvent.click(screen.getByRole('checkbox', { name: 'Complete Bins' }))
+    await answer()
+    await waitFor(() => expect(toastMock).toHaveBeenCalled())
+    stored = { ...stored, title: 'Theirs', revision: stored.revision + 1 }
+    act(() => (toastMock.mock.calls[0]![1] as { action: { onClick: () => void } }).action.onClick())
+    await waitFor(() => expect(held).toHaveLength(1))
+    await userEvent.type(screen.getByRole('textbox', { name: 'Title' }), ' out{Enter}')
+    await answer()
+    await answer()
+    await waitFor(() => expect(statuses).toEqual([200, 200, 412]))
+    expect(stored.title).toBe('Theirs')
+    expect(await screen.findByRole('alert')).toBeTruthy()
+  })
+
   it('typing while Skip is answered is no conflict', async () => {
     show()
     await userEvent.click(screen.getByRole('button', { name: 'Item actions' }))

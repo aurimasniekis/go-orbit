@@ -133,9 +133,17 @@ export function createSaveQueue(deps: SaveQueueDeps): SaveQueue {
   async function run(action: () => Promise<Item | undefined>) {
     await flush()
     while (inflight) await inflight.done
+    const from = deps.revision()
     const done = action().then((item) => {
       if (!item) return
-      base = pending ? item.revision : null
+      // The action sends no If-Match. Later edits move to what it returned only if its writes were the only
+      // ones; otherwise they keep their base, so the next PATCH raises the conflict. One write, or two when
+      // Undo goes back to in progress.
+      const writes = item.status === 'in_progress' ? 2 : 1
+      base = !pending ? null : item.revision - from <= writes ? item.revision : base
+      // The same for a waiting conflict: "Keep mine" overwrites what the action left.
+      const theirs = conflict?.currentEtag
+      if (conflict && theirs && item.revision - Number(theirs.slice(2, -1)) <= writes) conflict.currentEtag = etagFor(item.revision)
       deps.onSaved(item)
     })
     inflight = { patch: null, done }

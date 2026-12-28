@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { afterEach, describe, expect, it } from 'vitest'
-import { closeDB, tx } from './idb'
+import { closeDB, req, tx } from './idb'
 import { changeHolds, OfflineQueue, type QueuedRequest, type SessionInfo } from './queue'
 
 interface Call {
@@ -169,13 +169,14 @@ describe('OfflineQueue', () => {
   })
 
   it('points later writes at the revision the server assigned', async () => {
-    const srv = fakeServer((c) => ({ status: 200, body: item('itm_a', c.method === 'POST' ? 7 : 8) }))
+    // The item was open already: a reopen changes nothing, so the server's revision does not move.
+    const srv = fakeServer((c) => ({ status: 200, body: item('itm_a', c.method === 'POST' ? 4 : 5) }))
     const q = queue(srv.fetch)
     // Optimistic copy claimed r5 after completing; the edit was based on it.
-    await q.enqueue(complete('itm_a', { localRevision: 5 }))
+    await q.enqueue({ ...complete('itm_a', { localRevision: 5 }), path: '/items/itm_a/reopen', kind: 'reopen' })
     await q.enqueue(patch('itm_a', { title: 'Renamed' }, '"r5"', { localRevision: 6 }))
     await q.flush()
-    expect(srv.calls[1]!.headers['If-Match']).toBe('"r7"')
+    expect(srv.calls[1]!.headers['If-Match']).toBe('"r4"')
   })
 
   it('survives a reload: a new queue on the same database replays what was left', async () => {
@@ -292,5 +293,279 @@ describe('changeHolds and kind', () => {
   it('recognises a conversion the server already has', () => {
     expect(changeHolds({ kind: 'update', body: { kind: 'note' } }, { kind: 'note' })).toBe(true)
     expect(changeHolds({ kind: 'update', body: { kind: 'note' } }, { kind: 'task' })).toBe(false)
+  })
+})
+
+describe('OfflineQueue after a write that carries no If-Match', () => {
+  /** An item at revision 4 on a server that checks If-Match; `elsewhere` writes another device made meanwhile. */
+  function revisionServer(elsewhere: number) {
+    const state = { revision: 4 + elsewhere, sent: [] as string[] }
+    const srv = fakeServer((c) => {
+      const match = c.headers['If-Match']
+      if (match && match !== `"r${state.revision}"`) return { status: 412, body: { code: 'revision_mismatch', detail: 'changed' } }
+      if (c.body) state.sent.push(Object.values(c.body as Record<string, string>).join())
+      return { status: 200, body: item('itm_a', ++state.revision) }
+    })
+    return { ...srv, state }
+  }
+  // As the panel queues them offline: a finish, then two pauses in typing, each edit on the copy before it.
+  async function fill(q: OfflineQueue) {
+    await q.enqueue(complete('itm_a', { localRevision: 5 }))
+    await q.enqueue(patch('itm_a', { title: 'Bins o' }, '"r5"', { localRevision: 6 }))
+    await q.enqueue(patch('itm_a', { title: 'Bins out' }, '"r6"', { localRevision: 7 }))
+  }
+
+  it('sends the later edits on its revision when nothing else changed', async () => {
+    const srv = revisionServer(0)
+    const q = queue(srv.fetch)
+    await fill(q)
+    expect(await q.flush()).toMatchObject({ applied: 3, dropped: 0 })
+    expect(srv.state.sent).toEqual(['Bins o', 'Bins out'])
+  })
+
+  it.each([1, 2])('refuses every later edit when the item changed elsewhere (%i writes)', async (elsewhere) => {
+    const srv = revisionServer(elsewhere)
+    const q = queue(srv.fetch)
+    await fill(q)
+    expect(await q.flush()).toMatchObject({ applied: 1, dropped: 2 })
+    expect(srv.state.sent).toEqual([])
+    expect((await q.takeNotices()).map((n) => n.reason)).toEqual(['conflict', 'conflict'])
+  })
+
+  it('sends the edits after one refused for another reason on the revision it had', async () => {
+    let n = 0
+    const srv = fakeServer((c) => (++n === 1 ? { status: 422, body: { code: 'validation_failed', detail: 'no' } } : c.headers['If-Match'] === '"r4"' ? { status: 200, body: item('itm_a', 5) } : { status: 412 }))
+    const q = queue(srv.fetch)
+    await q.enqueue(patch('itm_a', { title: '' }, '"r4"', { localRevision: 5 }))
+    await q.enqueue(patch('itm_a', { body_md: 'x' }, '"r5"', { localRevision: 6 }))
+    expect(await q.flush()).toMatchObject({ applied: 1, dropped: 1 })
+  })
+})
+
+describe('OfflineQueue when the answer to a finish was lost', () => {
+  type Loss = 'network' | 503
+  /** Like the server: every "complete" raises the revision, also on a done item. `lose` drops the next answer after saving. */
+  function itemServer(done = false) {
+    const state = { revision: done ? 5 : 4, status: done ? 'done' : 'open', title: 'Bins', lose: undefined as Loss | undefined, read: undefined as Loss | 401 | undefined }
+    const answer = (): Reply => {
+      const lose = state.lose
+      state.lose = undefined
+      if (lose) return lose === 'network' ? lose : { status: lose }
+      return { status: 200, body: item('itm_a', state.revision, { status: state.status, title: state.title }) }
+    }
+    const srv = fakeServer((c) => {
+      if (c.method === 'GET') {
+        if (state.read) return state.read === 'network' ? state.read : { status: state.read }
+        return answer()
+      }
+      const match = c.headers['If-Match']
+      if (match && match !== `"r${state.revision}"`) return { status: 412 }
+      if (c.method === 'POST') state.status = 'done'
+      else state.title = (c.body as { title: string }).title
+      state.revision++
+      return answer()
+    })
+    const writes = () => srv.calls.filter((c) => c.method !== 'GET').map((c) => c.method)
+    return { ...srv, state, writes }
+  }
+  const tick = (extra: Partial<QueuedRequest> = {}) => complete('itm_a', { localRevision: 5, ...extra })
+  const typed = () => patch('itm_a', { title: 'Bins out' }, '"r5"', { localRevision: 6 })
+
+  it('does not send a finish again that the server has (answer lost on the page)', async () => {
+    const srv = itemServer(true)
+    const q = queue(srv.fetch)
+    await q.enqueue(tick({ ambiguous: true }))
+    await q.enqueue(typed())
+    expect(await q.flush()).toMatchObject({ applied: 2, dropped: 0 })
+    expect(srv.writes()).toEqual(['PATCH'])
+    expect(srv.state.title).toBe('Bins out')
+  })
+
+  it.each<Loss>(['network', 503])('does not send it again when the answer is lost during sync (%s)', async (loss) => {
+    const srv = itemServer()
+    const q = queue(srv.fetch)
+    await q.enqueue(tick())
+    await q.enqueue(typed())
+    srv.state.lose = loss
+    expect((await q.flush()).remaining).toBe(2)
+    expect(await q.flush()).toMatchObject({ applied: 2, dropped: 0 })
+    expect(srv.writes()).toEqual(['POST', 'PATCH'])
+    expect(srv.state.title).toBe('Bins out')
+  })
+
+  it('reads the item first for a queue stored by 0.5.0', async () => {
+    const srv = itemServer(true)
+    const name = `test-${++n}`
+    const old = [{ ...tick({ ambiguous: true }), createdAt: 1, attempts: 1 }, { ...typed(), createdAt: 2, attempts: 0 }]
+    await tx(name, 'queue', 'readwrite', async (t) => {
+      for (const e of old) await req(t.objectStore('queue').add(e))
+    })
+    const q = queue(srv.fetch, undefined, name)
+    await q.ready
+    expect(await q.flush()).toMatchObject({ applied: 2, dropped: 0 })
+    expect(srv.writes()).toEqual(['PATCH'])
+  })
+
+  it('marks a finish as possibly delivered before sending it, so a sync cut short is covered', async () => {
+    const srv = itemServer()
+    let stored: number | undefined
+    const q: OfflineQueue = queue((async (input: RequestInfo | URL, init?: RequestInit) => {
+      await q.refresh()
+      stored = q.getState().entries[0]?.attempts
+      return srv.fetch(input, init)
+    }) as typeof fetch)
+    await q.enqueue(tick())
+    await q.flush()
+    expect(stored).toBe(1)
+  })
+
+  it.each<Loss | 401>(['network', 503, 401])('waits, dropping nothing, while the item cannot be read (%s)', async (read) => {
+    const srv = itemServer(true)
+    const q = queue(srv.fetch)
+    await q.enqueue(tick({ ambiguous: true }))
+    await q.enqueue(typed())
+    srv.state.read = read
+    expect(await q.flush()).toMatchObject({ applied: 0, dropped: 0, remaining: 2 })
+    expect(srv.writes()).toEqual([])
+    srv.state.read = undefined
+    expect(await q.flush()).toMatchObject({ applied: 2, dropped: 0 })
+  })
+
+  it('still refuses the later edit when the item changed elsewhere after the finish', async () => {
+    const srv = itemServer(true)
+    srv.state.revision = 6
+    srv.state.title = 'Theirs'
+    const q = queue(srv.fetch)
+    await q.enqueue(tick({ ambiguous: true }))
+    await q.enqueue(typed())
+    expect(await q.flush()).toMatchObject({ applied: 1, dropped: 1 })
+    expect(srv.state.title).toBe('Theirs')
+    expect((await q.takeNotices()).map((x) => x.reason)).toEqual(['conflict'])
+  })
+
+  it('sends a finish that never arrived', async () => {
+    const srv = itemServer()
+    const q = queue(srv.fetch)
+    await q.enqueue(tick({ ambiguous: true }))
+    await q.enqueue(typed())
+    expect(await q.flush()).toMatchObject({ applied: 2, dropped: 0 })
+    expect(srv.writes()).toEqual(['POST', 'PATCH'])
+  })
+})
+
+describe('OfflineQueue when a change was saved but its answer was not', () => {
+  type Loss = '503 after saving' | 'sync cut off'
+  const losses: Loss[] = ['503 after saving', 'sync cut off']
+  type ReadFault = 503 | 429 | 401 | 'cut off'
+
+  /** An ordinary item on a server that compares If-Match. `lose` drops the answer to the next write, after saving it. */
+  function plainServer() {
+    const state = { revision: 1, status: 'open', title: 'Bins', body_md: '', lose: undefined as Loss | undefined, read: undefined as ReadFault | undefined }
+    const current = () => item('itm_a', state.revision, { status: state.status, title: state.title, body_md: state.body_md })
+    const db = `lost-${++n}`
+    const kept = `${db}-kept`
+    /** What the queue had stored when the app was closed mid-request. */
+    const keep = async () => {
+      const all = await tx(db, 'queue', 'readonly', (t) => req(t.objectStore('queue').getAll() as IDBRequest<object[]>))
+      await tx(kept, 'queue', 'readwrite', async (t) => {
+        for (const e of all) await req(t.objectStore('queue').add(e))
+      })
+    }
+    const calls: Call[] = []
+    const inner = fakeServer((c) => {
+      if (c.method === 'GET') return state.read === undefined || state.read === 'cut off' ? { status: 200, body: current() } : { status: state.read }
+      if (c.headers['If-Match'] && c.headers['If-Match'] !== `"r${state.revision}"`) return { status: 412 }
+      Object.assign(state, c.method === 'POST' ? { status: 'done' } : c.body)
+      state.revision++
+      return { status: 200, body: current() }
+    })
+    const fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const method = init?.method ?? 'GET'
+      calls.push({ method, url: String(input), headers: {} })
+      const res = await inner.fetch(input, init)
+      if (method === 'GET') return state.read === 'cut off' ? new Response('{"id":', { status: 200 }) : res
+      const lose = res.ok ? state.lose : undefined
+      if (!lose) return res
+      state.lose = undefined
+      if (lose === '503 after saving') return new Response(null, { status: 503 })
+      await keep()
+      throw new TypeError('the app was closed')
+    }) as typeof globalThis.fetch
+    const q = queue(fetch, undefined, db)
+    /** reopenApp is the next sync: after a cut-off one, a new queue on what was stored. */
+    const reopenApp = async (loss: Loss) => {
+      if (loss !== 'sync cut off') return q
+      const next = queue(fetch, undefined, kept)
+      await next.ready
+      return next
+    }
+    return { state, calls, q, reopenApp }
+  }
+  const finish = () => patch('itm_a', { status: 'done' }, '"r1"', { localRevision: 2 })
+  const title = (rev: number) => patch('itm_a', { title: 'Bins out' }, `"r${rev}"`, { localRevision: rev + 1 })
+  const notes = (rev: number) => patch('itm_a', { body_md: 'Green one' }, `"r${rev}"`, { localRevision: rev + 1 })
+
+  it.each(losses)('keeps a title typed after finishing in the panel (%s)', async (loss) => {
+    const srv = plainServer()
+    await srv.q.enqueue(finish())
+    await srv.q.enqueue(title(2))
+    srv.state.lose = loss
+    await srv.q.flush()
+    const q = await srv.reopenApp(loss)
+    expect(await q.flush()).toMatchObject({ applied: 2, dropped: 0, remaining: 0 })
+    expect(srv.state).toMatchObject({ status: 'done', title: 'Bins out', revision: 3 })
+    expect(await q.takeNotices()).toEqual([])
+  })
+
+  it.each(losses)('keeps notes typed after a title (%s)', async (loss) => {
+    const srv = plainServer()
+    await srv.q.enqueue(title(1))
+    await srv.q.enqueue(notes(2))
+    srv.state.lose = loss
+    await srv.q.flush()
+    const q = await srv.reopenApp(loss)
+    expect(await q.flush()).toMatchObject({ applied: 2, dropped: 0, remaining: 0 })
+    expect(srv.state).toMatchObject({ title: 'Bins out', body_md: 'Green one', revision: 3 })
+    expect(await q.takeNotices()).toEqual([])
+  })
+
+  it.each(losses)('still gives the conflict when the item then changed elsewhere (%s)', async (loss) => {
+    const srv = plainServer()
+    await srv.q.enqueue(title(1))
+    await srv.q.enqueue(notes(2))
+    srv.state.lose = loss
+    await srv.q.flush()
+    Object.assign(srv.state, { body_md: 'Theirs', revision: 3 })
+    const q = await srv.reopenApp(loss)
+    expect(await q.flush()).toMatchObject({ applied: 1, dropped: 1, remaining: 0 })
+    expect(srv.state.body_md).toBe('Theirs')
+    expect((await q.takeNotices()).map((x) => x.reason)).toEqual(['conflict'])
+  })
+
+  it.each<ReadFault>([503, 429, 401, 'cut off'])('waits, dropping nothing, while the item cannot be read after a 412 (%s)', async (read) => {
+    const srv = plainServer()
+    await srv.q.enqueue(title(1))
+    await srv.q.enqueue(notes(2))
+    srv.state.lose = '503 after saving'
+    await srv.q.flush()
+    srv.state.read = read
+    expect(await srv.q.flush()).toMatchObject({ outcome: read === 401 ? 'signed-out' : 'retry', applied: 0, dropped: 0, remaining: 2 })
+    srv.state.read = undefined
+    expect(await srv.q.flush()).toMatchObject({ applied: 2, dropped: 0 })
+    expect(srv.state.body_md).toBe('Green one')
+  })
+
+  it('does not send a finish again while the read of the item is cut off', async () => {
+    const srv = plainServer()
+    await srv.q.enqueue(complete('itm_a', { localRevision: 2 }))
+    await srv.q.enqueue(title(2))
+    srv.state.lose = '503 after saving'
+    await srv.q.flush()
+    srv.state.read = 'cut off'
+    expect(await srv.q.flush()).toMatchObject({ outcome: 'retry', applied: 0, dropped: 0, remaining: 2 })
+    expect(srv.calls.filter((c) => c.method === 'POST')).toHaveLength(1)
+    srv.state.read = undefined
+    expect(await srv.q.flush()).toMatchObject({ applied: 2, dropped: 0 })
+    expect(srv.state.title).toBe('Bins out')
   })
 })

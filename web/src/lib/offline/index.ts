@@ -65,8 +65,8 @@ function handle(r: OfflineRequest): Promise<unknown> | undefined {
   }
   const p = prepare(client, c, r.method, r.path, r.body, r.ifMatch, new Date(), r.idempotencyKey)
   if (!p) return undefined
-  // A failure while the browser says it is online may have reached the server.
-  const ambiguous = r.phase === 'failed' && navigator.onLine !== false
+  // A request that failed may have reached the server, also when the browser now says it is offline.
+  const ambiguous = r.phase === 'failed'
   const userId = sessionUser(client)
   return queue.enqueue({ ...p.request, ambiguous, userId }).then(() => {
     if (c.kind === 'create') showPending()
