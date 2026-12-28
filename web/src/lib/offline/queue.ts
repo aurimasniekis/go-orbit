@@ -13,7 +13,7 @@
  *  - 408 / 425 / 429 / 5xx    kept, replay stops, the caller retries later
  *  - 401                      kept, replay stops (signed out; same user replays later)
  *  - 403 csrf / origin        token refreshed once and retried, then dropped
- *  - 412 / other 4xx          dropped with a notice (412 after an ambiguous
+ *  - 412 / other 4xx          dropped with a notice (412 after an earlier
  *                             attempt is checked first: it may have applied)
  *
  * Later entries of the same item follow an applied one to the server's
@@ -22,6 +22,10 @@
  *
  * A finish that an earlier attempt may have delivered is not sent again when
  * the item already shows it: the server counts every finish as a change.
+ *
+ * "May have applied": a lost answer, a 5xx or a replay cut short can all follow
+ * a saved change, so every entry but a create counts its attempt before it is
+ * sent. While the item cannot be read to find out, the entry waits.
  *
  * Creates carry their `key` as `Idempotency-Key`, so replaying one that already
  * reached the server answers 200 with the same item (core-api.md); a 409
@@ -293,25 +297,21 @@ export class OfflineQueue {
         entries = await this.serial(() => this.readAll())
         continue
       }
-      if (e.kind === 'complete' && e.itemId && e.localRevision !== undefined) {
-        if (e.ambiguous || e.attempts) {
-          // The server counts every finish as a change, also of a done item, so one it already has must not go out
-          // again: the later edits would look like they were made before a change from elsewhere.
-          const cur = await this.request('GET', `/items/${encodeURIComponent(e.itemId)}`, undefined, session.csrf)
-          if (cur.status === 0) return done('offline')
-          if (cur.status === 401) return done('signed-out')
-          if (isTemporary(cur.status)) return done('retry')
-          const it = cur.body as { status?: string; revision?: number } | undefined
-          if (cur.status === 200 && it?.status === 'done' && typeof it.revision === 'number' && it.revision <= e.localRevision) {
-            await this.applied(e, cur.body, false)
-            applied++
-            entries = await this.serial(() => this.readAll())
-            continue
-          }
+      if (e.kind === 'complete' && e.itemId && e.localRevision !== undefined && (e.ambiguous || e.attempts)) {
+        // The server counts every finish as a change, also of a done item, so one it already has must not go out
+        // again: the later edits would look like they were made before a change from elsewhere.
+        const cur = await this.readItem(e.itemId, session.csrf)
+        if (cur.wait) return done(cur.wait)
+        if (cur.item?.status === 'done' && cur.item.revision <= e.localRevision) {
+          await this.applied(e, cur.item, false)
+          applied++
+          entries = await this.serial(() => this.readAll())
+          continue
         }
-        // Stored before sending: a replay cut short (the app closed) must read the item first too.
-        await this.update(e.seq, { attempts: e.attempts + 1 })
       }
+      // Stored before sending: the next replay must know about this attempt even if the app closes during it.
+      // A create needs no check, its Idempotency-Key makes a resend safe.
+      if (e.kind !== 'create') await this.update(e.seq, { attempts: e.attempts + 1 })
       let res = await this.send(e, session.csrf)
       if (res.status === 403 && isCSRFError(res.body) && !refreshed) {
         refreshed = true
@@ -346,12 +346,12 @@ export class OfflineQueue {
         entries = await this.serial(() => this.readAll())
         continue
       }
-      if (res.status === 412 && e.ambiguous && e.itemId && e.kind !== 'create') {
-        // The earlier attempt may have been applied before the connection dropped.
-        const cur = await this.request('GET', `/items/${encodeURIComponent(e.itemId)}`, undefined, session.csrf)
-        if (cur.status === 0) return done('offline')
-        if (cur.status === 200 && changeHolds(e, cur.body)) {
-          await this.applied(e, cur.body, false)
+      if (res.status === 412 && (e.ambiguous || e.attempts) && e.itemId && e.kind !== 'create') {
+        // An earlier attempt may have been applied although its answer was not a success.
+        const cur = await this.readItem(e.itemId, session.csrf)
+        if (cur.wait) return done(cur.wait)
+        if (cur.item && changeHolds(e, cur.item)) {
+          await this.applied(e, cur.item, false)
           applied++
           entries = await this.serial(() => this.readAll())
           continue
@@ -362,6 +362,22 @@ export class OfflineQueue {
       entries = await this.serial(() => this.readAll())
     }
     return done('drained')
+  }
+
+  /**
+   * readItem fetches the server's copy, to tell whether it already has a change.
+   * `wait`: no answer for now, keep the entry. Neither field: it cannot be read.
+   */
+  private async readItem(id: string, csrf: string): Promise<{ wait?: FlushOutcome; item?: ItemLike & { revision: number } }> {
+    const res = await this.request('GET', `/items/${encodeURIComponent(id)}`, undefined, csrf)
+    if (res.status === 0) return { wait: 'offline' }
+    if (res.status === 401) return { wait: 'signed-out' }
+    if (isTemporary(res.status)) return { wait: 'retry' }
+    if (res.status !== 200) return {}
+    const item = res.body as (ItemLike & { revision: number }) | undefined
+    // A 200 cut off after its headers says nothing about the item.
+    if (typeof item?.revision !== 'number') return { wait: 'retry' }
+    return { item }
   }
 
   private send(e: QueueEntry, csrf: string): Promise<Response0> {

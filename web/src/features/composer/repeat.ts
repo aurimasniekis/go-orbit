@@ -74,8 +74,12 @@ export interface UntilPhrase {
 /** A time of day at the end of an "until" phrase: "until friday at 9:00". */
 const TIME_TAIL = /\s+(?:(?:at|@)\s+\d{1,2}|(?:(?:at|@)\s+)?(?:\d{1,2}[:.]\d{2}(?:\s?[ap]m)?|\d{1,2}\s?[ap]m|noon|midnight))$/i
 
-/** A first time and what joins it to a second one: "9:00 - 10:00", "9:00 to 10:00". */
-const RANGE_JOIN = /(?:\d[:.]\d{2}(?:\s?[ap]m)?|\d\s?[ap]m|noon|midnight|(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|satur|sun)(?:day)?|today|tomorrow|at|@)\s+\d{1,2})\s*(?:[-–—]|\s(?:to|till|until))\s*$/i
+/**
+ * A first time and what joins it to a second one: "9:00 - 10:00", "9:00 to 10:00". A bare hour counts after a day
+ * word, "at", or a date that ends in a number or a month ("31 dec 9", "31/12 9", "31 dec 2026 9"); in "dec 9" it is the day.
+ */
+const RANGE_JOIN =
+  /(?:\d[:.]\d{2}(?:\s?[ap]m)?|\d\s?[ap]m|noon|midnight|(?:(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs?)?|fri|satur|sun)(?:day)?|today|tomorrow|at|@|\d(?:st|nd|rd|th)?[.,]?|\d(?:st|nd|rd|th)?\s+(?:of\s+)?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*[.,]?))\s+\d{1,2})\s*(?:[-–—]|\s(?:to|till|until))\s*$/i
 
 /**
  * findUntil reads the first "until" or "till" that a named day follows, on the

@@ -131,6 +131,16 @@ describe('buildCreateInput with "every"', () => {
     }
   })
 
+  it('drops a range whose start hour follows a date ending in a number or month', () => {
+    for (const date of ['31 dec', '31st december', '31/12', '31 dec 2026']) {
+      const out = build(`Stretch every day until ${date} 9 - 10:00`)
+      expect(out, date).toMatchObject({ repeat: { until: '2026-12-31' }, due_at: local(11, 15) })
+      expect(out.all_day, date).toBe(true)
+    }
+    // No number after the month here, so the time is a single one.
+    expect(build('Stretch every day until 9 dec - 9:00')).toMatchObject({ repeat: { until: '2026-12-09' }, due_at: local(11, 16, 9) })
+  })
+
   it('keeps a single time after a dash', () => {
     expect(build('Stretch every day until friday - 9:00')).toMatchObject({ repeat: { until: '2026-11-20' }, due_at: local(11, 16, 9) })
   })
